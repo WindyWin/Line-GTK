@@ -1,5 +1,5 @@
 use super::{AppState, PendingNotif, message_senders, notifications_allowed, preview_body_ui};
-use crate::desktop_notify::{ChatNotification, NotificationTicket};
+use crate::desktop_notify::{ChatNotification, NotificationError, NotificationTicket};
 use crate::protocol::MessageInfo;
 use gtk::gio;
 use gtk::prelude::*;
@@ -11,6 +11,8 @@ const NOTIFICATION_WINDOW: Duration = Duration::from_secs(12);
 const BATCH_DELAY: Duration = Duration::from_millis(400);
 const DETAILS_DELAY: Duration = Duration::from_millis(1200);
 const MAX_PREVIEWS: usize = 3;
+// Plasma refuses a repeat for one second after the request it accepted.
+const DUPLICATE_RETRY_DELAY: Duration = Duration::from_millis(1100);
 
 fn previous_in_window<'a>(
     pending: &'a HashMap<String, PendingNotif>,
@@ -246,7 +248,26 @@ fn refresh_pending(state: &AppState, message_id: &str) {
     deliver(state, message_id, meta);
 }
 
+/// A refused request may carry details the popup lacks (Plasma does not compare
+/// images), or may never have been shown, so repeat it once.
+fn retry_after_duplicate(state: &AppState, message_id: &str) {
+    let state = state.clone();
+    let id = message_id.to_string();
+    glib::timeout_add_local_once(DUPLICATE_RETRY_DELAY, move || {
+        if let Some(meta) = pending_for_delivery(&state, &id) {
+            send_pending(&state, &id, meta);
+        }
+    });
+}
+
 fn deliver(state: &AppState, message_id: &str, meta: PendingNotif) {
+    if send_pending(state, message_id, meta) {
+        retry_after_duplicate(state, message_id);
+    }
+}
+
+/// Returns whether the desktop refused the request as a duplicate.
+fn send_pending(state: &AppState, message_id: &str, meta: PendingNotif) -> bool {
     if !meta.notified && !meta.coalesced && state.config.borrow().notification_sound {
         play_notification_sound(state);
     }
@@ -314,7 +335,7 @@ fn deliver(state: &AppState, message_id: &str, meta: PendingNotif) {
         .borrow_mut()
         .retain(|_, ticket| !ticket.is_closed());
     let active = state.notif_active.borrow().get(&active_key).cloned();
-    let ticket = send_desktop_notification(
+    let delivery = send_desktop_notification(
         state,
         ChatNotification {
             title: &title,
@@ -328,26 +349,39 @@ fn deliver(state: &AppState, message_id: &str, meta: PendingNotif) {
             replace: active.as_ref(),
         },
     );
-    if let Some(ticket) = &ticket {
-        state
-            .notif_active
-            .borrow_mut()
-            .insert(active_key, ticket.clone());
-    }
+    let suppressed = matches!(delivery, Delivery::Suppressed);
+    let ticket = match delivery {
+        Delivery::Shown(ticket) => {
+            state
+                .notif_active
+                .borrow_mut()
+                .insert(active_key, ticket.clone());
+            Some(ticket)
+        }
+        Delivery::Suppressed => active,
+        Delivery::Fallback => None,
+    };
     if let Some(pending) = state.notif_pending.borrow_mut().get_mut(message_id) {
         pending.notified = true;
         pending.displayed_sender = sender_name;
         pending.ticket = ticket;
     }
+    suppressed
 }
 
-fn send_desktop_notification(
-    state: &AppState,
-    request: ChatNotification<'_>,
-) -> Option<NotificationTicket> {
+enum Delivery {
+    Shown(NotificationTicket),
+    /// Refused as a repeat: a second popup through GIO would duplicate it.
+    Suppressed,
+    /// Handed to GIO, which reports neither clicks nor closing.
+    Fallback,
+}
+
+fn send_desktop_notification(state: &AppState, request: ChatNotification<'_>) -> Delivery {
     match crate::desktop_notify::show_chat_notification(&request, state.tray_tx.clone()) {
-        Ok(ticket) => Some(ticket),
-        Err(error) => {
+        Ok(ticket) => Delivery::Shown(ticket),
+        Err(NotificationError::Duplicate) => Delivery::Suppressed,
+        Err(NotificationError::Failed(error)) => {
             tracing::warn!(%error, "デスクトップ通知をGioで再試行します");
             let notification = gio::Notification::new(request.title);
             notification.set_body(Some(request.body));
@@ -378,7 +412,7 @@ fn send_desktop_notification(
             }
             let id = super::notification_reply::fallback_id(state, request.reply_token);
             state.app.send_notification(Some(&id), &notification);
-            None
+            Delivery::Fallback
         }
     }
 }

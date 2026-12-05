@@ -575,22 +575,81 @@ pub(super) fn reset(state: &AppState) {
 }
 
 #[cfg(test)]
+#[path = "notification_duplicate_test.rs"]
+mod duplicate_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     // Own the notification bus name so this fixture never starts a real daemon
     // or displays synthetic messages on the user's desktop.
-    struct FixtureNotifications {
-        stop: std::sync::mpsc::Sender<()>,
-        server: std::thread::JoinHandle<()>,
-        calls: std::sync::Arc<std::sync::Mutex<Vec<(u32, String)>>>,
+    pub(super) struct FixtureNotifications {
+        pub(super) stop: std::sync::mpsc::Sender<()>,
+        pub(super) server: std::thread::JoinHandle<()>,
+        pub(super) calls: std::sync::Arc<std::sync::Mutex<Vec<NotifyCall>>>,
+        /// Clicks the popup with this ID.
+        pub(super) click: std::sync::mpsc::Sender<u32>,
+        /// D-Bus error name to answer the next `Notify` with.
+        pub(super) refuse_next: std::sync::Arc<std::sync::Mutex<Option<&'static str>>>,
     }
 
-    fn notification_daemon() -> FixtureNotifications {
+    #[derive(Clone)]
+    pub(super) struct NotifyCall {
+        pub(super) replaces: u32,
+        pub(super) body: String,
+        pub(super) image: Option<String>,
+        /// The popup showing this request; `None` when it was refused.
+        pub(super) shown: Option<u32>,
+    }
+
+    pub(super) const EXCESS_NOTIFICATION: &str =
+        "org.freedesktop.Notifications.Error.ExcessNotificationGeneration";
+
+    /// What Plasma 6.8 compares to refuse a repeat within one second. The image
+    /// file and the default action are not part of it.
+    #[derive(PartialEq)]
+    struct Similarity {
+        app: String,
+        icon: Option<String>,
+        summary: String,
+        body: String,
+        desktop_entry: Option<String>,
+        actions: Vec<String>,
+    }
+
+    fn hint(params: &glib::Variant, name: &str) -> Option<String> {
+        glib::VariantDict::new(Some(&params.child_value(6)))
+            .lookup::<String>(name)
+            .unwrap()
+    }
+
+    fn similarity(params: &glib::Variant) -> Similarity {
+        Similarity {
+            app: params.child_get(0),
+            icon: hint(params, "image-path")
+                .is_none()
+                .then(|| params.child_get(2)),
+            summary: params.child_get(3),
+            body: params.child_get(4),
+            desktop_entry: hint(params, "desktop-entry"),
+            actions: params
+                .child_get::<Vec<String>>(5)
+                .chunks(2)
+                .map(|pair| pair[0].clone())
+                .filter(|key| key != "default")
+                .collect(),
+        }
+    }
+
+    pub(super) fn notification_daemon() -> FixtureNotifications {
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let (stop_tx, stop_rx) = std::sync::mpsc::channel();
+        let (click_tx, click_rx) = std::sync::mpsc::channel::<u32>();
         let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let recorded = calls.clone();
+        let refuse_next = std::sync::Arc::new(std::sync::Mutex::new(None::<&'static str>));
+        let refusal = refuse_next.clone();
         let server = std::thread::spawn(move || {
             let context = glib::MainContext::new();
             context.with_thread_default(|| {
@@ -603,19 +662,44 @@ mod tests {
                     <method name="GetCapabilities"><arg type="as" direction="out"/></method>
                     <method name="Notify"><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="as" direction="in"/><arg type="a{sv}" direction="in"/><arg type="i" direction="in"/><arg type="u" direction="out"/></method>
                     </interface></node>"#).unwrap();
-                let sender_owner = std::cell::RefCell::new(None::<String>);
+                let sender_owner = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+                let owner = sender_owner.clone();
+                let next_id = std::cell::Cell::new(71_u32);
+                let accepted = std::cell::RefCell::new(None::<(Similarity, Instant)>);
                 connection.register_object("/org/freedesktop/Notifications", &node.lookup_interface("org.freedesktop.Notifications").unwrap())
                     .method_call(move |_, sender, _, _, method, params, invocation| {
                         if method == "GetCapabilities" {
                             invocation.return_value(Some(&(vec!["actions", "body"],).to_variant()));
                         } else if method == "Notify" {
                             if recorded.lock().unwrap().is_empty() {
-                                *sender_owner.borrow_mut() = sender.map(str::to_owned);
+                                *owner.borrow_mut() = sender.map(str::to_owned);
                             } else {
-                                assert_eq!(sender_owner.borrow().as_deref(), sender);
+                                assert_eq!(owner.borrow().as_deref(), sender);
                             }
-                            recorded.lock().unwrap().push((params.child_get::<u32>(1), params.child_get::<String>(4)));
-                            invocation.return_value(Some(&(71_u32,).to_variant()));
+                            let request = similarity(&params);
+                            let replaces = params.child_get::<u32>(1);
+                            let error = refusal.lock().unwrap().take().or_else(|| {
+                                accepted.borrow().as_ref().is_some_and(|(last, at)| {
+                                    *last == request && at.elapsed() < Duration::from_secs(1)
+                                }).then_some(EXCESS_NOTIFICATION)
+                            });
+                            let shown = error.is_none().then(|| if replaces == 0 {
+                                next_id.replace(next_id.get() + 1)
+                            } else {
+                                replaces
+                            });
+                            recorded.lock().unwrap().push(NotifyCall {
+                                replaces,
+                                body: request.body.clone(),
+                                image: hint(&params, "image-path"),
+                                shown,
+                            });
+                            if let Some(id) = shown {
+                                *accepted.borrow_mut() = Some((request, Instant::now()));
+                                invocation.return_value(Some(&(id,).to_variant()));
+                            } else {
+                                invocation.return_dbus_error(error.unwrap(), "refused by fixture");
+                            }
                         }
                     }).build().unwrap();
                 let reply = connection.call_sync(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", Some(&("org.freedesktop.Notifications", 4_u32).to_variant()), None, gio::DBusCallFlags::NONE, 3000, None::<&gio::Cancellable>).unwrap();
@@ -623,6 +707,9 @@ mod tests {
                 ready_tx.send(()).unwrap();
                 while stop_rx.try_recv().is_err() {
                     while context.pending() { context.iteration(false); }
+                    if let Ok(id) = click_rx.try_recv() {
+                        connection.emit_signal(sender_owner.borrow().as_deref(), "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "ActionInvoked", Some(&(id, "default").to_variant())).unwrap();
+                    }
                     std::thread::sleep(Duration::from_millis(2));
                 }
                 connection.close_sync(None::<&gio::Cancellable>).unwrap();
@@ -633,25 +720,16 @@ mod tests {
             stop: stop_tx,
             server,
             calls,
+            click: click_tx,
+            refuse_next,
         }
     }
 
-    fn source(id: &str) -> MessageInfo {
-        serde_json::from_value(json!({"id": id, "from":"u-sender", "to":"c-reply", "text":"Bạn ăn trưa chưa?", "contentType":"NONE", "createdTime":1700000000000_i64})).unwrap()
-    }
-
-    #[test]
-    #[ignore = "requires a desktop display and isolated D-Bus/XDG directories; fixture sidecar only"]
-    fn fixture_notification_reply_context_drafts_and_outcomes() {
+    /// A signed-in window backed by a sidecar that only records requests.
+    pub(super) fn fixture_app(label: &str) -> (std::path::PathBuf, AppState) {
         use std::os::unix::fs::PermissionsExt;
-        let FixtureNotifications {
-            stop: stop_notifications,
-            server: notification_server,
-            calls: notification_calls,
-        } = notification_daemon();
         libadwaita::init().unwrap();
-        let root =
-            std::env::temp_dir().join(format!("linegtk-notification-reply-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("linegtk-{label}-{}", std::process::id()));
         std::fs::create_dir_all(root.join("protocol")).unwrap();
         std::fs::create_dir_all(root.join("data")).unwrap();
         std::os::unix::fs::symlink(
@@ -678,6 +756,23 @@ mod tests {
         let state = build_ui(&app, root.clone(), root.join("data"), false).unwrap();
         *state.self_mid.borrow_mut() = Some("u-self".into());
         *state.session_ready.borrow_mut() = true;
+        (root, state)
+    }
+
+    fn source(id: &str) -> MessageInfo {
+        serde_json::from_value(json!({"id": id, "from":"u-sender", "to":"c-reply", "text":"Bạn ăn trưa chưa?", "contentType":"NONE", "createdTime":1700000000000_i64})).unwrap()
+    }
+
+    #[test]
+    #[ignore = "requires a desktop display and isolated D-Bus/XDG directories; fixture sidecar only"]
+    fn fixture_notification_reply_context_drafts_and_outcomes() {
+        let FixtureNotifications {
+            stop: stop_notifications,
+            server: notification_server,
+            calls: notification_calls,
+            ..
+        } = notification_daemon();
+        let (root, state) = fixture_app("notification-reply");
         *state.current_chat.borrow_mut() = Some("c-other".into());
         state.stack.set_visible_child_name("shell");
         state.composer.set_text("Bản nháp ở cuộc trò chuyện khác");
@@ -982,10 +1077,10 @@ mod tests {
         state.window.destroy();
         let calls = notification_calls.lock().unwrap();
         assert_eq!(calls.len(), 3);
-        assert_eq!(calls[0].0, 0);
-        assert_eq!(calls[1].0, 71);
-        assert_eq!(calls[2].0, 71);
-        assert_eq!(calls[0].1.lines().count(), 3);
+        assert_eq!(calls[0].replaces, 0);
+        assert_eq!(calls[1].replaces, 71);
+        assert_eq!(calls[2].replaces, 71);
+        assert_eq!(calls[0].body.lines().count(), 3);
         drop(calls);
         stop_notifications.send(()).unwrap();
         notification_server.join().unwrap();

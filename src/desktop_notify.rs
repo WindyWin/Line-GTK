@@ -25,6 +25,13 @@ impl NotificationTicket {
     pub fn is_closed(&self) -> bool {
         self.closed.load(Ordering::Acquire)
     }
+
+    /// Sets the context that clicking this popup opens.
+    fn route_to(&self, token: Option<&str>) {
+        if let Ok(mut current) = self.token.lock() {
+            *current = token.map(str::to_owned);
+        }
+    }
 }
 
 /// 送信者アイコンと本文画像を持つ通知。クリックでトークを開く。
@@ -92,10 +99,30 @@ pub fn sticker_preview(path: &Path, cache: &Path) -> Option<PathBuf> {
     Some(dest)
 }
 
+#[derive(Debug)]
+pub enum NotificationError {
+    /// The server refused to repeat a request it accepted moments ago.
+    Duplicate,
+    Failed(String),
+}
+
+impl From<glib::Error> for NotificationError {
+    fn from(error: glib::Error) -> Self {
+        let duplicate = gio::DBusError::remote_error(&error).is_some_and(|name| {
+            name == "org.freedesktop.Notifications.Error.ExcessNotificationGeneration"
+        });
+        if duplicate {
+            Self::Duplicate
+        } else {
+            Self::Failed(error.to_string())
+        }
+    }
+}
+
 pub fn show_chat_notification(
     request: &ChatNotification<'_>,
     tx: async_channel::Sender<TrayAction>,
-) -> Result<NotificationTicket, String> {
+) -> Result<NotificationTicket, NotificationError> {
     let avatar = request
         .avatar_path
         .filter(|p| !p.is_empty() && Path::new(p).exists());
@@ -105,8 +132,7 @@ pub fn show_chat_notification(
 
     // GIO caches this connection for the process. Notify, replacements and
     // action subscriptions must share the same D-Bus sender identity.
-    let connection = gio::bus_get_sync(gio::BusType::Session, None::<&gio::Cancellable>)
-        .map_err(|error| error.to_string())?;
+    let connection = gio::bus_get_sync(gio::BusType::Session, None::<&gio::Cancellable>)?;
     let capabilities =
         notification_call(&connection, "GetCapabilities", None)?.child_get::<Vec<String>>(0);
     let owner = connection
@@ -120,8 +146,7 @@ pub fn show_chat_notification(
             gio::DBusCallFlags::NONE,
             3000,
             None::<&gio::Cancellable>,
-        )
-        .map_err(|error| error.to_string())?
+        )?
         .child_get::<String>(0);
     let replacement = request
         .replace
@@ -209,7 +234,7 @@ pub fn show_chat_notification(
             crate::i18n::t("notification_reply"),
         ]);
     }
-    let result = notification_call(
+    let response = notification_call(
         &connection,
         "Notify",
         Some(
@@ -225,14 +250,23 @@ pub fn show_chat_notification(
             )
                 .to_variant(),
         ),
-    )?;
+    );
+    let result = match response.map_err(NotificationError::from) {
+        Ok(result) => result,
+        Err(error) => {
+            // A refused replacement leaves the popup up, although the newer
+            // message has already retired the token it carries.
+            if matches!(error, NotificationError::Duplicate) {
+                ticket.route_to(request.reply_token);
+            }
+            return Err(error);
+        }
+    };
     // A restarted daemon may allocate a different ID. Always use its reply.
     ticket
         .id
         .store(result.child_get::<u32>(0), Ordering::Release);
-    if let Ok(mut token) = ticket.token.lock() {
-        *token = request.reply_token.map(str::to_owned);
-    }
+    ticket.route_to(request.reply_token);
     Ok(ticket)
 }
 
@@ -240,20 +274,18 @@ fn notification_call(
     connection: &gio::DBusConnection,
     method: &str,
     parameters: Option<&glib::Variant>,
-) -> Result<glib::Variant, String> {
-    connection
-        .call_sync(
-            Some("org.freedesktop.Notifications"),
-            "/org/freedesktop/Notifications",
-            "org.freedesktop.Notifications",
-            method,
-            parameters,
-            None,
-            gio::DBusCallFlags::NONE,
-            3000,
-            None::<&gio::Cancellable>,
-        )
-        .map_err(|error| error.to_string())
+) -> Result<glib::Variant, glib::Error> {
+    connection.call_sync(
+        Some("org.freedesktop.Notifications"),
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+        method,
+        parameters,
+        None,
+        gio::DBusCallFlags::NONE,
+        3000,
+        None::<&gio::Cancellable>,
+    )
 }
 
 #[cfg(test)]
