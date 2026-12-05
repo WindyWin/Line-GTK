@@ -262,9 +262,16 @@ Deno.test("復帰時に通信できない場合は既存の一覧を空の成功
   assertEquals(fixture.events, []);
 });
 
-Deno.test("一覧がメモリキャッシュでも未取得のプレビューを補完する", async () => {
+Deno.test("一覧がメモリキャッシュでもプレビューの補完と画像の期限確認を行う", async () => {
   const fixture = commandFixture("メモリ");
-  await fixture.commands.listChats(1);
+  fixture.runtime.getChatCache()!.chats[0].avatarPath = "/cached-avatar.jpg";
+  const queuedAvatars: (string | null)[] = [];
+  fixture.runtime.hydrateAvatars = (rows) => {
+    queuedAvatars.push(...rows.map((row) => row.avatarPath));
+    return Promise.resolve();
+  };
+  await createCommandService(fixture.runtime).listChats(1);
+  assertEquals(queuedAvatars, ["/cached-avatar.jpg"]);
   assertEquals(fixture.hydrated(), 1);
   assertEquals(fixture.runtime.getChatCache()?.chats[0].preview, "");
 });

@@ -16,7 +16,12 @@ import { parseCacheKey } from "./cache_crypto.ts";
 import { readMessageFile, writeMessageFile } from "./message_store.ts";
 import { AuthStore, LineDevice, restoreSession } from "./auth.ts";
 import { emailLoginError } from "./email_login.ts";
-import { CachePolicy, policyFor } from "./cache_policy.ts";
+import {
+  avatarRefreshMs,
+  CachePolicy,
+  DAY_MS,
+  policyFor,
+} from "./cache_policy.ts";
 import { contactKind, picturePathOf, profileUrl } from "./contacts.ts";
 import { coerceI64, conversationMid, normalizeRaw } from "./messages.ts";
 import {
@@ -123,6 +128,7 @@ let cacheRetention = (Deno.env.get("LINE_GTK_CACHE_RETENTION") || "smart")
   .toLowerCase();
 let cachePolicyState = policyFor(cacheRetention);
 let cachePolicyCheckedAt = 0;
+let avatarRefreshInterval = DAY_MS;
 /** Key for the on-disk message cache; null falls back to plaintext. */
 const cacheKey = parseCacheKey(Deno.env.get("LINE_GTK_CACHE_KEY"));
 if (!cacheKey) {
@@ -141,6 +147,7 @@ async function refreshCachePolicy() {
     messageLimit = normalizeMessageLimit(
       raw.message_cache_limit ?? MAX_STORED_MESSAGES,
     );
+    avatarRefreshInterval = avatarRefreshMs(raw.avatar_refresh_hours);
     const next = String(raw.cache_retention || cacheRetention || "smart")
       .toLowerCase();
     if (next !== cacheRetention) {
@@ -158,6 +165,7 @@ function cachePolicy(): CachePolicy {
   return cachePolicyState;
 }
 const AVATAR_CONCURRENCY = 3;
+const AVATAR_SWEEP_MS = 5 * 60_000;
 const MEDIA_CONCURRENCY = 1;
 const MEDIA_FIRST_BATCH = 5;
 const THUMB_MAX = 440;
@@ -256,6 +264,7 @@ calls.configureCallRuntime({
 
 const mediaCache = createMediaCache({
   getClient: () => client,
+  avatarRefreshMs: () => avatarRefreshInterval,
   avatarDir,
   mediaDir,
   thumbMax: THUMB_MAX,
@@ -269,7 +278,8 @@ const {
   existingImage,
   writeImageFile,
   cacheUrl,
-  avatarPathFor,
+  clearAvatars,
+  refreshAvatar,
   mediaDest,
   fullDest,
   thumbDest,
@@ -886,7 +896,6 @@ const commands = createCommandService({
   saveDiskContacts,
   refreshContactIndex,
   hydrateAvatars,
-  avatarPathFor,
   hydratePreviews,
   updateChatPreview: async (chatMid, messages) =>
     await chatPreviews.updateFromMessages(
@@ -1173,7 +1182,7 @@ async function myProfilePayload(profile: {
   const pictureUrl = profileUrl(picturePath);
   let avatarPath: string | null = null;
   try {
-    avatarPath = await avatarPathFor(profile.mid, picturePath);
+    avatarPath = await avatarPathFor(profile.mid, picturePath, true);
   } catch (e) {
     console.error("[myProfile avatar]", e);
   }
@@ -2057,13 +2066,17 @@ async function doListFriends(id: number | string | null, force = false) {
     // Stale-while-revalidate: show disk/memory cache immediately.
     if (cached.length > 0) {
       ok(id, { friends: cached, count: cached.length, cached: true });
-      hydrateAvatars(cached);
       if (stale) {
         refreshContactIndex(force).then(async () => {
           const friends = await buildFriendsList();
           emitEvent("friends_updated", { friends, count: friends.length });
           hydrateAvatars(friends);
-        }).catch((e) => console.error("[friends refresh]", e));
+        }).catch((e) => {
+          console.error("[friends refresh]", e);
+          void hydrateAvatars(cached);
+        });
+      } else {
+        void hydrateAvatars(cached);
       }
       return;
     }
@@ -2077,19 +2090,40 @@ async function doListFriends(id: number | string | null, force = false) {
   }
 }
 
-async function hydrateAvatars(chats: ChatRow[]) {
-  const need = chats.filter((c) => c.picturePath && !c.avatarPath);
+async function avatarPathFor(
+  mid: string,
+  picturePath?: string | null,
+  picturePathIsCurrent = false,
+): Promise<string | null> {
+  await refreshCachePolicy();
+  return (await refreshAvatar(mid, picturePath, picturePathIsCurrent)).path;
+}
+
+async function hydrateAvatars(
+  chats: Pick<ChatRow, "mid" | "picturePath" | "avatarPath">[],
+) {
+  const currentClient = client;
+  const gen = workGen;
+  const active = () =>
+    currentClient && currentClient === client && !authDead && stdoutAlive &&
+    gen === workGen;
+  if (!active()) return;
+  await refreshCachePolicy();
+  let changed = false;
+  const need = chats.filter((c) => c.picturePath || c.avatarPath);
   await mapPool(need, AVATAR_CONCURRENCY, async (c) => {
-    const path = await avatarPathFor(c.mid, c.picturePath);
-    if (!path) return;
-    c.avatarPath = path;
-    if (chatCache) {
-      const row = chatCache.chats.find((x) => x.mid === c.mid);
-      if (row) row.avatarPath = path;
+    if (!active()) return;
+    const { path, refreshed } = await refreshAvatar(c.mid, c.picturePath);
+    if (!active() || !path || (!refreshed && path === c.avatarPath)) return;
+    const row = chatCache?.chats.find((x) => x.mid === c.mid);
+    if (row && row.avatarPath !== path) {
+      row.avatarPath = path;
+      changed = true;
     }
+    c.avatarPath = path;
     emitEvent("avatar_ready", { mid: c.mid, avatarPath: path });
   });
-  if (chatCache) {
+  if (changed && active()) {
     try {
       await saveChatCache();
     } catch (error) {
@@ -3057,7 +3091,9 @@ async function handle(req: Json) {
         };
         if (kind === "media" || kind === "all") await wipe(mediaDir);
         if (kind === "stickers" || kind === "all") await wipe(stickerDir);
-        if (kind === "avatars" || kind === "all") await wipe(avatarDir);
+        if (kind === "avatars" || kind === "all") {
+          await clearAvatars(() => wipe(avatarDir));
+        }
         if (kind === "messages" || kind === "all") {
           await wipe(msgDiskDir);
           cacheWarned.clear();
@@ -3283,6 +3319,14 @@ if (bootAuth) {
     }
   })();
 }
+
+const avatarSweep = setInterval(() => {
+  const chats = chatCache?.chats;
+  if (chats?.length) {
+    void dedupe("avatar_sweep", () => hydrateAvatars(chats));
+  }
+}, AVATAR_SWEEP_MS);
+Deno.unrefTimer(avatarSweep);
 
 const decoder = new TextDecoder();
 let buf = "";

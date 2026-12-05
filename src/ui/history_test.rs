@@ -2,6 +2,45 @@ use super::*;
 
 #[test]
 #[ignore = "requires a desktop display and isolated XDG directories"]
+fn fixture_settings_avatar_refresh_persists() {
+    let (state, _) = fixture_state("avatar-refresh");
+    state.window.present();
+    let open_settings = || {
+        state.settings_btn.emit_clicked();
+        settle();
+        let win = visible_window(|win| win.is::<libadwaita::PreferencesWindow>())
+            .downcast::<libadwaita::PreferencesWindow>()
+            .unwrap();
+        win.set_visible_page_name("cache");
+        settle();
+        let title = crate::i18n::t("avatar_refresh");
+        let row = find(win.upcast_ref(), &|widget| {
+            widget
+                .downcast_ref::<libadwaita::SpinRow>()
+                .is_some_and(|row| row.is_mapped() && row.title() == title)
+        })
+        .unwrap()
+        .downcast::<libadwaita::SpinRow>()
+        .unwrap();
+        (win, row)
+    };
+
+    let (win, row) = open_settings();
+    assert_eq!(row.value(), 24.0);
+    row.set_value(6.0);
+    assert_eq!(AppConfig::load(&state.data_dir).avatar_refresh_hours, 6);
+    win.close();
+    settle();
+
+    let (win, row) = open_settings();
+    assert_eq!(row.value(), 6.0);
+    win.close();
+    state.window.destroy();
+    let _ = state.sidecar.request("fixture_exit", None);
+}
+
+#[test]
+#[ignore = "requires a desktop display and isolated XDG directories"]
 fn fixture_settings_cache_shows_compact_action() {
     let (state, root) = fixture_state("settings-cache");
     let cache = state.data_dir.join("cache/media");

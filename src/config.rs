@@ -21,6 +21,8 @@ fn legacy_font_family() -> String {
 }
 
 pub const DEFAULT_MESSAGE_CACHE_LIMIT: u32 = 2000;
+pub const DEFAULT_AVATAR_REFRESH_HOURS: u32 = 24;
+pub const MAX_AVATAR_REFRESH_HOURS: u32 = 720;
 const MAX_MESSAGE_CACHE_LIMIT: u32 = 1_000_000;
 /// Choices offered in Settings; 0 means unlimited.
 pub const MESSAGE_CACHE_LIMITS: [u32; 4] = [2000, 5000, 10_000, 0];
@@ -52,6 +54,7 @@ pub struct AppConfig {
     pub animations: bool,
     /// Cache retention: smart | day | week | month | forever
     pub cache_retention: String,
+    pub avatar_refresh_hours: u32,
     /// Messages kept per chat on disk; 0 = unlimited.
     pub message_cache_limit: u32,
     pub notifications: bool,
@@ -123,6 +126,7 @@ impl Default for AppConfig {
             font_family: default_font_family("vi").into(),
             animations: true,
             cache_retention: "smart".into(),
+            avatar_refresh_hours: DEFAULT_AVATAR_REFRESH_HOURS,
             message_cache_limit: DEFAULT_MESSAGE_CACHE_LIMIT,
             notifications: true,
             notification_sound: true,
@@ -418,6 +422,7 @@ impl AppConfig {
         ) {
             self.cache_retention = "smart".into();
         }
+        self.avatar_refresh_hours = self.avatar_refresh_hours.clamp(1, MAX_AVATAR_REFRESH_HOURS);
         if self.message_cache_limit != 0 {
             self.message_cache_limit = self.message_cache_limit.clamp(100, MAX_MESSAGE_CACHE_LIMIT);
         }
@@ -614,6 +619,18 @@ mod tests {
             cfg.normalize();
             assert_eq!(cfg.font_family, font);
         }
+    }
+
+    #[test]
+    fn avatar_refresh_defaults_and_normalizes_hours() {
+        let mut cfg: AppConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(cfg.avatar_refresh_hours, 24);
+        cfg.avatar_refresh_hours = 0;
+        cfg.normalize();
+        assert_eq!(cfg.avatar_refresh_hours, 1);
+        cfg.avatar_refresh_hours = 1000;
+        cfg.normalize();
+        assert_eq!(cfg.avatar_refresh_hours, 720);
     }
 
     #[test]

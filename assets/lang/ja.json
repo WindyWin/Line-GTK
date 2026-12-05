@@ -178,6 +178,8 @@
   "cache_retention": "キャッシュの保存期間",
   "cache_retention_desc": "トークとメッセージのキャッシュを保持する期間です。スタンプ、写真、プロフィール画像は手動で削除するまで残ります。",
   "cache_retention_subtitle": "自動は表示速度と情報の更新を両立します",
+  "avatar_refresh": "プロフィール画像の更新間隔（時間）",
+  "avatar_refresh_desc": "指定した時間が経過したプロフィール画像を更新します。",
   "cache_ret_smart": "自動（推奨）",
   "cache_ret_day": "1日",
   "cache_ret_week": "1週間",

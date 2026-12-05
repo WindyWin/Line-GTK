@@ -179,6 +179,8 @@
   "cache_retention": "Lưu bộ nhớ đệm",
   "cache_retention_desc": "Thời gian lưu tạm cuộc trò chuyện và tin nhắn. Nhãn dán, ảnh và ảnh đại diện được giữ trên ổ đĩa cho đến khi bạn xóa.",
   "cache_retention_subtitle": "Chế độ thông minh cân bằng tốc độ và độ mới của dữ liệu",
+  "avatar_refresh": "Chu kỳ cập nhật ảnh đại diện (giờ)",
+  "avatar_refresh_desc": "Cập nhật ảnh đại diện đã lưu sau số giờ này.",
   "cache_ret_smart": "Thông minh (khuyên dùng)",
   "cache_ret_day": "1 ngày",
   "cache_ret_week": "1 tuần",

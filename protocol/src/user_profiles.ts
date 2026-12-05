@@ -16,6 +16,7 @@ type Runtime = {
   avatarPathFor: (
     mid: string,
     picturePath?: string | null,
+    picturePathIsCurrent?: boolean,
   ) => Promise<string | null>;
   kindOf: (contact: unknown) => string;
   emit: (event: string, payload: Record<string, unknown>) => void;
@@ -71,11 +72,14 @@ export function createUserProfiles(runtime: Runtime) {
       isSelf: mid === self,
     };
     try {
-      profile.avatarPath = await runtime.avatarPathFor(mid, picturePath);
+      profile.avatarPath = await runtime.avatarPathFor(mid, picturePath, true);
     } catch {
       profile.avatarPath = null;
     }
-    if (profile.avatarPath) {
+    if (
+      profile.avatarPath && runtime.getClient() === client &&
+      runtime.selfMid() === self
+    ) {
       runtime.emit("avatar_ready", { mid, avatarPath: profile.avatarPath });
     }
     return profile;

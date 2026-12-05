@@ -1,7 +1,13 @@
-export const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+export const DAY_MS = 24 * HOUR_MS;
 export const WEEK_MS = 7 * DAY_MS;
 export const MONTH_MS = 30 * DAY_MS;
 export const FOREVER_MS = Number.MAX_SAFE_INTEGER;
+
+export function avatarRefreshMs(hours: unknown): number {
+  if (typeof hours !== "number" || !Number.isInteger(hours)) return DAY_MS;
+  return Math.min(720, Math.max(1, hours)) * HOUR_MS;
+}
 
 export type CachePolicy = {
   memChat: number;

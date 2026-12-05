@@ -981,6 +981,29 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
         });
     }
     retention_grp.add(&retention_row);
+    let avatar_refresh_row = libadwaita::SpinRow::with_range(
+        1.0,
+        f64::from(crate::config::MAX_AVATAR_REFRESH_HOURS),
+        1.0,
+    );
+    avatar_refresh_row.set_title(&i18n::t("avatar_refresh"));
+    avatar_refresh_row.set_subtitle(&i18n::t("avatar_refresh_desc"));
+    avatar_refresh_row.set_numeric(true);
+    avatar_refresh_row.set_snap_to_ticks(true);
+    avatar_refresh_row.set_value(f64::from(deps.config.borrow().avatar_refresh_hours));
+    {
+        let cfg = deps.config.clone();
+        let data_dir = deps.data_dir.clone();
+        avatar_refresh_row.connect_value_notify(move |row| {
+            let hours = row.value().round() as u32;
+            let mut cfg = cfg.borrow_mut();
+            if cfg.avatar_refresh_hours != hours {
+                cfg.avatar_refresh_hours = hours;
+                cfg.save(&data_dir);
+            }
+        });
+    }
+    retention_grp.add(&avatar_refresh_row);
     cache_page.add(&retention_grp);
 
     let limit_grp = libadwaita::PreferencesGroup::builder()

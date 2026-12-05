@@ -4,6 +4,7 @@ import { profileUrl } from "./contacts.ts";
 
 export type MediaCacheRuntime = {
   getClient: () => Client | null;
+  avatarRefreshMs: () => number;
   avatarDir: string;
   mediaDir: string;
   thumbMax: number;
@@ -25,6 +26,10 @@ export function createMediaCache(runtime: MediaCacheRuntime) {
     previewMaxEdge: PREVIEW_MAX_EDGE,
     refetchMessageData,
   } = runtime;
+  const avatarRefreshes = new Map<string, Promise<AvatarResult>>();
+  let clearingAvatars: Promise<void> | null = null;
+
+  type AvatarResult = { path: string | null; refreshed: boolean };
 
   async function existingFile(path: string): Promise<string | null> {
     try {
@@ -101,36 +106,90 @@ export function createMediaCache(runtime: MediaCacheRuntime) {
     return dest;
   }
 
+  async function downloadImage(
+    url: string,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array | null> {
+    const res = await fetch(url, { signal });
+    if (!res.ok) return null;
+    const ctype = (res.headers.get("content-type") || "").toLowerCase();
+    if (ctype && !ctype.includes("image") && !ctype.includes("octet-stream")) {
+      return null;
+    }
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
   async function cacheUrl(url: string, dest: string): Promise<string | null> {
     const hit = await existingImage(dest);
     if (hit) return hit;
     try {
-      const res = await fetch(url);
-      if (!res.ok) return null;
-      const ctype = (res.headers.get("content-type") || "").toLowerCase();
-      if (
-        ctype && !ctype.includes("image") && !ctype.includes("octet-stream")
-      ) {
-        return null;
-      }
-      const buf = new Uint8Array(await res.arrayBuffer());
-      return await writeImageFile(dest, buf);
-    } catch (e) {
-      console.error("[cacheUrl]", e);
+      const bytes = await downloadImage(url);
+      return bytes ? await writeImageFile(dest, bytes) : null;
+    } catch (error) {
+      console.error("[cacheUrl]", error);
       return null;
     }
   }
 
-  async function avatarPathFor(
+  async function loadAvatar(
     mid: string,
-    picturePath?: string | null,
-  ): Promise<string | null> {
+    picturePath: string | null | undefined,
+    picturePathIsCurrent: boolean,
+  ): Promise<AvatarResult> {
+    const client = runtime.getClient();
     const dest = join(avatarDir, `${mid}.jpg`);
     const hit = await existingImage(dest);
-    if (hit) return hit;
-    const url = profileUrl(picturePath);
-    if (!url) return null;
-    return await cacheUrl(url, dest);
+    const cached = { path: hit, refreshed: false };
+    if (!client) return cached;
+    try {
+      if (hit) {
+        if (!mid.startsWith("u")) return cached;
+        const { mtime } = await Deno.stat(hit);
+        if (mtime && Date.now() - mtime.getTime() < runtime.avatarRefreshMs()) {
+          return cached;
+        }
+        if (!picturePathIsCurrent) {
+          // The stored CDN path can still serve the previous photo.
+          const contact = await client.base.talk.getContact({ mid });
+          picturePath = contact.picturePath;
+        }
+      }
+      const url = profileUrl(picturePath);
+      if (!url || runtime.getClient() !== client) return cached;
+      const bytes = await downloadImage(url, AbortSignal.timeout(15_000));
+      if (!bytes || bytes.length <= 32 || runtime.getClient() !== client) {
+        return cached;
+      }
+      const path = await writeImageFile(dest, bytes);
+      if (path) return { path, refreshed: true };
+    } catch (error) {
+      console.error("[avatar refresh]", mid, error);
+    }
+    return cached;
+  }
+
+  async function refreshAvatar(
+    mid: string,
+    picturePath?: string | null,
+    picturePathIsCurrent = false,
+  ): Promise<AvatarResult> {
+    if (clearingAvatars) await clearingAvatars;
+    const pending = avatarRefreshes.get(mid);
+    if (pending) return await pending;
+    const task = loadAvatar(mid, picturePath, picturePathIsCurrent).finally(
+      () => avatarRefreshes.delete(mid),
+    );
+    avatarRefreshes.set(mid, task);
+    return await task;
+  }
+
+  function clearAvatars(wipe: () => Promise<void>): Promise<void> {
+    if (clearingAvatars) return clearingAvatars;
+    clearingAvatars = Promise.allSettled(avatarRefreshes.values()).then(wipe)
+      .finally(() => {
+        clearingAvatars = null;
+      });
+    return clearingAvatars;
   }
 
   function mediaDest(id: string, ext = "jpg") {
@@ -397,7 +456,8 @@ export function createMediaCache(runtime: MediaCacheRuntime) {
     existingImage,
     writeImageFile,
     cacheUrl,
-    avatarPathFor,
+    clearAvatars,
+    refreshAvatar,
     mediaDest,
     fullDest,
     thumbDest,

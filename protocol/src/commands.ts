@@ -71,11 +71,9 @@ export type CommandRuntime = {
   loadDiskContacts: () => Promise<void>;
   saveDiskContacts: () => Promise<void>;
   refreshContactIndex: (force?: boolean) => Promise<void>;
-  hydrateAvatars: (chats: ChatRow[]) => Promise<void>;
-  avatarPathFor?: (
-    mid: string,
-    picturePath?: string | null,
-  ) => Promise<string | null>;
+  hydrateAvatars: (
+    rows: Pick<ChatRow, "mid" | "picturePath" | "avatarPath">[],
+  ) => Promise<void>;
   hydratePreviews: (chats: ChatRow[]) => Promise<void>;
   updateChatPreview: (chatMid: string, messages: Json[]) => Promise<void>;
   refreshReadReceipts: (chatMid: string) => Promise<void>;
@@ -424,6 +422,7 @@ export function createCommandService(runtime: CommandRuntime) {
           count: chatCache.chats.length,
           cached: true,
         });
+        void hydrateAvatars(chatCache.chats);
         void hydratePreviews(chatCache.chats);
         return;
       }
@@ -1210,35 +1209,26 @@ export function createCommandService(runtime: CommandRuntime) {
         return;
       }
       const withAvatars = await Promise.all(
-        members.map(async ({ mid, name }) => ({
+        members.map(async ({ mid, name, picturePath }) => ({
           mid,
           name,
+          picturePath,
           avatarPath: await existingFile(join(avatarDir, `${mid}.jpg`)),
         })),
       );
-      ok(id, { chatMid, members: withAvatars });
-      const missing = members.filter((m, i) =>
-        m.picturePath && !withAvatars[i].avatarPath
-      );
-      const download = runtime.avatarPathFor;
-      if (download && missing.length) {
-        void (async () => {
-          for (let i = 0; i < missing.length; i += 6) {
-            await Promise.all(
-              missing.slice(i, i + 6).map(async (m) => {
-                try {
-                  const path = await download(m.mid, m.picturePath);
-                  if (path && runtime.getClient() === client) {
-                    emitEvent("avatar_ready", { mid: m.mid, avatarPath: path });
-                  }
-                } catch (e) {
-                  console.error("[mentionAvatar]", e);
-                }
-              }),
-            );
-          }
-        })();
+      if (runtime.getClient() !== client) {
+        fail(id, "session_changed");
+        return;
       }
+      ok(id, {
+        chatMid,
+        members: withAvatars.map(({ mid, name, avatarPath }) => ({
+          mid,
+          name,
+          avatarPath,
+        })),
+      });
+      void hydrateAvatars(withAvatars);
     },
   };
 }
