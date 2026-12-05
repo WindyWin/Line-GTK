@@ -235,6 +235,8 @@ fn jump_to_context(
     let render_generation = state.message_render_generation.borrow().wrapping_add(1);
     *state.message_render_generation.borrow_mut() = render_generation;
     *state.render_batch.borrow_mut() = None;
+    // Rows the cancelled load already built stay, as they did when shown per chunk.
+    state.message_list.commit_staged();
     *state.scroll_pin_gen.borrow_mut() += 1;
     *state.scroll_pinning.borrow_mut() = false;
     *state.stick_bottom.borrow_mut() = false;

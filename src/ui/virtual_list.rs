@@ -255,7 +255,32 @@ impl VirtualMessageList {
     /// Collect appended rows instead of showing them; `end_prepend` puts them
     /// above the current rows in a single model change.
     pub fn begin_prepend(&self) {
+        // Rows of an unfinished page belong below the page being prepended.
+        self.commit_staged();
         *self.staging.borrow_mut() = Some(Vec::new());
+    }
+
+    /// Collect appended rows instead of showing them, across several main-loop
+    /// turns. A page built in steps then appears in one model change, so the
+    /// view never shows a partly drawn page or the scroll jumps while it grows.
+    pub fn begin_staging(&self) {
+        self.commit_staged();
+        *self.staging.borrow_mut() = Some(Vec::new());
+    }
+
+    /// Show the collected rows below the current rows. Returns how many there were.
+    pub fn commit_staged(&self) -> usize {
+        let staged = self.staging.borrow_mut().take().unwrap_or_default();
+        if staged.is_empty() {
+            return 0;
+        }
+        let at = self.end_real();
+        let objects: Vec<_> = staged.iter().map(|(w, _)| Self::object(w)).collect();
+        self.store.splice(at as u32, 0, &objects);
+        self.owners
+            .borrow_mut()
+            .splice(at..at, staged.into_iter().map(|(_, owner)| owner));
+        objects.len()
     }
 
     pub fn end_prepend(&self) -> usize {
@@ -300,7 +325,7 @@ impl VirtualMessageList {
         build: impl FnOnce(),
     ) -> bool {
         if self.staging.borrow().is_some() {
-            return false;
+            return self.replace_staged(id, before, build);
         }
         let (first, end) = (self.first_real(), self.end_real());
         let range = {
@@ -337,6 +362,44 @@ impl VirtualMessageList {
                 .into_iter()
                 .map(|(_, row_owner)| row_owner.or_else(|| Some(owner.clone()))),
         );
+        true
+    }
+
+    /// `replace_message` for a message whose rows are collected but not shown yet.
+    fn replace_staged(
+        &self,
+        id: &str,
+        before: impl FnOnce(&[gtk::Widget]),
+        build: impl FnOnce(),
+    ) -> bool {
+        let Some(mut held) = self.staging.borrow_mut().take() else {
+            return false;
+        };
+        let owners: Vec<_> = held.iter().map(|(_, owner)| owner.clone()).collect();
+        let range = body_range(&owners, 0, owners.len(), id, |index| {
+            held[index].0.has_css_class("line-day-sep-row")
+        });
+        let Some((range, owner)) =
+            range.and_then(|range| owners[range.start].clone().map(|owner| (range, owner)))
+        else {
+            *self.staging.borrow_mut() = Some(held);
+            return false;
+        };
+        let old: Vec<_> = held[range.clone()].iter().map(|(w, _)| w.clone()).collect();
+        before(&old);
+
+        *self.staging.borrow_mut() = Some(Vec::new());
+        let previous = self.current_owner.replace(Some(owner.clone()));
+        build();
+        *self.current_owner.borrow_mut() = previous;
+        let fresh = self.staging.borrow_mut().take().unwrap_or_default();
+        held.splice(
+            range,
+            fresh
+                .into_iter()
+                .map(|(w, row_owner)| (w, row_owner.or_else(|| Some(owner.clone())))),
+        );
+        *self.staging.borrow_mut() = Some(held);
         true
     }
 

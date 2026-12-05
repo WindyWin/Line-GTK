@@ -90,6 +90,9 @@ fn apply_messages_inner(state: &AppState, mut messages: Vec<MessageInfo>) {
     let state_c = state.clone();
     let batch = Rc::new(RefCell::new(messages));
     *state.render_batch.borrow_mut() = Some(batch.clone());
+    // Rows are built in chunks but shown together, already at the latest message:
+    // showing each chunk as it was built scrolled the view through older messages.
+    state.message_list.begin_staging();
     glib::idle_add_local(move || {
         // トーク変更後に、前の履歴や引用候補を挿入しない。
         if *state_c.current_chat.borrow() != chat_mid
@@ -101,6 +104,7 @@ fn apply_messages_inner(state: &AppState, mut messages: Vec<MessageInfo>) {
         let take = left.len().min(14);
         if take == 0 {
             *state_c.render_batch.borrow_mut() = None;
+            state_c.message_list.commit_staged();
             pin_messages_to_latest(&state_c);
             history::arm(&state_c);
             if let Some(mid) = chat_mid.as_deref() {
@@ -114,8 +118,6 @@ fn apply_messages_inner(state: &AppState, mut messages: Vec<MessageInfo>) {
         for msg in &chunk {
             append_message(&state_c, msg, false);
         }
-        // Stay on the latest message while rows are still being inserted.
-        scroll_messages_to_end(&state_c);
         glib::ControlFlow::Continue
     });
 }

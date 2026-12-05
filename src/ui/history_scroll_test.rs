@@ -31,7 +31,9 @@ fn visible_rows(state: &AppState) -> Vec<Seen> {
         .iter()
         .filter(|(_, row)| row.is_mapped())
         .filter_map(|(id, row)| {
-            let rect = row.compute_bounds(&state.message_scroll)?;
+            // The page is the list's own height; the list sits inside a margin
+            // of the scrolled window, so measure in the list's coordinates.
+            let rect = row.compute_bounds(state.message_list.widget())?;
             (rect.y() + rect.height() > 0.0 && rect.y() < page).then(|| Seen {
                 id: id.clone(),
                 top: rect.y(),
@@ -513,4 +515,64 @@ fn frames_move_one_way_when_a_live_message_arrives_at_the_bottom() {
         "live: the view bounced back {backwards}px ({})",
         describe(&frames)
     );
+}
+
+fn chat(mid: &str) -> ChatInfo {
+    serde_json::from_value(serde_json::json!({ "mid": mid, "name": mid })).unwrap()
+}
+
+fn chat_page(chat: &str, ids: std::ops::RangeInclusive<u32>) -> Vec<MessageInfo> {
+    ids.map(|id| {
+        let mut message = rich_json(id);
+        message["to"] = serde_json::json!(chat);
+        serde_json::from_value(message).unwrap()
+    })
+    .collect()
+}
+
+/// Opening a chat again shows its saved messages. They must appear already at
+/// the newest message and hold still, not be drawn top-down and then scrolled.
+#[test]
+#[ignore = "needs a display; see scripts/test-gtk-fixtures.sh"]
+fn frames_show_a_reopened_chat_at_its_newest_message_at_once() {
+    let (state, root) = open_list("scroll-switch", 1..=3);
+    let (a, b) = (chat("c-switch-a"), chat("c-switch-b"));
+    // The fixture sidecar never answers, so each fetch result is applied here.
+    open_chat(&state, &a);
+    apply_messages(&state, chat_page(&a.mid, 301..=380));
+    settle();
+    settle();
+    open_chat(&state, &b);
+    apply_messages(&state, chat_page(&b.mid, 601..=640));
+    settle();
+    settle();
+
+    let probe = Probe::start(&state);
+    settle();
+    open_chat(&state, &a);
+    settle();
+    settle();
+    settle();
+    let frames = probe.finish();
+    let page_size = state.message_scroll.vadjustment().page_size() as f32;
+    close(state, root);
+
+    let shown: Frames = frames
+        .into_iter()
+        .map(|rows| {
+            rows.into_iter()
+                .filter(|row| row.id.starts_with('3'))
+                .collect()
+        })
+        .collect();
+    let first = shown
+        .iter()
+        .position(|rows| !rows.is_empty())
+        .unwrap_or_else(|| panic!("switch: the chat was never shown ({})", describe(&shown)));
+    assert!(
+        shown[first].iter().any(|row| row.id == "380"),
+        "switch: the chat first appeared away from its newest message ({})",
+        describe(&shown)
+    );
+    assert_arrives_once("switch", &shown[first..].to_vec(), "380", page_size);
 }

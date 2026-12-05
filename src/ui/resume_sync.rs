@@ -33,6 +33,8 @@ fn invalidate_history(state: &AppState) {
     *state.history_request_generation.borrow_mut() = generation;
     let generation = state.message_render_generation.borrow().wrapping_add(1);
     *state.message_render_generation.borrow_mut() = generation;
+    // The cancelled render's rows would otherwise stay hidden from every later append.
+    state.message_list.commit_staged();
 }
 
 pub(super) fn stale_history_event(state: &AppState, mid: &str) -> bool {
