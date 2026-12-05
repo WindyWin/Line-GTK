@@ -140,6 +140,7 @@ pub(super) fn track_dialog(state: &AppState, dialog: &impl IsA<libadwaita::Dialo
 
 pub(super) fn close(state: &AppState) {
     state.sticker_popover.popdown();
+    state.sticker_pack_folders.borrow_mut().clear();
     let dialogs = state.sticker_dialogs.replace(Vec::new());
     for dialog in dialogs.into_iter().filter_map(|d| d.upgrade()) {
         if dialog.parent().is_some() {
@@ -398,6 +399,129 @@ fn menu_action(
     );
 }
 
+fn create_pack_folder(
+    data_dir: &std::path::Path,
+    pack: &StickerPack,
+) -> std::io::Result<tempfile::TempDir> {
+    // The host file manager needs to resolve these paths for Flatpak builds too.
+    let folder = tempfile::Builder::new()
+        .prefix("sticker-pack-")
+        .tempdir_in(data_dir)?;
+    let mut has_stickers = false;
+    for (index, item) in pack.stickers.iter().enumerate() {
+        let Some(path) = item.image_path.as_deref() else {
+            continue;
+        };
+        let path = match std::fs::canonicalize(path) {
+            Ok(path) if path.is_file() => path,
+            Ok(_) => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        let extension = if path.extension().is_some_and(|ext| ext == "gif") {
+            "gif"
+        } else {
+            "png"
+        };
+        std::os::unix::fs::symlink(
+            path,
+            folder.path().join(format!("{:04}.{extension}", index + 1)),
+        )?;
+        has_stickers = true;
+    }
+    if !has_stickers {
+        return Err(std::io::ErrorKind::NotFound.into());
+    }
+    Ok(folder)
+}
+
+fn launch_pack_folder(state: &AppState, pack: &StickerPack) {
+    let folder = match create_pack_folder(&state.data_dir, pack) {
+        Ok(folder) => folder,
+        Err(error) => {
+            tracing::warn!(%error, "could not prepare sticker pack folder");
+            toast(state, &crate::i18n::t("sticker_pack_folder_failed"));
+            return;
+        }
+    };
+    let file = gio::File::for_path(folder.path());
+    state
+        .sticker_pack_folders
+        .borrow_mut()
+        .insert(pack.id.clone(), folder);
+    let overlay = state.toast_overlay.downgrade();
+    gtk::FileLauncher::new(Some(&file)).launch(
+        Some(&state.window),
+        gio::Cancellable::NONE,
+        move |result| {
+            if let Err(error) = result {
+                tracing::warn!(%error, "could not open sticker pack folder");
+                if let Some(overlay) = overlay.upgrade() {
+                    overlay.add_toast(libadwaita::Toast::new(&crate::i18n::t(
+                        "sticker_pack_folder_failed",
+                    )));
+                }
+            }
+        },
+    );
+}
+
+fn open_pack_folder(state: &AppState, pack: &StickerPack) {
+    if !pack
+        .stickers
+        .iter()
+        .any(|item| item.animated && item.image_path.is_some())
+    {
+        launch_pack_folder(state, pack);
+        return;
+    }
+    let (dialog, content) = dialog(state, &crate::i18n::t("file_action_show_folder"));
+    let status = label("");
+    content.append(&status);
+    let cancel = gtk::Button::with_label(&crate::i18n::t("unsend_cancel"));
+    content.append(&cancel);
+    let weak_dialog = dialog.downgrade();
+    let weak_status = status.downgrade();
+    let pack = pack.clone();
+    let id = request(
+        state,
+        "prepare_sticker_pack_images",
+        json!({ "packId": pack.id }),
+        &status,
+        move |s, r| {
+            let Some(dialog) = weak_dialog.upgrade().filter(|d| d.parent().is_some()) else {
+                return;
+            };
+            let Some(stickers) = r
+                .get("stickers")
+                .and_then(|value| serde_json::from_value(value.clone()).ok())
+            else {
+                if let Some(status) = weak_status.upgrade() {
+                    status.set_text(&crate::i18n::t("sticker_pack_folder_failed"));
+                }
+                return;
+            };
+            dialog.close();
+            let mut pack = pack.clone();
+            pack.stickers = stickers;
+            launch_pack_folder(s, &pack);
+        },
+    );
+    let weak_dialog = dialog.downgrade();
+    cancel.connect_clicked(move |_| {
+        if let Some(dialog) = weak_dialog.upgrade() {
+            dialog.close();
+        }
+    });
+    let sidecar = state.sidecar.clone();
+    dialog.connect_closed(move |_| {
+        if let Some(id) = id {
+            let _ = sidecar.request("cancel_sticker_import", Some(json!({ "requestId": id })));
+        }
+    });
+    dialog.present(Some(&state.window));
+}
+
 fn wire_pack_menu(
     state: &AppState,
     widget: &impl IsA<gtk::Widget>,
@@ -406,6 +530,17 @@ fn wire_pack_menu(
 ) {
     let actions = gio::SimpleActionGroup::new();
     let menu = gio::Menu::new();
+    if pack.source == "line_store" && pack.stickers.iter().any(|item| item.image_path.is_some()) {
+        let pack = pack.clone();
+        menu_action(
+            state,
+            &actions,
+            &menu,
+            "show-folder",
+            "file_action_show_folder",
+            move |s| open_pack_folder(s, &pack),
+        );
+    }
     if let Some(url) = pack.source_url.clone() {
         menu_action(
             state,
@@ -464,6 +599,18 @@ fn wire_pack_menu(
 fn wire_image_menu(state: &AppState, button: &gtk::Button, pack: &StickerPack, item: &StickerItem) {
     let actions = gio::SimpleActionGroup::new();
     let menu = gio::Menu::new();
+    if pack.source == "line_store"
+        && let Some(path) = item.image_path.clone()
+    {
+        menu_action(
+            state,
+            &actions,
+            &menu,
+            "show-folder",
+            "file_action_show_folder",
+            move |_| media::show_in_folder(&path),
+        );
+    }
     if let Some(source) = image_source(item) {
         let input = source.clone();
         menu_action(

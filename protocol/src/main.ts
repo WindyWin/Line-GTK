@@ -2870,6 +2870,15 @@ async function handle(req: Json) {
           ),
         );
         break;
+      case "prepare_sticker_pack_images":
+        ok(
+          id,
+          await stickerLibrary.preparePackImages(
+            String(id),
+            String(params.packId ?? ""),
+          ),
+        );
+        break;
       case "set_sticker_optimization":
         ok(
           id,

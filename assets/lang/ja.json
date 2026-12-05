@@ -369,6 +369,7 @@
   "media_open_file": "ファイルを開く",
   "file_action_open": "開く",
   "file_action_show_folder": "フォルダーで表示",
+  "sticker_pack_folder_failed": "スタンプパックのフォルダーを開けませんでした。",
   "media_open_externally": "別のアプリで開く",
   "media_zoom_in": "拡大",
   "media_zoom_out": "縮小",

@@ -8,6 +8,7 @@ import {
   inflationBombPng,
   oversizedPng,
   transparentPng,
+  validAnimatedPng,
 } from "./fixtures/sticker_png.ts";
 
 import { libraryFixture } from "./fixtures/sticker_library.ts";
@@ -22,6 +23,53 @@ async function fixture(
     await Deno.remove(f.root, { recursive: true });
   }
 }
+
+Deno.test("a downloaded pack opens with default GIFs and original still images", () =>
+  fixture(async (f) => {
+    f.runtime.fetch = (input) => {
+      const url = String(input);
+      if (url.endsWith("productInfo.meta")) {
+        return Promise.resolve(Response.json({
+          title: "Mixed pack",
+          hasAnimation: true,
+          stickers: [{ id: 10 }, { id: 11 }, { id: 12 }],
+        }));
+      }
+      if (url.includes("/sticker/10/")) {
+        return Promise.resolve(new Response(validAnimatedPng));
+      }
+      if (url.includes("/sticker/11/") && !url.includes("sticker_animation")) {
+        return Promise.resolve(new Response(transparentPng));
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    };
+    const library = createStickerLibrary(f.runtime);
+    const pack = (await library.importStore("1", "2")).packs[0];
+    const [animated, still] = pack.stickers;
+    await library.setOptimization(animated.optionKey, { fps: 5 });
+    const customGif = await library.prepareImage("2", animated.optionKey);
+    const opened = await library.preparePackImages("3", pack.id);
+    const defaultGif = await library.prepareImage("4", animated.optionKey, {});
+    assertEquals(opened.stickers, [
+      { imagePath: defaultGif.path, animated: true },
+      { imagePath: still.imagePath, animated: false },
+    ]);
+    assert(defaultGif.path !== customGif.path);
+    assertEquals(
+      new TextDecoder().decode(
+        (await Deno.readFile(defaultGif.path)).slice(0, 6),
+      ),
+      "GIF89a",
+    );
+    assertEquals(await Deno.readFile(animated.imagePath!), validAnimatedPng);
+
+    f.switchAccount("u-two");
+    await assertRejects(
+      () => library.preparePackImages("5", pack.id),
+      Error,
+      "sticker_pack_missing",
+    );
+  }));
 
 Deno.test("PNG validation rejects corrupt, animated, oversized and overinflated input", () => {
   assertEquals(validateStickerPng(transparentPng), {

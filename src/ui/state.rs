@@ -158,6 +158,7 @@ pub(super) struct AppState {
     pub sticker_btn: gtk::Button,
     pub sticker_popover: gtk::Popover,
     pub sticker_dialogs: Rc<RefCell<Vec<glib::WeakRef<libadwaita::Dialog>>>>,
+    pub sticker_pack_folders: Rc<RefCell<HashMap<String, tempfile::TempDir>>>,
     pub call_btn: gtk::Button,
     pub mute_btn: gtk::Button,
     pub composer_stack: gtk::Stack,

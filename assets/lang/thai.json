@@ -370,6 +370,7 @@
   "media_open_file": "เปิดไฟล์",
   "file_action_open": "เปิด",
   "file_action_show_folder": "แสดงในโฟลเดอร์",
+  "sticker_pack_folder_failed": "ไม่สามารถเปิดโฟลเดอร์ชุดสติกเกอร์ได้",
   "media_open_externally": "เปิดด้วยแอปอื่น",
   "media_zoom_in": "ซูมเข้า",
   "media_zoom_out": "ซูมออก",

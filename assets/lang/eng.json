@@ -370,6 +370,7 @@
   "media_open_file": "Open file",
   "file_action_open": "Open",
   "file_action_show_folder": "Show in folder",
+  "sticker_pack_folder_failed": "Could not open the sticker pack folder.",
   "media_open_externally": "Open externally",
   "media_zoom_in": "Zoom in",
   "media_zoom_out": "Zoom out",

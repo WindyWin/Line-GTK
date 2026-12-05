@@ -31,6 +31,7 @@ fn request_timeout(method: &str) -> Duration {
         method,
         "import_sticker_pack"
             | "import_sticker_pngs"
+            | "prepare_sticker_pack_images"
             | "sticker_owned_pack"
             | "list_stickers"
             | "adopt_sticker_library"

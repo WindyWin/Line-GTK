@@ -774,6 +774,79 @@ export function createStickerLibrary(runtime: StickerLibraryRuntime) {
     if (!item?.digest) throw new Error("sticker_pack_missing");
     return item;
   }
+  async function prepareImageBytes(
+    s: Session,
+    bytes: Uint8Array,
+    options: unknown,
+    signal: AbortSignal,
+  ) {
+    check(s, signal);
+    const info = validateStickerPng(bytes, true);
+    const settings = optimizationOptions(options, info.animated, info);
+    const extension = info.animated ? "gif" : "png";
+    const path = join(
+      runtime.stickerDir,
+      `optimized-v2-${hash(s.accountMid)}-${hash(bytes)}-${
+        hash(JSON.stringify(settings))
+      }.${extension}`,
+    );
+    let output: Uint8Array | undefined;
+    try {
+      output = await Deno.readFile(path);
+    } catch (e) {
+      if (!(e instanceof Deno.errors.NotFound)) throw e;
+    }
+    if (!output) {
+      const converted = await optimizeStickerImage(
+        bytes,
+        settings,
+        runtime.stickerDir,
+        signal,
+      );
+      output = converted.bytes;
+      await atomicWriteTextFile(path, output, 0o600, () => check(s, signal));
+    }
+    check(s, signal);
+    return {
+      accountMid: s.accountMid,
+      path,
+      animated: info.animated,
+      originalBytes: bytes.length,
+      optimizedBytes: output.length,
+      options: settings,
+    };
+  }
+  async function preparePackImages(id: string, packId: string) {
+    const s = session();
+    return await previewTask((cacheSignal) =>
+      run(id, s, packId, async (jobSignal) => {
+        const signal = AbortSignal.any([cacheSignal, jobSignal]);
+        const pack = (await load(s)).packs.find((pack) => pack.id === packId);
+        if (!pack || pack.source !== "line_store") {
+          throw new Error("sticker_pack_missing");
+        }
+        const stickers = [];
+        for (const [index, item] of pack.items.entries()) {
+          check(s, signal);
+          const originalPath = await available(s, item);
+          if (originalPath) {
+            const imagePath = item.animated
+              ? (await prepareImageBytes(
+                s,
+                await readStickerPng(originalPath, true),
+                undefined,
+                signal,
+              )).path
+              : originalPath;
+            stickers.push({ imagePath, animated: !!item.animated });
+          }
+          progress(id, s, index + 1, pack.items.length);
+        }
+        check(s, signal);
+        return { accountMid: s.accountMid, stickers };
+      })
+    );
+  }
   async function prepareImage(
     id: string,
     key: string,
@@ -802,50 +875,12 @@ export function createStickerLibrary(runtime: StickerLibraryRuntime) {
           inputPath ?? original(s, item.digest!),
           !!item.animated,
         );
-        check(s, signal);
-        const info = validateStickerPng(bytes, true);
-        const settings = optimizationOptions(
+        return await prepareImageBytes(
+          s,
+          bytes,
           options ?? item.optimization,
-          info.animated,
-          info,
+          signal,
         );
-        const extension = info.animated ? "gif" : "png";
-        const path = join(
-          runtime.stickerDir,
-          `optimized-v2-${hash(s.accountMid)}-${hash(bytes)}-${
-            hash(JSON.stringify(settings))
-          }.${extension}`,
-        );
-        let output: Uint8Array | undefined;
-        try {
-          output = await Deno.readFile(path);
-        } catch (e) {
-          if (!(e instanceof Deno.errors.NotFound)) throw e;
-        }
-        if (!output) {
-          const converted = await optimizeStickerImage(
-            bytes,
-            settings,
-            runtime.stickerDir,
-            signal,
-          );
-          output = converted.bytes;
-          await atomicWriteTextFile(
-            path,
-            output,
-            0o600,
-            () => check(s, signal),
-          );
-        }
-        check(s, signal);
-        return {
-          accountMid: s.accountMid,
-          path,
-          animated: info.animated,
-          originalBytes: bytes.length,
-          optimizedBytes: output.length,
-          options: settings,
-        };
       } finally {
         jobs.delete(id);
       }
@@ -882,6 +917,7 @@ export function createStickerLibrary(runtime: StickerLibraryRuntime) {
     },
     cancel,
     prepareImage,
+    preparePackImages,
     setOptimization,
     update,
     adoptLegacy,

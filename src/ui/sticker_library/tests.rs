@@ -1,6 +1,53 @@
 use super::*;
 use std::time::{Duration, Instant};
 
+#[test]
+fn pack_folder_only_contains_available_stickers_from_that_pack() {
+    let data = tempfile::tempdir().unwrap();
+    let still = data.path().join("still.png");
+    let animated = data.path().join("animated.gif");
+    let unrelated = data.path().join("another-pack.png");
+    for path in [&still, &animated, &unrelated] {
+        std::fs::write(path, b"sticker image").unwrap();
+    }
+    let item = |path: PathBuf| StickerItem {
+        image_path: Some(path.to_str().unwrap().into()),
+        ..StickerItem::default()
+    };
+    let mut pack = StickerPack {
+        stickers: vec![
+            item(still.clone()),
+            item(data.path().join("missing.png")),
+            item(animated.clone()),
+            StickerItem::default(),
+        ],
+        ..StickerPack::default()
+    };
+    let folder = create_pack_folder(data.path(), &pack).unwrap();
+    assert_eq!(folder.path().read_dir().unwrap().count(), 2);
+    assert_eq!(
+        std::fs::read_link(folder.path().join("0001.png")).unwrap(),
+        still.canonicalize().unwrap()
+    );
+    assert_eq!(
+        std::fs::read_link(folder.path().join("0003.gif")).unwrap(),
+        animated.canonicalize().unwrap()
+    );
+
+    pack.stickers.remove(0);
+    let refreshed = create_pack_folder(data.path(), &pack).unwrap();
+    assert_eq!(refreshed.path().read_dir().unwrap().count(), 1);
+    drop(folder);
+    assert!(still.is_file());
+    assert!(unrelated.is_file());
+
+    pack.stickers.retain(|sticker| sticker.image_path.is_none());
+    assert_eq!(
+        create_pack_folder(data.path(), &pack).unwrap_err().kind(),
+        std::io::ErrorKind::NotFound
+    );
+}
+
 fn settle() {
     let context = glib::MainContext::default();
     let end = Instant::now() + Duration::from_millis(400);
@@ -170,6 +217,9 @@ for line in sys.stdin:
     elif m == 'prepare_sticker_image':
         animated='animated' in p.get('optionKey','')
         result={{'accountMid':'u-fixture','path':gif if animated else image,'animated':animated,'originalBytes':1024,'optimizedBytes':512,'options':p.get('options') or {{'maxDimension':0,'fps':15,'colors':128}}}}
+    elif m == 'prepare_sticker_pack_images':
+        assert p == {{'packId':'store-2'}}
+        result={{'accountMid':'u-fixture','stickers':[{{'imagePath':gif}}]}}
     elif m == 'set_sticker_optimization':
         result={{'accountMid':'u-fixture'}}
     elif m == 'import_sticker_pngs':
@@ -236,6 +286,20 @@ for line in sys.stdin:
         .find_map(|w| w.downcast::<gtk::FlowBox>().ok())
         .unwrap();
     assert_eq!(count(&grid), 1);
+    let local_sticker = descendants(&grid)
+        .into_iter()
+        .filter_map(|w| w.downcast::<gtk::Button>().ok())
+        .find(|b| b.has_css_class("line-sticker-cell"))
+        .unwrap();
+    let menu = context_menu(&local_sticker);
+    assert!(
+        !descendants(&menu)
+            .iter()
+            .filter_map(|w| w.downcast_ref::<gtk::Label>())
+            .any(|label| label.text() == "Show in folder")
+    );
+    menu.popdown();
+    settle();
     let tabs = descendants(&state.sticker_popover)
         .into_iter()
         .find_map(|w| w.downcast::<gtk::StackSwitcher>().ok())
@@ -256,6 +320,7 @@ for line in sys.stdin:
         .collect();
     assert!(labels.iter().any(|l| l == "Retry missing images"));
     assert!(labels.iter().any(|l| l == "Rename"));
+    assert!(labels.iter().any(|l| l == "Show in folder"));
     screenshot(&menu, &root.join("pack-context-menu-light.png"));
     menu.popdown();
     settle();
@@ -283,6 +348,7 @@ for line in sys.stdin:
         .collect();
     assert!(labels.iter().any(|l| l == "Optimize image"));
     assert!(labels.iter().any(|l| l == "Remove image"));
+    assert!(labels.iter().any(|l| l == "Show in folder"));
     screenshot(&menu, &root.join("image-context-menu-light.png"));
     menu.popdown();
     settle();
@@ -464,8 +530,21 @@ for line in sys.stdin:
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
             .any(|r| r["method"] == "send_sticker")
     );
+    tab.activate_action("sticker-library.show-folder", None)
+        .unwrap();
+    settle();
+    let opened_pack = state.sticker_pack_folders.borrow()["store-2"]
+        .path()
+        .to_path_buf();
+    assert_eq!(opened_pack.read_dir().unwrap().count(), 1);
+    assert_eq!(
+        std::fs::read_link(opened_pack.join("0001.gif")).unwrap(),
+        gif.canonicalize().unwrap()
+    );
+    settle();
     close(&state);
     settle();
+    assert!(!opened_pack.exists());
     state.window.destroy();
     let _ = state.sidecar.request("fixture_exit", None);
     println!("GTK fixture screenshots: {}", root.display());

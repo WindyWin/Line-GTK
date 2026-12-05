@@ -324,6 +324,7 @@ fn build_ui(
         sticker_btn: shell.sticker_btn,
         sticker_popover: shell.sticker_popover,
         sticker_dialogs: Rc::new(RefCell::new(Vec::new())),
+        sticker_pack_folders: Rc::new(RefCell::new(HashMap::new())),
         call_btn: shell.call_btn,
         mute_btn: shell.mute_btn,
         composer_stack: shell.composer_stack,
@@ -400,6 +401,10 @@ fn build_ui(
     history::wire(&state);
     wire_notification_actions(&state);
     resume_sync::wire(&state);
+    let sticker_pack_folders = state.sticker_pack_folders.clone();
+    state.app.connect_shutdown(move |_| {
+        sticker_pack_folders.borrow_mut().clear();
+    });
     sync_tray(&state);
     apply_close_behavior(&state);
     if start_hidden && state.tray.borrow().is_none() {

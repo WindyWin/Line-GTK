@@ -370,6 +370,7 @@
   "media_open_file": "Mở tệp",
   "file_action_open": "Mở",
   "file_action_show_folder": "Hiện trong thư mục",
+  "sticker_pack_folder_failed": "Không thể mở thư mục của bộ sticker.",
   "media_open_externally": "Mở bằng ứng dụng khác",
   "media_zoom_in": "Phóng to",
   "media_zoom_out": "Thu nhỏ",
