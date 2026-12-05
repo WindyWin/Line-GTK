@@ -1689,6 +1689,8 @@ dependencies = [
  "image",
  "ksni",
  "libadwaita",
+ "libc",
+ "linux-raw-sys",
  "notify-rust",
  "png",
  "pulldown-cmark",

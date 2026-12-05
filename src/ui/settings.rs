@@ -1,3 +1,5 @@
+mod storage;
+
 use crate::config::{AppConfig, apply_animations, apply_font, apply_theme};
 use crate::i18n;
 use crate::sidecar::Sidecar;
@@ -891,9 +893,47 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
 
     // ---- Cache ----
     let cache_page = libadwaita::PreferencesPage::builder()
+        .name("cache")
         .title(i18n::t("settings_cache"))
         .icon_name("drive-harddisk-symbolic")
         .build();
+    let refresh_usage = storage::add(&cache_page, deps.data_dir.join("cache"));
+    let compact_group = libadwaita::PreferencesGroup::new();
+    let compact_row = libadwaita::ActionRow::builder()
+        .title(i18n::t("media_compact"))
+        .subtitle(i18n::t("compact_description"))
+        .activatable(true)
+        .build();
+    compact_row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    let cache = deps.data_dir.join("cache/media");
+    compact_row.connect_activated(move |row| {
+        row.set_sensitive(false);
+        row.set_subtitle(&i18n::t("compact_running"));
+        let cache = cache.clone();
+        let refresh_usage = refresh_usage.clone();
+        let row = row.clone();
+        glib::spawn_future_local(async move {
+            let result =
+                gio::spawn_blocking(move || super::downloads::compact::compact_cache(&cache)).await;
+            let message = match result {
+                Ok(Ok(summary)) => i18n::tf(
+                    "compact_result",
+                    &[
+                        ("shared", &summary.shared.to_string()),
+                        ("unsupported", &summary.unsupported.to_string()),
+                        ("skipped", &summary.skipped.to_string()),
+                    ],
+                ),
+                Ok(Err(error)) => error.to_string(),
+                Err(_) => i18n::t("compact_failed"),
+            };
+            refresh_usage();
+            row.set_subtitle(&message);
+            row.set_sensitive(true);
+        });
+    });
+    compact_group.add(&compact_row);
+    cache_page.add(&compact_group);
     let cache_grp = libadwaita::PreferencesGroup::builder()
         .title(i18n::t("clear_cache"))
         .description(i18n::t("clear_cache_desc"))

@@ -10,6 +10,8 @@ description = "Unofficial native LINE client for Linux (GTK4 / Libadwaita)"
 
 [dependencies]
 rustix = { version = "1", features = ["fs"] }
+libc = "0.2"
+linux-raw-sys = { version = "0.12", features = ["ioctl"] }
 tempfile = "3"
 anyhow = "1.0.104"
 async-channel = "2.5.0"

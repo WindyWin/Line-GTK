@@ -1,6 +1,80 @@
 use super::*;
 
 #[test]
+#[ignore = "requires a desktop display and isolated XDG directories"]
+fn fixture_settings_cache_shows_compact_action() {
+    let (state, root) = fixture_state("settings-cache");
+    let cache = state.data_dir.join("cache/media");
+    std::fs::create_dir_all(&cache).unwrap();
+    for name in ["1.full.jpg", "2.full.jpg"] {
+        std::fs::write(cache.join(name), vec![1; 8192]).unwrap();
+    }
+    let avatars = state.data_dir.join("cache/avatars");
+    std::fs::create_dir_all(&avatars).unwrap();
+    std::fs::write(avatars.join("avatar"), vec![2; 4096]).unwrap();
+    state.window.present();
+    state.settings_btn.emit_clicked();
+    settle();
+    let win = visible_window(|win| win.is::<libadwaita::PreferencesWindow>())
+        .downcast::<libadwaita::PreferencesWindow>()
+        .unwrap();
+    win.set_visible_page_name("cache");
+    settle();
+    let title = crate::i18n::t("media_compact");
+    let row = find(win.upcast_ref(), &|widget| {
+        widget
+            .downcast_ref::<libadwaita::ActionRow>()
+            .is_some_and(|row| row.title() == title && row.is_mapped() && row.is_activatable())
+    })
+    .unwrap()
+    .downcast::<libadwaita::ActionRow>()
+    .unwrap();
+    assert!(
+        find(win.upcast_ref(), &|widget| widget
+            .downcast_ref::<gtk::Label>()
+            .is_some_and(
+                |label| label.is_mapped() && label.text().contains("80.0%")
+            ))
+        .is_some()
+    );
+    row.emit_by_name::<()>("activated", &[]);
+    settle();
+    let subtitle = row.subtitle().unwrap();
+    assert!(
+        [("1", "0"), ("0", "1")]
+            .iter()
+            .any(|(shared, unsupported)| {
+                subtitle
+                    == crate::i18n::tf(
+                        "compact_result",
+                        &[
+                            ("shared", shared),
+                            ("unsupported", unsupported),
+                            ("skipped", "0"),
+                        ],
+                    )
+            })
+    );
+    if rustix::fs::statfs(&cache).unwrap().f_type as u64 == libc::BTRFS_SUPER_MAGIC as u64
+        && std::process::Command::new("btrfs")
+            .arg("--version")
+            .output()
+            .is_ok()
+    {
+        assert!(
+            find(win.upcast_ref(), &|widget| widget
+                .downcast_ref::<gtk::ProgressBar>()
+                .is_some_and(|bar| bar.is_mapped() && bar.fraction() > 0.0))
+            .is_some()
+        );
+    }
+    screenshot(&win, &root.join("compact-settings.png"));
+    win.close();
+    state.window.destroy();
+    let _ = state.sidecar.request("fixture_exit", None);
+}
+
+#[test]
 #[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
 fn fixture_image_viewer_context_menu_copies_full_image() {
     let (state, root) = fixture_state("image-copy");
@@ -445,14 +519,10 @@ pub(super) fn message_json(id: u32) -> serde_json::Value {
     })
 }
 
-fn screenshot(state: &AppState, path: &std::path::Path) {
-    let paintable = gtk::WidgetPaintable::new(Some(&state.window));
+fn screenshot(window: &impl IsA<gtk::Widget>, path: &std::path::Path) {
+    let paintable = gtk::WidgetPaintable::new(Some(window));
     let snapshot = gtk::Snapshot::new();
-    paintable.snapshot(
-        &snapshot,
-        state.window.width() as f64,
-        state.window.height() as f64,
-    );
+    paintable.snapshot(&snapshot, window.width() as f64, window.height() as f64);
     let renderer = gtk::gsk::CairoRenderer::new();
     renderer.realize(None::<&gdk::Surface>).unwrap();
     let texture = renderer.render_texture(snapshot.to_node().unwrap(), None);
@@ -516,7 +586,7 @@ fn fixture_history_loading_retry_end_and_chat_switch() {
     settle();
     state.message_scroll.vadjustment().set_value(0.0);
     settle();
-    screenshot(&state, &root.join("waiting-light.png"));
+    screenshot(&state.window, &root.join("waiting-light.png"));
     assert_status(&state, "history_waiting", false, false);
 
     *state.session_ready.borrow_mut() = true;
@@ -532,7 +602,7 @@ fn fixture_history_loading_retry_end_and_chat_switch() {
     ] {
         libadwaita::StyleManager::default().set_color_scheme(scheme);
         settle();
-        screenshot(&state, &root.join(name));
+        screenshot(&state.window, &root.join(name));
     }
 
     for failure in 1..=MAX_FAILURES {
@@ -547,7 +617,7 @@ fn fixture_history_loading_retry_end_and_chat_switch() {
             assert!(state.history.borrow().older_request.is_none());
         }
     }
-    screenshot(&state, &root.join("failed-dark.png"));
+    screenshot(&state.window, &root.join("failed-dark.png"));
     let retry = find(&status_row(&state), &|widget| widget.is::<gtk::Button>())
         .unwrap()
         .downcast::<gtk::Button>()
@@ -590,7 +660,7 @@ fn fixture_history_loading_retry_end_and_chat_switch() {
         .set_gtk_enable_animations(false);
     libadwaita::StyleManager::default().set_color_scheme(libadwaita::ColorScheme::ForceLight);
     settle();
-    screenshot(&state, &root.join("exhausted-light.png"));
+    screenshot(&state.window, &root.join("exhausted-light.png"));
 
     // An old response must not change the loading row in the next chat.
     state.history.borrow_mut().has_more_older = true;

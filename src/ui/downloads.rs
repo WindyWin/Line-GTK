@@ -1,3 +1,5 @@
+pub mod compact;
+
 use std::path::{Path, PathBuf};
 
 /// Publish a complete, independently editable copy of a cached attachment.
