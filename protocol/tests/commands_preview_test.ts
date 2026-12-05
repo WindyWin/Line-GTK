@@ -762,6 +762,43 @@ Deno.test("ディスクの履歴が古いときは最新位置までの差分だ
   assertEquals(last.messages.map((m) => m.id), ["1", "2"]);
 });
 
+Deno.test("reaction history tracing fetches a fresh page even when the cached cursor matches", async () => {
+  for (const source of ["メモリ", "ディスク"] as const) {
+    const fixture = commandFixture(source);
+    await fixture.commands.fetchMessages(1, fixture.chat.mid, 40);
+    assertEquals(fixture.networkCalls(), 0);
+
+    fixture.runtime.traceReactionHistory = true;
+    await fixture.commands.fetchMessages(2, fixture.chat.mid, 40);
+    assertEquals(fixture.networkCalls(), 1);
+    assertEquals((fixture.okResults.at(-1) as Json).cached, false);
+  }
+});
+
+Deno.test("reaction history tracing refreshes an older page already in the cache", async () => {
+  const fixture = commandFixture("ディスク");
+  const older = { id: "1", createdTime: 10 };
+  const anchor = { id: "2", createdTime: 20 };
+  const refreshed = { ...older, reactions: [{ kind: "NICE" }] };
+  fixture.runtime.loadDiskMessages = () => Promise.resolve([older, anchor]);
+  const anchors: unknown[] = [];
+  fixture.runtime.getClient()!.base.talk.getPreviousMessagesV2WithRequest = (
+    params,
+  ) => {
+    anchors.push(params?.request?.endMessageId?.messageId);
+    return Promise.resolve([anchor, refreshed] as never);
+  };
+  const commands = createCommandService(fixture.runtime);
+
+  await commands.fetchOlderMessages(1, fixture.chat.mid, "2", 20, 1);
+  assertEquals(anchors, []);
+
+  fixture.runtime.traceReactionHistory = true;
+  await commands.fetchOlderMessages(2, fixture.chat.mid, "2", 20, 1);
+  assertEquals(anchors, [2]);
+  assertEquals((fixture.okResults.at(-1) as Json).messages, [refreshed]);
+});
+
 Deno.test("差分が保存済みの履歴とつながらないときは通常の取得に戻る", async () => {
   const fixture = commandFixture("ディスク");
   const older = { id: "1", createdTime: 10, text: "古い本文" };

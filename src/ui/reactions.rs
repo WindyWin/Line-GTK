@@ -96,6 +96,14 @@ fn valid_emoji_key(key: &str) -> bool {
     })
 }
 
+fn message_tail(id: &str) -> &str {
+    if id.bytes().all(|byte| byte.is_ascii_digit()) && !id.is_empty() {
+        &id[id.len().saturating_sub(6)..]
+    } else {
+        "-"
+    }
+}
+
 fn label_of(reaction: &MessageReaction) -> String {
     PREDEFINED
         .iter()
@@ -262,6 +270,33 @@ fn render(state: &AppState, strip: &gtk::Box, message: &MessageInfo) {
     let account = self_mid(state);
     let groups = groups(&message.reactions);
     strip.set_visible(!groups.is_empty());
+    static TRACE_HISTORY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *TRACE_HISTORY.get_or_init(|| {
+        std::env::var_os("LINE_GTK_REACTION_HISTORY_TRACE").is_some_and(|value| value == "1")
+    }) {
+        let textures = state.emoji_textures.borrow();
+        let custom = message.reactions.iter().filter(|r| r.kind == EMOJI).count();
+        let custom_groups = groups.iter().filter(|group| group[0].kind == EMOJI);
+        let images_ready = custom_groups
+            .clone()
+            .filter(|group| {
+                group[0]
+                    .emoji
+                    .as_ref()
+                    .is_some_and(|key| textures.contains_key(key))
+            })
+            .count();
+        tracing::info!(
+            message_tail = message_tail(&message.id),
+            created_ms = message.created_time,
+            reactions = message.reactions.len(),
+            custom,
+            custom_groups = custom_groups.count(),
+            images_ready,
+            strip_visible = !groups.is_empty(),
+            "reaction history rendered"
+        );
+    }
     for group in groups {
         let first = group[0];
         let own = group
@@ -357,25 +392,45 @@ pub(super) fn apply(
     from: &str,
     reaction: Option<MessageReaction>,
 ) {
+    let custom = reaction.as_ref().filter(|reaction| reaction.kind == EMOJI);
+    let skipped = |reason| {
+        if custom.is_some() {
+            tracing::info!(
+                message_tail = message_tail(message_id),
+                reason,
+                "custom reaction event skipped"
+            );
+        }
+    };
     // 表示中の吹き出しはIDで探す。1対1の chatMid は相手側とは限らない。
     if !*state.session_ready.borrow()
         || state.self_mid.borrow().as_deref() != Some(account)
         || from.is_empty()
         || reaction.as_ref().is_some_and(|r| r.from != from)
     {
+        skipped("inactive_session_or_invalid_sender");
         return;
     }
     let updated = {
         let mut messages = state.reply_messages.borrow_mut();
         let Some(message) = messages.get_mut(message_id) else {
+            skipped("message_not_loaded");
             return;
         };
         if message.content_type == "UNSENT" {
+            skipped("message_unsent");
             return;
         }
         update(&mut message.reactions, from, reaction.clone());
         message.clone()
     };
+    let custom_status = custom.map(|reaction| {
+        let image_cached = reaction
+            .emoji
+            .as_ref()
+            .is_some_and(|key| state.emoji_textures.borrow().contains_key(key));
+        (known(reaction), image_cached)
+    });
     // 同じ内容の再取得で、表示中の一覧を作り直さない。
     if let Some((_, list)) = state.msg_list_fp.borrow_mut().as_mut()
         && let Some(message) = list.iter_mut().find(|m| m.id == message_id)
@@ -383,6 +438,18 @@ pub(super) fn apply(
         update(&mut message.reactions, from, reaction);
     }
     refresh(state, &updated);
+    if let Some((recognized, image_cached)) = custom_status {
+        let ui = state.reactions.borrow();
+        let slot = ui.slots.get(message_id);
+        tracing::info!(
+            message_tail = message_tail(message_id),
+            recognized,
+            image_cached,
+            has_strip = slot.is_some(),
+            strip_visible = slot.is_some_and(|slot| slot.strip.is_visible()),
+            "custom reaction event applied"
+        );
+    }
 }
 
 pub(super) fn forget(state: &AppState, id: &str) {
@@ -417,6 +484,10 @@ pub(super) fn emoji_ready(state: &AppState, key: &str) {
             .collect()
     };
     for message in affected {
+        tracing::info!(
+            message_tail = message_tail(&message.id),
+            "custom reaction image ready"
+        );
         refresh(state, &message);
     }
     let images = state
@@ -442,17 +513,39 @@ fn pending(state: &AppState, id: &str) -> bool {
 }
 
 fn send(state: &AppState, id: &str, choice: Option<Choice>) {
+    let custom = choice.as_ref().filter(|choice| choice.kind == EMOJI);
+    let skipped = |reason| {
+        if custom.is_some() {
+            tracing::info!(
+                message_tail = message_tail(id),
+                reason,
+                "custom reaction request skipped"
+            );
+        }
+    };
     if !*state.session_ready.borrow() || pending(state, id) {
+        skipped("session_not_ready_or_pending_request");
         return;
     }
     let Some(account) = state.self_mid.borrow().clone() else {
+        skipped("no_account");
         return;
     };
     let Some(chat_mid) = state.current_chat.borrow().clone() else {
+        skipped("no_chat");
         return;
     };
     if !state.reply_messages.borrow().get(id).is_some_and(eligible) {
+        skipped("message_not_eligible");
         return;
+    }
+    if let Some(choice) = custom {
+        tracing::info!(
+            message_tail = message_tail(id),
+            version = choice.version,
+            resource_type = choice.resource_type,
+            "custom reaction selected"
+        );
     }
     let request = match &choice {
         Some(choice) => state.sidecar.request(
@@ -483,7 +576,10 @@ fn send(state: &AppState, id: &str, choice: Option<Choice>) {
                 },
             );
         }
-        Err(_) => toast(state, &crate::i18n::t("reaction_failed")),
+        Err(_) => {
+            skipped("sidecar_request_failed");
+            toast(state, &crate::i18n::t("reaction_failed"));
+        }
     }
 }
 

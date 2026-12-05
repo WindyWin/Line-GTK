@@ -55,6 +55,49 @@ const object = (value: unknown): value is Json =>
 const accountOf = (client: Client | null) =>
   String(client?.base.profile?.mid ?? "");
 
+function logReaction(event: string, messageId: unknown, details = "") {
+  const tail = replyMessageId(messageId)?.slice(-6) ?? "-";
+  console.error(`[reactions] ${event} message_tail=${tail}${details}`);
+}
+
+function reactionField(value: unknown): string {
+  if (Array.isArray(value)) return `list:${value.length}`;
+  if (value === undefined) return "absent";
+  return value === null ? "null" : "invalid";
+}
+
+/** Logs counts for history rows, including rows with no reaction field. */
+export function logHistoryReactions(
+  message: Json,
+  decoded?: Reaction[],
+) {
+  const field = message.reactions;
+  const items = decoded ?? (Array.isArray(field) ? field : []);
+  const custom = items.filter((item) => item?.kind === "EMOJI").length;
+  let details = ` created_ms=${time(message.createdTime)}`;
+  if (decoded) {
+    const paid = Array.isArray(field)
+      ? field.filter((item) => {
+        const type = item?.reactionType;
+        return object(type) && ("paidReactionType" in type ||
+          Object.entries(type).some(([id, value]) =>
+            /^[0-9]+$/.test(id) && id !== "1" && object(value)
+          ));
+      }).length
+      : 0;
+    details += ` wire=${reactionField(field)} field_27=${
+      reactionField(message["27"])
+    } paid_candidates=${paid}`;
+  } else {
+    details += ` decryption_failed=${message.decryptionFailed === true}`;
+  }
+  logReaction(
+    decoded ? "history decoded" : "history sent to GTK",
+    message.id,
+    `${details} reactions=${items.length} custom=${custom}`,
+  );
+}
+
 function predefined(value: unknown): Predefined | null {
   if (typeof value === "string" && /^[0-9]+$/.test(value)) {
     value = Number(value);
@@ -374,8 +417,8 @@ export function createReactionService(runtime: Runtime) {
   }
 
   function save(path: string, value: unknown) {
-    writes = writes.then(() => atomicWriteJson(path, value)).catch((error) =>
-      console.error("[reactions cache]", error)
+    writes = writes.then(() => atomicWriteJson(path, value)).catch(() =>
+      console.error("[reactions] cache write failed")
     );
     return writes;
   }
@@ -406,7 +449,15 @@ export function createReactionService(runtime: Runtime) {
     prune(index);
     const snapshot = { version: 1, messages: { ...index } };
     if (choice?.kind === "EMOJI") remember(account, [choice]);
-    if (accountOf(runtime.getClient()) === account) {
+    const currentAccount = accountOf(runtime.getClient()) === account;
+    if (choice?.kind === "EMOJI") {
+      logReaction(
+        "custom event",
+        messageId,
+        ` emitted=${currentAccount} own=${from === account}`,
+      );
+    }
+    if (currentAccount) {
       runtime.emit("message_reaction", {
         accountMid: account,
         chatMid,
@@ -476,7 +527,7 @@ export function createReactionService(runtime: Runtime) {
       if (changed) {
         void save(recentPath(account), { version: 1, emojis: [...list] });
       }
-    }).catch((error) => console.error("[reaction emojis]", error));
+    }).catch(() => console.error("[reactions] updating recent emoji failed"));
   }
 
   /** Remembers LINE emoji seen in messages and reactions for the picker. */
@@ -536,12 +587,27 @@ export function createReactionService(runtime: Runtime) {
       }
       const fetched = time(message.reactionsAt);
       let reactions = base;
+      let omittedCustom = 0;
       for (const [from, { at, reaction }] of Object.entries(entry.users)) {
-        if (at <= fetched) continue;
+        if (at <= fetched) {
+          if (
+            reaction?.kind === "EMOJI" && !base.some((r) => r.from === from)
+          ) {
+            omittedCustom++;
+          }
+          continue;
+        }
         reactions = applyReaction(
           reactions,
           from,
           reaction ? { ...reaction, from, at } : null,
+        );
+      }
+      if (omittedCustom > 0) {
+        logReaction(
+          "history omitted cached custom reactions",
+          message.id,
+          ` omitted=${omittedCustom} history_reactions=${base.length}`,
         );
       }
       return { ...message, reactions };
@@ -556,13 +622,23 @@ export function createReactionService(runtime: Runtime) {
     const type = String(op.type);
     const matched = ["139", "140", "SEND_REACTION", "NOTIFIED_SEND_REACTION"]
       .includes(type);
-    if (!target || !user(account)) return matched;
+    if (!target || !user(account)) {
+      if (matched) {
+        logReaction(
+          "operation ignored",
+          op.param1,
+          ` op=${type} decoded=${!!target} signed_in=${user(account)}`,
+        );
+      }
+      return matched;
+    }
     if (target.choice?.kind === "EMOJI") {
-      // Diagnostic: compare the official client's wire shape with paidReactArgs.
-      console.error(
-        `[reactions] received custom emoji op=${type} raw=${
-          String(op.param2).slice(0, 400)
-        } layout=${JSON.stringify(target.layout ?? null)}`,
+      logReaction(
+        "custom operation decoded",
+        target.messageId,
+        ` op=${type} version=${target.choice.version} resource_type=${target.choice.resourceType} layout=${
+          JSON.stringify(target.layout ?? null)
+        }`,
       );
     }
     if (target.layout) layout = target.layout;
@@ -576,7 +652,7 @@ export function createReactionService(runtime: Runtime) {
         target.choice,
         at,
       )
-    ).catch((error) => console.error("[reaction operation]", error));
+    ).catch(() => logReaction("operation record failed", target.messageId));
     return true;
   }
 
@@ -588,7 +664,15 @@ export function createReactionService(runtime: Runtime) {
     const client = runtime.getClient();
     const account = accountOf(client);
     const messageId = replyMessageId(messageIdValue);
+    const custom = choice?.kind === "EMOJI";
     if (!client || !user(account) || !chat(chatMid) || !messageId) {
+      if (custom) {
+        logReaction(
+          "custom request rejected",
+          messageId,
+          " reason=invalid_target",
+        );
+      }
       throw new Error("reaction_invalid_message");
     }
     const sequence = client.base.getReqseq;
@@ -596,6 +680,13 @@ export function createReactionService(runtime: Runtime) {
       ? await sequence.call(client.base)
       : await sequence;
     if (accountOf(runtime.getClient()) !== account) {
+      if (custom) {
+        logReaction(
+          "custom request rejected",
+          messageId,
+          " reason=session_changed",
+        );
+      }
       throw new Error("reaction_session_changed");
     }
     try {
@@ -605,6 +696,13 @@ export function createReactionService(runtime: Runtime) {
         });
       } else if (choice.kind === "EMOJI") {
         const talk = client.base.talk;
+        logReaction(
+          "custom request",
+          messageId,
+          ` version=${choice.version} resource_type=${choice.resourceType} layout=${
+            JSON.stringify(layout)
+          }`,
+        );
         await client.base.request.request(
           paidReactArgs(reqSeq, messageId, choice, layout) as never,
           "react",
@@ -612,6 +710,7 @@ export function createReactionService(runtime: Runtime) {
           true,
           talk.requestPath,
         );
+        logReaction("custom request accepted", messageId);
       } else {
         await client.base.talk.react({
           id: BigInt(messageId),
@@ -620,13 +719,24 @@ export function createReactionService(runtime: Runtime) {
         });
       }
     } catch (error) {
-      console.error(
-        `[reactions] send failed kind=${choice?.kind ?? "cancel"} layout=${
-          JSON.stringify(layout)
-        }`,
-        error,
+      const reason = reactionError(error);
+      const text = error instanceof Error ? error.message : String(error);
+      const code = text.match(
+        /"code":\s*(?:"(ILLEGAL_ARGUMENT|USER_NOT_STICON_OWNER|NOT_PREMIUM)"|(121|125)\b)/,
       );
-      throw new Error(reactionError(error));
+      const safeReason =
+        /^(reaction_expired|reaction_unsent|reaction_emoji_unavailable)$/
+            .test(reason)
+          ? reason
+          : "reaction_failed";
+      logReaction(
+        "send failed",
+        messageId,
+        ` kind=${choice?.kind ?? "cancel"} reason=${safeReason} server_code=${
+          code?.[1] ?? code?.[2] ?? "-"
+        } invalid_paid_type=${text.includes("Invalid paidReactionType")}`,
+      );
+      throw new Error(reason);
     }
     await record(account, chatMid, messageId, account, choice, now());
     return { reacted: !!choice };
@@ -634,7 +744,16 @@ export function createReactionService(runtime: Runtime) {
 
   function react(chatMid: string, messageId: unknown, value: unknown) {
     const choice = validChoice(value);
-    if (!choice) return Promise.reject(new Error("reaction_invalid_choice"));
+    if (!choice) {
+      if (object(value) && value.kind === "EMOJI") {
+        logReaction(
+          "custom request rejected",
+          messageId,
+          " reason=invalid_choice",
+        );
+      }
+      return Promise.reject(new Error("reaction_invalid_choice"));
+    }
     return send(chatMid, messageId, choice);
   }
 

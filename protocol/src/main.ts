@@ -56,6 +56,7 @@ import { createUnsendService } from "./unsend.ts";
 import { createReactionEmojiPacks } from "./reaction_emojis.ts";
 import {
   createReactionService,
+  logHistoryReactions,
   normalizeReactions,
   reactionCarriers,
 } from "./reactions.ts";
@@ -100,6 +101,9 @@ import {
 import { createSharedAttachmentCache } from "./shared_media_cache.ts";
 
 type Json = Record<string, unknown>;
+
+const traceReactionHistory =
+  Deno.env.get("LINE_GTK_REACTION_HISTORY_TRACE") === "1";
 
 const dataDir = Deno.env.get("LINE_GTK_DATA") ??
   join(Deno.env.get("HOME") ?? ".", ".local", "share", "line-gtk");
@@ -334,7 +338,15 @@ async function forUiMessages(messages: Json[], chatMid?: string) {
       }));
     if (sharedSession()?.owner !== owner) return [];
   }
-  return messageView.forUiMessages(messages);
+  return prepareHistoryForGtk(messages);
+}
+
+async function prepareHistoryForGtk(messages: Json[]) {
+  const prepared = await messageView.forUiMessages(messages);
+  if (traceReactionHistory) {
+    for (const message of prepared) logHistoryReactions(message);
+  }
+  return prepared;
 }
 
 const stickerLibrary = createStickerLibrary({
@@ -887,6 +899,7 @@ const commands = createCommandService({
   storagePath,
   lineDevice: LINE_DEVICE,
   lineVersion: LINE_VERSION,
+  traceReactionHistory,
   refreshCachePolicy,
   cachePolicy,
   dedupe,
@@ -1409,6 +1422,12 @@ async function refreshContactIndex(force = false) {
   await saveDiskContacts();
 }
 
+function historyReactionState(raw: Json) {
+  const decoded = normalizeReactions(raw.reactions, reactions.learnLayout);
+  if (traceReactionHistory) logHistoryReactions(raw, decoded);
+  return { reactions: decoded, reactionsAt: Date.now() };
+}
+
 async function summarizeTalkMessage(
   tm: TalkMessage,
   opts: { withMedia?: boolean } = {},
@@ -1430,10 +1449,7 @@ async function summarizeTalkMessage(
   };
   const replyTo = replyToOf(raw);
   // 操作で届いた後のリアクションと比べるため、取得した時刻を残す。
-  const reactionState = {
-    reactions: normalizeReactions(raw.reactions, reactions.learnLayout),
-    reactionsAt: Date.now(),
-  };
+  const reactionState = historyReactionState(raw);
   const contentType = normType(raw.contentType);
   const meta = raw.contentMetadata ?? {};
   if (meta[DECRYPTION_FAILED] === "1") {
@@ -1707,8 +1723,7 @@ async function summarizeRawMessage(
       else if (contentType !== "NONE") text = `[${contentType}]`;
     }
     return {
-      reactions: normalizeReactions(r.reactions, reactions.learnLayout),
-      reactionsAt: Date.now(),
+      ...historyReactionState(r),
       replyTo: replyToOf(r),
       mentions: !callHistory && contentType === "NONE"
         ? lineMentions(text, meta)
@@ -2617,7 +2632,7 @@ async function handle(req: Json) {
         ok(id, {
           chatMid,
           messages: stored
-            ? await messageView.forUiMessages(
+            ? await prepareHistoryForGtk(
               restoreCachedMessages(stored).slice(-limit),
             )
             : [],

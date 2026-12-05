@@ -60,6 +60,7 @@ export type CommandRuntime = {
   storagePath: string;
   lineDevice: LineDevice;
   lineVersion: string;
+  traceReactionHistory?: boolean;
   refreshCachePolicy: () => Promise<CachePolicy>;
   cachePolicy: () => CachePolicy;
   dedupe: <T>(key: string, fn: () => Promise<T>) => Promise<T>;
@@ -630,11 +631,14 @@ export function createCommandService(runtime: CommandRuntime) {
     await refreshCachePolicy();
     // 本文の取得元にかかわらず、サーバーの既読情報を背景で同期する。
     void runtime.refreshReadReceipts(chatMid);
+    // A new reaction does not change the newest message cursor.
+    const fetchFresh = force || runtime.traceReactionHistory;
     await dedupe(`msgs:${chatMid}:${limit}:${force}`, async () => {
       bumpMediaEpoch(chatMid); // cancel any prior hydrate for this chat
       const cached = msgCache.get(chatMid);
       if (
-        !force && cached && Date.now() - cached.at < cachePolicy().memMsg &&
+        !fetchFresh && cached &&
+        Date.now() - cached.at < cachePolicy().memMsg &&
         !cached.messages.some(needsDecryptionRefresh)
       ) {
         await updateChatPreview(chatMid, cached.messages);
@@ -688,7 +692,7 @@ export function createCommandService(runtime: CommandRuntime) {
         });
       }
 
-      const canExtend = !force && !!stored?.length &&
+      const canExtend = !fetchFresh && !!stored?.length &&
         !stored.some(needsDecryptionRefresh);
       const cursorId = boxCursor.get(chatMid)?.messageId;
       if (canExtend && reachesCursor(stored!, cursorId)) {
@@ -709,6 +713,11 @@ export function createCommandService(runtime: CommandRuntime) {
       }
 
       try {
+        if (runtime.traceReactionHistory) {
+          console.error(
+            `[reactions] history fetching fresh page limit=${limit}`,
+          );
+        }
         let out: Json[] = [];
 
         const cursor = boxCursor.get(chatMid);
@@ -786,6 +795,11 @@ export function createCommandService(runtime: CommandRuntime) {
             cursor = boxCursor.get(chatMid);
           }
           if (!cursor) {
+            if (runtime.traceReactionHistory) {
+              console.error(
+                "[reactions] history fresh page unavailable reason=no_cursor",
+              );
+            }
             msgCache.set(chatMid, { at: Date.now(), messages: [] });
             await updateChatPreview(chatMid, []);
             ok(id, { messages: await forUiMessages([], chatMid) });
@@ -853,6 +867,11 @@ export function createCommandService(runtime: CommandRuntime) {
           }
         }
 
+        if (runtime.traceReactionHistory) {
+          console.error(
+            `[reactions] history received fresh page messages=${out.length}`,
+          );
+        }
         out.sort((a, b) => Number(a.createdTime) - Number(b.createdTime));
         msgCache.set(chatMid, { at: Date.now(), messages: out });
         await saveDiskMessages(chatMid, out);
@@ -866,6 +885,9 @@ export function createCommandService(runtime: CommandRuntime) {
 
         hydrateMedia(out, chatMid);
       } catch (e) {
+        if (runtime.traceReactionHistory) {
+          console.error("[reactions] history fresh fetch failed");
+        }
         fail(id, e instanceof Error ? e.message : String(e));
         emitEvent("progress", {
           scope: "messages",
@@ -921,8 +943,11 @@ export function createCommandService(runtime: CommandRuntime) {
         );
         let page = olderThan(stored, beforeId, beforeTime, limit);
         let hasMore = true;
-        if (page.length < limit) {
-          const oldest = page[0] ??
+        if (page.length < limit || runtime.traceReactionHistory) {
+          const oldestCached = runtime.traceReactionHistory
+            ? undefined
+            : page[0];
+          const oldest = oldestCached ??
             stored.find((m) => String(m.id) === beforeId);
           const anchorId = String(oldest?.id ?? beforeId);
           const anchorTime = Number(oldest?.createdTime ?? beforeTime);
@@ -940,8 +965,18 @@ export function createCommandService(runtime: CommandRuntime) {
                   messagesCount: limit,
                 },
               },
+            ).catch((error) => {
+              if (!runtime.traceReactionHistory || page.length < limit) {
+                throw error;
+              }
+              console.error(
+                "[reactions] older history fetch failed; using cached page",
+              );
+              return [];
+            });
+            const have = new Set(
+              runtime.traceReactionHistory ? [] : page.map((m) => String(m.id)),
             );
-            const have = new Set(page.map((m) => String(m.id)));
             have.add(beforeId);
             have.add(anchorId);
             const fetched: Json[] = [];

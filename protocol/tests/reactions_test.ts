@@ -1,10 +1,16 @@
-import { assertEquals, assertRejects } from "@std/assert";
+import {
+  assertEquals,
+  assertFalse,
+  assertRejects,
+  assertStringIncludes,
+} from "@std/assert";
 import type { Client } from "@evex/linejs";
 import {
   createReactionService,
   decodeReactionType,
   DEFAULT_PAID_LAYOUT,
   emojiVersion,
+  logHistoryReactions,
   normalizeReactions,
   paidReactArgs,
   reactionError,
@@ -253,7 +259,7 @@ function fixture(dataDir: string) {
           request: {
             request: (...args: unknown[]) => {
               calls.push(["request", ...args]);
-              return Promise.resolve();
+              return failure ? Promise.reject(failure) : Promise.resolve();
             },
           },
         },
@@ -286,6 +292,78 @@ const op = (from: string, curr: unknown, id = "77") => ({
   param1: id,
   param2: JSON.stringify({ chatMid: CHAT, curr }),
   param3: from,
+});
+
+Deno.test("custom reaction diagnostics track the message without logging raw payloads", async () => {
+  const dir = await Deno.makeTempDir();
+  const original = console.error;
+  const lines: string[] = [];
+  console.error = (...args: unknown[]) =>
+    lines.push(args.map(String).join(" "));
+  try {
+    const f = fixture(dir);
+    const messageId = "9007199254740993";
+    const choice = { kind: "EMOJI", emoji: `${PRODUCT}_002`, version: 3 };
+    await f.service.react(CHAT, messageId, choice);
+    f.fail(
+      new Error(
+        '{"code":"ILLEGAL_ARGUMENT","reason":"Invalid paidReactionType","detail":"private-server-detail"}',
+      ),
+    );
+    await assertRejects(
+      () => f.service.react(CHAT, messageId, choice),
+      Error,
+      "reaction_emoji_unavailable",
+    );
+    const sender = "u-private-sender";
+    f.service.handleOperation(op(sender, {
+      paidReactionType: { productId: PRODUCT, emojiId: "002", version: 3 },
+    }, messageId));
+    const [message] = await f.service.merge(CHAT, [{
+      id: messageId,
+      reactions: [],
+      reactionsAt: 2000,
+    }]);
+    await f.service.flush();
+
+    assertEquals(message.reactions, []);
+    logHistoryReactions({ id: messageId, createdTime: 500 }, []);
+    logHistoryReactions({
+      id: messageId,
+      createdTime: 500,
+      reactions: [{ reactionType: { paidReactionType: {} } }],
+    }, []);
+    logHistoryReactions(message);
+    const log = lines.join("\n");
+    for (
+      const expected of [
+        "custom request message_tail=740993 version=3 resource_type=1",
+        "custom request accepted message_tail=740993",
+        "send failed message_tail=740993 kind=EMOJI reason=reaction_emoji_unavailable server_code=ILLEGAL_ARGUMENT invalid_paid_type=true",
+        "custom operation decoded message_tail=740993",
+        "custom event message_tail=740993 emitted=true own=false",
+        "history omitted cached custom reactions message_tail=740993 omitted=2 history_reactions=0",
+        "history decoded message_tail=740993 created_ms=500 wire=absent field_27=absent paid_candidates=0 reactions=0 custom=0",
+        "history decoded message_tail=740993 created_ms=500 wire=list:1 field_27=absent paid_candidates=1 reactions=0 custom=0",
+        "history sent to GTK message_tail=740993 created_ms=0 decryption_failed=false reactions=0 custom=0",
+      ]
+    ) assertStringIncludes(log, expected);
+    for (
+      const privateValue of [
+        messageId,
+        CHAT,
+        PRODUCT,
+        sender,
+        "u-self",
+        "private-server-detail",
+      ]
+    ) {
+      assertFalse(log.includes(privateValue));
+    }
+  } finally {
+    console.error = original;
+    await Deno.remove(dir, { recursive: true });
+  }
 });
 
 Deno.test("取得より後に届いた操作だけを履歴へ重ね、アカウント別に保存する", async () => {
