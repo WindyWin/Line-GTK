@@ -806,30 +806,24 @@ fn save_photo(
 fn copy_photo(ui: &Rc<AlbumUi>, path: &str, dest: &std::path::Path, overwrite: bool) {
     let destination = dest.to_path_buf();
     let weak = Rc::downgrade(ui);
-    gio::File::for_path(path).copy_async(
-        &gio::File::for_path(dest),
-        if overwrite {
-            gio::FileCopyFlags::OVERWRITE
-        } else {
-            gio::FileCopyFlags::NONE
-        },
-        glib::Priority::DEFAULT,
-        None::<&gio::Cancellable>,
-        None,
-        move |result| {
-            if let Some(ui) = weak.upgrade()
-                && !ui.closed.get()
-            {
-                let message = if result.is_ok() {
-                    crate::i18n::tf(
-                        "media_saved",
-                        &[("path", &destination.display().to_string())],
-                    )
-                } else {
-                    crate::i18n::t("album_save_failed")
-                };
-                ui.toast.add_toast(libadwaita::Toast::new(&message));
-            }
-        },
-    );
+    let source = std::path::PathBuf::from(path);
+    let target = destination.clone();
+    glib::spawn_future_local(async move {
+        let result =
+            gio::spawn_blocking(move || downloads::save_attachment(&source, &target, overwrite))
+                .await;
+        if let Some(ui) = weak.upgrade()
+            && !ui.closed.get()
+        {
+            let message = if matches!(result, Ok(Ok(()))) {
+                crate::i18n::tf(
+                    "media_saved",
+                    &[("path", &destination.display().to_string())],
+                )
+            } else {
+                crate::i18n::t("album_save_failed")
+            };
+            ui.toast.add_toast(libadwaita::Toast::new(&message));
+        }
+    });
 }

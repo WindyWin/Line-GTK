@@ -165,9 +165,9 @@ pub(super) fn request_media_download(state: &AppState, msg: &MessageInfo, action
         media_gallery::open_chat(state, chat_mid, msg);
         return;
     }
-    // Copying must use the full-size image, never the chat thumbnail.
-    let for_viewer = action == "copy_image";
-    if let Some(path) = local_media_path(&msg, for_viewer) {
+    // Save and clipboard exports both need the original attachment.
+    let needs_original = matches!(action, "copy_image" | "save_dialog");
+    if let Some(path) = local_media_path(&msg, needs_original) {
         finish_media_action(
             state,
             action,
@@ -252,20 +252,28 @@ pub(super) fn copy_image_to_clipboard(state: &AppState, path: &str) {
     }
 }
 
-pub(super) fn copy_media_to_dest(state: &AppState, src: &str, dest: &std::path::Path) {
-    match std::fs::copy(src, dest) {
-        Ok(_) => {
-            toast(
-                state,
-                &crate::i18n::tf("media_saved", &[("path", &dest.display().to_string())]),
-            );
-            state.status.set_text(&crate::i18n::t("media_saved_status"));
+fn copy_media_to_dest(state: &AppState, src: &str, dest: &std::path::Path, overwrite: bool) {
+    let state = state.clone();
+    let source = PathBuf::from(src);
+    let destination = dest.to_owned();
+    let path = dest.display().to_string();
+    glib::spawn_future_local(async move {
+        match gio::spawn_blocking(move || {
+            downloads::save_attachment(&source, &destination, overwrite)
+        })
+        .await
+        {
+            Ok(Ok(())) => {
+                toast(&state, &crate::i18n::tf("media_saved", &[("path", &path)]));
+                state.status.set_text(&crate::i18n::t("media_saved_status"));
+            }
+            Ok(Err(e)) => toast(
+                &state,
+                &crate::i18n::tf("media_download_failed_err", &[("error", &e.to_string())]),
+            ),
+            Err(_) => toast(&state, &crate::i18n::t("media_download_failed")),
         }
-        Err(e) => toast(
-            state,
-            &crate::i18n::tf("media_download_failed_err", &[("error", &e.to_string())]),
-        ),
-    }
+    });
 }
 
 pub(super) fn save_media_as(state: &AppState, path: &str, suggest_name: &str, content_type: &str) {
@@ -297,7 +305,7 @@ fn save_media_as_for(
 
     if !cfg.download_ask_every_time {
         let dest = downloads::unique_download_dest(&dest_dir, suggest_name);
-        copy_media_to_dest(state, path, &dest);
+        copy_media_to_dest(state, path, &dest, false);
         return;
     }
 
@@ -327,7 +335,7 @@ fn save_media_as_for(
         if let Some(parent) = dest.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        copy_media_to_dest(&s, &src, &dest);
+        copy_media_to_dest(&s, &src, &dest, true);
     });
 }
 

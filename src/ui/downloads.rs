@@ -1,5 +1,24 @@
 use std::path::{Path, PathBuf};
 
+/// Publish a complete, independently editable copy of a cached attachment.
+pub fn save_attachment(source: &Path, destination: &Path, overwrite: bool) -> std::io::Result<()> {
+    let mut source = std::fs::File::open(source)?;
+    let directory = destination
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut staged = tempfile::NamedTempFile::new_in(directory)?;
+    if rustix::fs::ioctl_ficlone(staged.as_file(), &source).is_err() {
+        std::io::copy(&mut source, staged.as_file_mut())?;
+    }
+    if overwrite {
+        staged.persist(destination)?;
+    } else {
+        staged.persist_noclobber(destination)?;
+    }
+    Ok(())
+}
+
 pub fn unique_download_dest(dir: &Path, suggested_name: &str) -> PathBuf {
     let safe = sanitize_filename(suggested_name);
     let candidate = dir.join(&safe);
@@ -46,6 +65,26 @@ pub fn sanitize_filename(suggested_name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_attachment_survives_edits_and_cache_removal() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        let saved = dir.path().join("saved");
+        std::fs::write(&cache, b"original").unwrap();
+        std::fs::write(&saved, b"existing").unwrap();
+        assert_eq!(
+            save_attachment(&cache, &saved, false).unwrap_err().kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(std::fs::read(&saved).unwrap(), b"existing");
+        save_attachment(&cache, &saved, true).unwrap();
+        assert_eq!(std::fs::read(&saved).unwrap(), b"original");
+        std::fs::write(&saved, b"edited").unwrap();
+        assert_eq!(std::fs::read(&cache).unwrap(), b"original");
+        std::fs::remove_file(cache).unwrap();
+        assert_eq!(std::fs::read(saved).unwrap(), b"edited");
+    }
 
     #[test]
     fn sanitizes_paths_and_control_characters() {
