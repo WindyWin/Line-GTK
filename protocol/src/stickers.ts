@@ -70,16 +70,24 @@ export function createStickerService(runtime: StickerRuntime) {
     version?: string;
     at: number;
   };
+  type PackUse = { packageId: string; count: number };
 
   const stickerIndexPath = join(dataDir, "stickers-index.json");
   let stickerIndex: StickerEntry[] = [];
+  const packUsage = new Map<string, PackUse[]>();
+  let indexWrite = Promise.resolve();
 
   async function loadStickerIndex() {
+    packUsage.clear();
+    stickerIndex = [];
     try {
       const raw = JSON.parse(await Deno.readTextFile(stickerIndexPath));
-      if (Array.isArray(raw)) {
-        stickerIndex = raw
+      // Older indexes only stored the distinct stickers shown in Recent.
+      const recent = Array.isArray(raw) ? raw : raw?.recent;
+      if (Array.isArray(recent)) {
+        stickerIndex = recent
           .filter((x) => x && x.stickerId && x.packageId)
+          .slice(0, 200)
           .map((x) => ({
             stickerId: String(x.stickerId),
             packageId: String(x.packageId),
@@ -87,23 +95,37 @@ export function createStickerService(runtime: StickerRuntime) {
             at: Number(x.at ?? 0),
           }));
       }
-    } catch {
-      stickerIndex = [];
-    }
+      for (const [account, packs] of Object.entries(raw?.packUsage ?? {})) {
+        if (!account || !Array.isArray(packs)) continue;
+        packUsage.set(
+          account,
+          packs.filter((pack) =>
+            typeof pack?.packageId === "string" &&
+            Number.isSafeInteger(pack.count) && pack.count > 0
+          ),
+        );
+      }
+    } catch { /* missing or unreadable index */ }
   }
 
-  async function saveStickerIndex() {
-    try {
-      await atomicWriteTextFile(
-        stickerIndexPath,
-        JSON.stringify(stickerIndex.slice(0, 200), null, 2),
-      );
-    } catch (e) {
-      console.error("[stickers-index]", e);
-    }
+  function saveStickerIndex() {
+    const snapshot = JSON.stringify({
+      recent: stickerIndex,
+      packUsage: Object.fromEntries(packUsage),
+    });
+    // Concurrent sends must commit their snapshots in order.
+    indexWrite = indexWrite.then(async () => {
+      try {
+        await atomicWriteTextFile(stickerIndexPath, snapshot);
+      } catch (e) {
+        console.error("[stickers-index]", e);
+      }
+    });
+    return indexWrite;
   }
 
   function rememberSticker(
+    accountMid: string,
     stickerId: string,
     packageId: string,
     version?: string,
@@ -117,7 +139,14 @@ export function createStickerService(runtime: StickerRuntime) {
       at: Date.now(),
     });
     if (stickerIndex.length > 200) stickerIndex.length = 200;
-    void saveStickerIndex();
+    if (accountMid) {
+      const packs = packUsage.get(accountMid) ?? [];
+      const index = packs.findIndex((pack) => pack.packageId === packageId);
+      const count = index === -1 ? 0 : packs.splice(index, 1)[0].count;
+      packs.unshift({ packageId, count: count + 1 });
+      packUsage.set(accountMid, packs);
+    }
+    return saveStickerIndex();
   }
 
   function forgetSticker(stickerId: string, packageId?: string) {
@@ -127,7 +156,7 @@ export function createStickerService(runtime: StickerRuntime) {
       }
       return s.stickerId !== stickerId;
     });
-    void saveStickerIndex();
+    return saveStickerIndex();
   }
 
   type OwnedPackage = { id: string; version: string; name: string };
@@ -345,23 +374,17 @@ export function createStickerService(runtime: StickerRuntime) {
     const library = importPack !== undefined
       ? await runtime.library.importStore(String(id), importPack)
       : await runtime.library.list();
-    // Most-used packs first: more distinct stickers used in the index wins,
-    // then the most recently used. Unused packs keep LINE's original order
-    // (Array.prototype.sort is stable).
-    const packUse = new Map<string, { count: number; recent: number }>();
-    stickerIndex.forEach((s, position) => {
-      const use = packUse.get(s.packageId) ??
-        { count: 0, recent: position };
-      use.count += 1;
-      use.recent = Math.min(use.recent, position);
-      packUse.set(s.packageId, use);
-    });
-    const ownedPkgs = [...await fetchOwnedPackages()].sort((a, b) => {
-      const ua = packUse.get(a.id);
-      const ub = packUse.get(b.id);
-      if (!ua || !ub) return ua ? -1 : ub ? 1 : 0;
-      return ub.count - ua.count || ua.recent - ub.recent;
-    });
+    const ownedPkgs = [...await fetchOwnedPackages()];
+    // Stable sorting breaks ties by last send and preserves LINE's order for
+    // packs that have never been sent from this account.
+    const ranks = new Map(
+      [...(packUsage.get(library.accountMid) ?? [])]
+        .sort((a, b) => b.count - a.count)
+        .map((pack, index) => [pack.packageId, index]),
+    );
+    ownedPkgs.sort((a, b) =>
+      (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size)
+    );
     const ownedPkgIds = new Set(ownedPkgs.map((p) => p.id));
     const versionByPkg = new Map(ownedPkgs.map((p) => [p.id, p.version]));
 
@@ -489,6 +512,7 @@ export function createStickerService(runtime: StickerRuntime) {
       fail(id, "missing_sticker");
       return;
     }
+    const accountMid = client.base.profile?.mid ?? "";
 
     // Prefer version from owned-pack cache when caller omitted it.
     let stkVer = version?.trim() || "";
@@ -530,8 +554,8 @@ export function createStickerService(runtime: StickerRuntime) {
         if (
           raw.includes("USER_NOT_STICKER_OWNER") || raw.includes("not owned")
         ) {
-          forgetSticker(stickerId, packageId);
           ownedPackagesCache = null;
+          await forgetSticker(stickerId, packageId);
           fail(id, "sticker_not_owned");
           return;
         }
@@ -540,7 +564,7 @@ export function createStickerService(runtime: StickerRuntime) {
       }
     }
 
-    rememberSticker(stickerId, packageId, stkVer);
+    await rememberSticker(accountMid, stickerId, packageId, stkVer);
     const imagePath = await ensureStickerImage(stickerId);
     invalidateMessages(chatMid);
     invalidateChats();
@@ -559,8 +583,6 @@ export function createStickerService(runtime: StickerRuntime) {
 
   return {
     loadIndex: loadStickerIndex,
-    remember: rememberSticker,
-    forget: forgetSticker,
     ensureAnimation: ensureStickerAnimation,
     ensureStatic: ensureStickerStatic,
     ensureImage: ensureStickerImage,

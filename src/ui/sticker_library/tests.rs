@@ -256,11 +256,12 @@ for line in sys.stdin:
     let packs = json!([
         {"id":"personal","name":"My PNGs","source":"local_png","imageOnly":true,"stickers":local},
         {"id":"store-2","name":"Downloaded creator pack","source":"line_store","imageOnly":true,"sourceUrl":"https://store.line.me/stickershop/product/2/en","importPack":"2","incomplete":true,"stickers":[{"stickerId":"10","packageId":"store-2","imagePath":animation.to_string_lossy(),"optionKey":"fixture/animated/10","animated":true,"optimization":{"maxDimension":128,"fps":10,"colors":32}}]},
+        {"id":"7","name":"Frequently used pack","lazy":true,"iconPath":image.to_string_lossy(),"stickers":[]},
         {"id":"2","name":"Owned creator pack","lazy":true,"stickers":[]}
     ]);
     fill(
         &state,
-        &json!({"accountMid":"u-fixture","packs":packs,"ownedPackages":1}),
+        &json!({"accountMid":"u-fixture","packs":packs,"ownedPackages":2}),
     );
     state.sticker_popover.popup();
     settle();
@@ -300,12 +301,23 @@ for line in sys.stdin:
     );
     menu.popdown();
     settle();
-    let tabs = descendants(&state.sticker_popover)
+    let switcher = descendants(&state.sticker_popover)
         .into_iter()
         .find_map(|w| w.downcast::<gtk::StackSwitcher>().ok())
         .unwrap();
-    let tabs = tabs.stack().unwrap();
-    assert_eq!(tabs.pages().n_items(), 3);
+    let tab_names: Vec<_> = std::iter::successors(switcher.first_child(), |tab| tab.next_sibling())
+        .map(|tab| tab.tooltip_text().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        tab_names,
+        [
+            "My PNGs",
+            "Downloaded creator pack",
+            "Frequently used pack",
+            "Owned creator pack",
+        ]
+    );
+    let tabs = switcher.stack().unwrap();
     tabs.set_visible_child_name("store-2");
     settle();
     let tab = descendants(&state.sticker_popover)
