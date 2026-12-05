@@ -175,6 +175,7 @@ pub(super) fn logged_in(state: &AppState) {
 fn discard(state: &AppState) {
     abort(state);
     *state.current_chat.borrow_mut() = None;
+    conversation_settings::set_header(state, None);
     *state.restored_last_chat.borrow_mut() = false;
     clear_messages(state);
     clear_list(&state.chat_list);

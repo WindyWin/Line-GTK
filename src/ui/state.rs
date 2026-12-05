@@ -4,7 +4,7 @@ use crate::protocol::{ChatInfo, MessageInfo};
 use crate::sidecar::Sidecar;
 use gtk::glib;
 use libadwaita::{Application, ApplicationWindow};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -127,6 +127,8 @@ pub(super) struct AppState {
     pub friends_btn: gtk::Button,
     pub album_btn: gtk::Button,
     pub message_search_btn: gtk::Button,
+    pub group_members_btn: gtk::Button,
+    pub group_member_count: Rc<Cell<Option<usize>>>,
     pub message_search_ui: Rc<RefCell<Option<Rc<super::message_search::SearchUi>>>>,
     pub shared_media_btn: gtk::Button,
     pub poll_create_btn: gtk::Button,
@@ -236,7 +238,7 @@ pub(super) enum Pending {
         account: String,
         chat_mid: String,
         generation: u64,
-        request: super::conversation_settings::Request,
+        request: super::group_members::Request,
     },
     MentionMembers {
         account: String,

@@ -30,6 +30,17 @@ pub(super) fn close() {
     }
 }
 
+pub(super) fn close_for_parent(parent: &gtk::Window) {
+    let attached = UI.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .is_some_and(|ui| ui.window.transient_for().as_ref() == Some(parent))
+    });
+    if attached {
+        close();
+    }
+}
+
 fn known_avatar(state: &AppState, mid: &str) -> Option<String> {
     let path = if state.self_mid.borrow().as_deref() == Some(mid) {
         state.self_avatar_path.borrow().clone()
@@ -222,11 +233,19 @@ pub(super) fn refresh_block(state: &AppState) {
     });
 }
 
-fn chat_for(state: &AppState, mid: &str) -> Option<ChatInfo> {
+pub(super) fn chat_for(state: &AppState, mid: &str) -> Option<ChatInfo> {
     state.chats.borrow().iter().find(|c| c.mid == mid).cloned()
 }
 
 pub(super) fn open(state: &AppState, mid: &str) {
+    open_profile(state, mid, state.window.upcast_ref(), None);
+}
+
+pub(super) fn open_member(state: &AppState, mid: &str, name: &str, parent: &gtk::Window) {
+    open_profile(state, mid, parent, Some(name));
+}
+
+fn open_profile(state: &AppState, mid: &str, parent: &gtk::Window, name: Option<&str>) {
     let Some(account) = state.self_mid.borrow().clone() else {
         return;
     };
@@ -240,7 +259,8 @@ pub(super) fn open(state: &AppState, mid: &str) {
     });
     let is_self = account == mid;
     let window = gtk::Window::builder()
-        .transient_for(&state.window)
+        .transient_for(parent)
+        .destroy_with_parent(true)
         .modal(true)
         .title(crate::i18n::t("user_profile_title"))
         .default_width(360)
@@ -260,7 +280,7 @@ pub(super) fn open(state: &AppState, mid: &str) {
     let display_name = if is_self {
         state.self_display_name.borrow().clone()
     } else {
-        message_senders::name(state, mid)
+        name.map_or_else(|| message_senders::name(state, mid), str::to_owned)
     };
     let (frame, avatar) = avatar_frame(96, "line-avatar-lg", &display_name);
     frame.set_halign(gtk::Align::Center);
@@ -361,7 +381,15 @@ pub(super) fn open(state: &AppState, mid: &str) {
     window.set_child(Some(&root));
     window.connect_close_request(|_| {
         close();
-        glib::Propagation::Proceed
+        glib::Propagation::Stop
+    });
+    window.connect_destroy(move |_| {
+        UI.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if slot.as_ref().is_some_and(|ui| ui.generation == generation) {
+                slot.take();
+            }
+        });
     });
     let keys = gtk::EventControllerKey::new();
     keys.connect_key_pressed(|_, key, _, _| {

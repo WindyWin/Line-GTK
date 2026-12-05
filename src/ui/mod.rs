@@ -20,6 +20,7 @@ mod downloads;
 mod emojis;
 mod events;
 mod friends;
+mod group_members;
 mod hidden_chats;
 mod history;
 mod line_polls;
@@ -294,6 +295,8 @@ fn build_ui(
         album_ui: Rc::new(RefCell::new(None)),
         message_search_btn: shell.message_search_btn,
         message_search_ui: Rc::new(RefCell::new(None)),
+        group_members_btn: shell.group_members_btn,
+        group_member_count: Rc::new(std::cell::Cell::new(None)),
         shared_media_btn: shell.shared_media_btn,
         poll_create_btn: shell.poll_create_btn,
         conversation_settings_btn: shell.conversation_settings_btn,
@@ -1309,6 +1312,7 @@ fn apply_ui_language(state: &AppState) {
     state
         .conversation_settings_btn
         .set_label(&crate::i18n::t("conversation_settings"));
+    conversation_settings::localize_header(state);
     state
         .conversation_menu
         .set_tooltip_text(Some(&crate::i18n::t("conversation_settings")));
@@ -1617,6 +1621,7 @@ fn wire_actions(state: &AppState) {
                     *s2.session_ready.borrow_mut() = false;
                     s2.pending.borrow_mut().clear();
                     *s2.current_chat.borrow_mut() = None;
+                    conversation_settings::set_header(&s2, None);
                     *s2.discord_session_start.borrow_mut() = None;
                     clear_list(&s2.chat_list);
                     clear_messages(&s2);
@@ -1663,6 +1668,7 @@ fn wire_actions(state: &AppState) {
                     *s2.session_ready.borrow_mut() = false;
                     s2.pending.borrow_mut().clear();
                     *s2.current_chat.borrow_mut() = None;
+                    conversation_settings::set_header(&s2, None);
                     clear_list(&s2.chat_list);
                     clear_messages(&s2);
                     s2.chats.borrow_mut().clear();
@@ -1904,6 +1910,7 @@ fn prepare_chat_header(state: &AppState, chat: &ChatInfo) {
     *state.stick_bottom.borrow_mut() = true;
     state.chat_title.set_text(&chat.name);
     user_profile::update_header(state, Some(chat));
+    conversation_settings::set_header(state, Some(chat));
     let subtitle = if chat.unread > 0 {
         crate::i18n::tf("unread", &[("n", &chat.unread.to_string())])
     } else {
@@ -2058,6 +2065,7 @@ fn restart_login(state: &AppState) {
     contact_blocks::reset(state);
     user_profile::close();
     user_profile::update_header(state, None);
+    conversation_settings::set_header(state, None);
     resume_sync::cancel(state);
     albums::close(state);
     conversation_settings::close();

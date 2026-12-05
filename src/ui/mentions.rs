@@ -99,11 +99,20 @@ fn edited_spans(old: &str, new: &str, spans: &[Mention]) -> Vec<Mention> {
         .count();
     let old_end = old.len() - suffix;
     let new_end = new.len() - suffix;
+    spans_after_edit(spans, prefix, old_end, new_end)
+}
+
+fn spans_after_edit(
+    spans: &[Mention],
+    start: usize,
+    old_end: usize,
+    new_end: usize,
+) -> Vec<Mention> {
     spans
         .iter()
         .filter_map(|span| {
             let mut span = span.clone();
-            if span.end <= prefix {
+            if span.end <= start {
                 return Some(span);
             }
             if span.start >= old_end {
@@ -493,7 +502,7 @@ fn rebuild_list(state: &AppState, ui: &PickerUi, options: Vec<Member>, selected:
 fn choose(state: &AppState, index: usize) {
     let text = state.composer.text().to_string();
     let cursor = state.composer.position().max(0) as usize;
-    let (member, start, mut spans) = {
+    let (member, start) = {
         let data = state.mentions.borrow();
         let Some(member) = data.candidates.get(index).cloned() else {
             return;
@@ -501,22 +510,63 @@ fn choose(state: &AppState, index: usize) {
         let Some((start, _)) = query(&text, cursor, &data.spans) else {
             return;
         };
-        (member, start, data.spans.clone())
+        (member, start)
     };
+    replace_with_mention(state, &text, start..cursor, member, "");
+}
+
+pub(super) fn insert_member(state: &AppState, mid: &str, name: &str) {
+    let text = state.composer.text();
+    let cursor = state.composer.position().max(0) as usize;
+    // A selected mention keeps its identity if the cursor is inside its label.
+    let position = state
+        .mentions
+        .borrow()
+        .spans
+        .iter()
+        .find(|span| span.start < cursor && cursor < span.end)
+        .map_or(cursor, |span| span.end);
+    let prefix = match position.checked_sub(1).and_then(|i| text.chars().nth(i)) {
+        Some(previous) if !previous.is_whitespace() => " ",
+        _ => "",
+    };
+    let member = Member {
+        mid: mid.to_string(),
+        name: name.to_string(),
+        all: false,
+        avatar_path: None,
+    };
+    replace_with_mention(state, &text, position..position, member, prefix);
+}
+
+fn replace_with_mention(
+    state: &AppState,
+    text: &str,
+    range: std::ops::Range<usize>,
+    member: Member,
+    prefix: &str,
+) {
     let chars: Vec<char> = text.chars().collect();
     let label = if member.all {
         "@all".to_string()
     } else {
         format!("@{}", member.name)
     };
-    let inserted = format!("{} ", label);
+    let inserted = format!("{prefix}{label} ");
+    let new_end = range.start + inserted.chars().count();
     let updated = format!(
         "{}{}{}",
-        chars[..start].iter().collect::<String>(),
+        chars[..range.start].iter().collect::<String>(),
         inserted,
-        chars[cursor..].iter().collect::<String>()
+        chars[range.end..].iter().collect::<String>()
     );
-    spans = edited_spans(&text, &updated, &spans);
+    let mut spans = spans_after_edit(
+        &state.mentions.borrow().spans,
+        range.start,
+        range.end,
+        new_end,
+    );
+    let start = range.start + prefix.chars().count();
     spans.push(Mention {
         start,
         end: start + label.chars().count(),
@@ -526,9 +576,7 @@ fn choose(state: &AppState, index: usize) {
     spans.sort_by_key(|span| span.start);
     state.mentions.borrow_mut().replacing = true;
     state.composer.set_text(&updated);
-    state
-        .composer
-        .set_position((start + inserted.chars().count()) as i32);
+    state.composer.set_position(new_end as i32);
     {
         let mut data = state.mentions.borrow_mut();
         data.text = updated;

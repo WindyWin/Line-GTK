@@ -53,6 +53,7 @@ pub struct ShellWidgets {
     pub friends_btn: gtk::Button,
     pub album_btn: gtk::Button,
     pub message_search_btn: gtk::Button,
+    pub group_members_btn: gtk::Button,
     pub shared_media_btn: gtk::Button,
     pub poll_create_btn: gtk::Button,
     pub conversation_settings_btn: gtk::Button,
@@ -438,6 +439,13 @@ pub fn build_shell_page() -> ShellWidgets {
         .css_classes(["flat", "circular"])
         .build();
     chat_bar.append(&message_search_btn);
+    let group_members_btn = gtk::Button::builder()
+        .label(crate::i18n::t("group_members"))
+        .action_name("win.current-group-members")
+        .css_classes(["flat"])
+        .visible(false)
+        .build();
+    chat_bar.append(&group_members_btn);
     let shared_media_btn = gtk::Button::builder()
         .label(crate::i18n::t("shared_media"))
         .sensitive(false)
@@ -869,6 +877,7 @@ pub fn build_shell_page() -> ShellWidgets {
         friends_btn,
         album_btn,
         message_search_btn,
+        group_members_btn,
         shared_media_btn,
         poll_create_btn,
         conversation_settings_btn,
@@ -1001,6 +1010,11 @@ pub fn load_css() {
             padding: 2px 8px 2px 4px;
         }
         .line-chat-header-link:hover { background: alpha(@window_fg_color, 0.07); }
+        .line-roster-controls button.text-button {
+            min-width: 0;
+            padding-left: 8px;
+            padding-right: 8px;
+        }
         .line-chat-list { background: transparent; }
         .line-chat-list row {
             margin: 2px 8px;

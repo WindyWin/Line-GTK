@@ -795,7 +795,7 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
                 request,
             }) = pending
             {
-                conversation_settings::response(
+                group_members::response(
                     state, &account, &chat_mid, generation, request, ok, &result,
                 );
                 return;
