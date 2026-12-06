@@ -74,7 +74,9 @@ New config fields:
 | `notification_preview` | `true` | When off, desktop notifications show the sender only, not the message text. Apply in `src/ui/notifications.rs`, including reply highlights (`c938900`). |
 | `sticker_preview_size` | current size | Size of the sticker hover preview in `src/ui/sticker_preview.rs`. |
 
-Also port `b49b133`: open a staged photo in a view-only image viewer.
+Also port `b49b133`: open a staged photo in a view-only image viewer. **Not done yet.**
+
+Ported notes: the send-key preference applies to the main composer only. The notification-reply dialog keeps Ctrl+Enter, because it has its own key handler and a plain-Enter intercept there would break IME commits. Review-before-sending applies to the file picker and drops; paste already waited for confirmation.
 
 ### Phase 5: Keep messages the other person unsent
 
@@ -137,7 +139,7 @@ Setting design:
 | 1. Sidecar shutdown | Done (`364c40c`) | |
 | 2. Login mismatch recovery | Done (`e07b042`) | |
 | 3. Calls | Code done, needs a live call test: 3a `684b5a8`, 3b `3a25f10`, 3d `30c88f1`, 3c `ff06961` + `776794f` | |
-| 4. Chat preferences | Not started | |
+| 4. Chat preferences | Done except the staged-photo viewer: send key `883e446`, other three `04eaa89` | |
 | 5. Keep unsent received messages (setting, off by default) | Approved, not started | |
 | 6. Scheduled messages | Not started | |
 | 7. Sticker suggestions | Not started | |
