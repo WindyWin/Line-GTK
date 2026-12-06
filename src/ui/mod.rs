@@ -1614,6 +1614,7 @@ fn wire_actions(state: &AppState) {
             sidecar: s.sidecar.clone(),
             data_dir: s.data_dir.clone(),
             config: s.config.clone(),
+            on_sticker_suggestions: Rc::new(|| {}),
             on_auto_login: {
                 let s2 = s.clone();
                 Rc::new(move |parent| auto_login::open_settings(&s2, parent))

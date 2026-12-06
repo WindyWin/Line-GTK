@@ -62,6 +62,9 @@ pub struct AppConfig {
     pub notification_preview: bool,
     /// Edge length of the sticker hover preview in pixels; 0 turns it off.
     pub sticker_preview_size: i32,
+    /// While typing, suggest owned stickers whose keywords match the text.
+    /// A suggestion is sent only when it is clicked. On by default.
+    pub sticker_suggestions: bool,
     pub theme: String,    // system | dark | light
     pub language: String, // vi | en | th | ja
     pub font_scale: f64,  // UI scale 0.60 .. 1.40 (1.0 = 100%)
@@ -143,6 +146,7 @@ impl Default for AppConfig {
             queue_selected_attachments: false,
             notification_preview: true,
             sticker_preview_size: DEFAULT_STICKER_PREVIEW_SIZE,
+            sticker_suggestions: true,
             theme: "system".into(),
             language: "vi".into(),
             font_scale: 1.0,
@@ -287,6 +291,21 @@ impl AppConfig {
         self.keep_received_unsent = enabled;
         if let Err(error) = self.save_atomic(data_dir) {
             self.keep_received_unsent = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Saves the sticker suggestion setting, restoring the previous value if the write fails.
+    pub fn set_sticker_suggestions(
+        &mut self,
+        data_dir: &Path,
+        enabled: bool,
+    ) -> std::io::Result<()> {
+        let previous = self.sticker_suggestions;
+        self.sticker_suggestions = enabled;
+        if let Err(error) = self.save_atomic(data_dir) {
+            self.sticker_suggestions = previous;
             return Err(error);
         }
         Ok(())
@@ -727,6 +746,46 @@ mod tests {
         config.keep_received_unsent = true;
         assert!(config.set_keep_received_unsent(&directory, false).is_err());
         assert!(config.keep_received_unsent);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn sticker_suggestions_default_on_for_old_files_and_persist() {
+        let mut config: AppConfig =
+            serde_json::from_str(r#"{"language":"ja","send_on_enter":false}"#).unwrap();
+        assert!(
+            config.sticker_suggestions,
+            "old settings files get the default"
+        );
+        let directory =
+            std::env::temp_dir().join(format!("line-gtk-sticker-suggest-{}", std::process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        for enabled in [false, true, false] {
+            config.set_sticker_suggestions(&directory, enabled).unwrap();
+            let loaded = AppConfig::load(&directory);
+            assert_eq!(loaded.sticker_suggestions, enabled);
+            assert_eq!(loaded.language, "ja");
+            assert!(!loaded.send_on_enter);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn sticker_suggestions_save_failure_restores_the_previous_value() {
+        let directory = std::env::temp_dir().join(format!(
+            "line-gtk-sticker-suggest-failure-{}",
+            std::process::id()
+        ));
+        let mut config = AppConfig::default();
+        config.save_atomic(&directory).unwrap();
+        fs::create_dir(directory.join(".settings.json.tmp")).unwrap();
+        assert!(config.sticker_suggestions);
+        assert!(config.set_sticker_suggestions(&directory, false).is_err());
+        assert!(config.sticker_suggestions);
+        assert!(AppConfig::load(&directory).sticker_suggestions);
+        config.sticker_suggestions = false;
+        assert!(config.set_sticker_suggestions(&directory, true).is_err());
+        assert!(!config.sticker_suggestions);
         fs::remove_dir_all(directory).unwrap();
     }
 

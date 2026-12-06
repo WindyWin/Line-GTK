@@ -17,6 +17,7 @@ pub struct SettingsDeps {
     pub sidecar: Rc<Sidecar>,
     pub data_dir: PathBuf,
     pub config: Rc<RefCell<AppConfig>>,
+    pub on_sticker_suggestions: Rc<dyn Fn()>,
     pub on_auto_login: Rc<dyn Fn(&gtk::Window)>,
     pub on_logout: Rc<dyn Fn()>,
     pub on_lang: Rc<dyn Fn()>,
@@ -514,6 +515,7 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
         });
     }
     chat_grp.add(&sticker_size);
+    chat_grp.add(&sticker_suggest_switch(&deps));
     let hidden_row = libadwaita::ActionRow::builder()
         .title(i18n::t("hidden_chats"))
         .subtitle(i18n::t("hidden_chats_subtitle"))
@@ -1413,6 +1415,41 @@ fn keep_unsent_switch(
 }
 
 /// A switch bound to one boolean chat preference; a failed save flips it back.
+/// Suggests owned stickers while the composer text matches their keywords.
+/// Suggestions never send on their own; this switch only controls showing them.
+fn sticker_suggest_switch(deps: &SettingsDeps) -> libadwaita::SwitchRow {
+    let row = libadwaita::SwitchRow::builder()
+        .title(i18n::t("sticker_suggest"))
+        .subtitle(i18n::t("sticker_suggest_subtitle"))
+        .active(deps.config.borrow().sticker_suggestions)
+        .build();
+    let config = deps.config.clone();
+    let directory = deps.data_dir.clone();
+    let toast = deps.toast.clone();
+    let changed = deps.on_sticker_suggestions.clone();
+    row.connect_active_notify(move |row| {
+        let enabled = row.is_active();
+        if config.borrow().sticker_suggestions == enabled {
+            return;
+        }
+        let result = config
+            .borrow_mut()
+            .set_sticker_suggestions(&directory, enabled);
+        match result {
+            Ok(()) => changed(),
+            Err(error) => {
+                // Show the value that is actually in effect again.
+                row.set_active(config.borrow().sticker_suggestions);
+                toast(&i18n::tf(
+                    "sticker_suggest_save_failed",
+                    &[("error", &error.to_string())],
+                ));
+            }
+        }
+    });
+    row
+}
+
 fn chat_preference_switch(
     deps: &SettingsDeps,
     key: &str,
