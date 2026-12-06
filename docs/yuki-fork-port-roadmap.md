@@ -140,6 +140,6 @@ Setting design:
 | 2. Login mismatch recovery | Done (`e07b042`) | |
 | 3. Calls | Code done, needs a live call test: 3a `684b5a8`, 3b `3a25f10`, 3d `30c88f1`, 3c `ff06961` + `776794f` | |
 | 4. Chat preferences | Done except the staged-photo viewer: send key `883e446`, other three `04eaa89` | |
-| 5. Keep unsent received messages (setting, off by default) | Approved, not started | |
+| 5. Keep unsent received messages (setting, off by default; text only) | Code done, needs a live unsend test: store `30b3897`, sidecar wiring `76d9d80`, setting and label `7a05e1f`, README | |
 | 6. Scheduled messages | Not started | |
 | 7. Sticker suggestions | Not started | |
