@@ -33,16 +33,17 @@ export function replyToOf(raw: Json): ReplyInfo | null {
 }
 
 export function replySnapshot(message: Json): ReplyInfo {
+  // A kept copy of an unsent message is never quoted; its text stays out of replies.
+  const hidden = message.decryptionFailed === true ||
+    message.unsentRetained === true;
   return {
     messageId: String(message.id),
-    text: message.decryptionFailed === true
+    text: hidden
       ? ""
       : Array.from(String(message.text ?? "")).slice(0, 512).join(""),
     from: String(message.from ?? ""),
     mine: message.mine === true,
-    contentType: message.decryptionFailed === true
-      ? "UNAVAILABLE"
-      : String(message.contentType ?? "NONE"),
+    contentType: hidden ? "UNAVAILABLE" : String(message.contentType ?? "NONE"),
   };
 }
 

@@ -33,7 +33,8 @@ export function createMessageView(runtime: MessageViewRuntime) {
     const ct = normType(msg.contentType);
     const text = String(msg.text ?? "").trim();
     const L = previewLang();
-    if (ct === "UNSENT") return L.unsent;
+    // Chat list previews never show a kept copy's text.
+    if (ct === "UNSENT" || msg.unsentRetained === true) return L.unsent;
     if (chatEventOf(msg)) return L.groupUpdated;
     if (msg.decryptionFailed === true) return L.encrypted;
     const call = callHistoryPreview(msg, L);
@@ -315,7 +316,12 @@ export function createMessageView(runtime: MessageViewRuntime) {
         needsMedia = false;
       }
 
-      return { ...m, imagePath, audioPath, needsMedia };
+      return {
+        ...m,
+        imagePath,
+        audioPath,
+        needsMedia: m.unsentRetained === true ? false : needsMedia,
+      };
     }));
   }
 

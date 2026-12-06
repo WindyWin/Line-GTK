@@ -15,6 +15,14 @@ type Runtime = {
   ) => Promise<Json | undefined>;
   changed: (chatMid: string, id: string) => Promise<void>;
   emit: (event: string, payload: Json) => void;
+  /** Keeps received text when the setting is on; absent means never kept. */
+  retained?: {
+    capture: (
+      account: string,
+      chatMid: string,
+      id: string,
+    ) => Promise<Json | undefined>;
+  };
 };
 const chat = (mid: string) => /^[ucr][a-zA-Z0-9_-]{1,128}$/.test(mid);
 const accountOf = (client: Client | null) =>
@@ -48,6 +56,7 @@ export function unsentMessage(message: Json): Json {
 export function createUnsendService(runtime: Runtime) {
   const loaded = new Map<string, Promise<Index>>();
   const pending = new Map<string, Promise<Json>>();
+  const operations = new Set<Promise<void>>();
   let writes = Promise.resolve();
   const path = (account: string) =>
     join(runtime.dataDir, `unsent-${account}.json`);
@@ -86,6 +95,16 @@ export function createUnsendService(runtime: Runtime) {
     const index = await load(account);
     if (index[id] === chatMid) return;
     index[id] = chatMid;
+    // Received text is kept in its own per-account file only when the setting
+    // is on. Own messages are never kept: capture ignores them.
+    const retainedMessage = await runtime.retained?.capture(
+      account,
+      chatMid,
+      id,
+    ).catch((error) => {
+      console.error("[retained-unsent] 受信内容の保存に失敗しました。", error);
+      return undefined;
+    });
     // 元の本文を記録せず、取消済みのIDだけをアカウント別に保持する。
     const snapshot = { version: 1, messages: { ...index } };
     writes = writes.then(() => atomicWriteJson(path(account), snapshot)).catch((
@@ -96,6 +115,7 @@ export function createUnsendService(runtime: Runtime) {
         accountMid: account,
         chatMid,
         messageId: id,
+        ...(retainedMessage ? { retainedMessage } : {}),
       });
       await runtime.changed(chatMid, id).catch((error) =>
         console.error("[unsend preview]", error)
@@ -169,12 +189,14 @@ export function createUnsendService(runtime: Runtime) {
     const target = unsendOperation(op);
     const account = accountOf(runtime.getClient());
     if (!target || !account) return false;
-    void record(account, target.chatMid, target.id).catch((error) =>
-      console.error("[unsend operation]", error)
-    );
+    const task = record(account, target.chatMid, target.id);
+    operations.add(task);
+    void task.catch((error) => console.error("[unsend operation]", error))
+      .finally(() => operations.delete(task));
     return true;
   }
   async function flush() {
+    while (operations.size) await Promise.allSettled([...operations]);
     await Promise.all(loaded.values());
     await writes;
   }
