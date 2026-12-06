@@ -302,8 +302,6 @@
   "link_preview_load": "โหลดตัวอย่างลิงก์",
   "link_preview_loading": "กำลังโหลดตัวอย่าง…",
   "link_preview_open": "เปิดลิงก์",
-  "link_preview_retry": "ลองโหลดตัวอย่างอีกครั้ง",
-  "link_preview_unavailable": "ไม่สามารถแสดงตัวอย่างได้",
   "select_chat_first": "เลือกแชทก่อน",
   "send_failed": "ส่งไม่สำเร็จ: {error}",
   "fetch_failed": "โหลดไม่สำเร็จ: {error}",

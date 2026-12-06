@@ -302,8 +302,6 @@
   "link_preview_load": "Tải bản xem trước",
   "link_preview_loading": "Đang tải bản xem trước…",
   "link_preview_open": "Mở liên kết",
-  "link_preview_retry": "Thử tải lại bản xem trước",
-  "link_preview_unavailable": "Không thể xem trước",
   "select_chat_first": "Hãy chọn cuộc trò chuyện trước",
   "send_failed": "Không thể gửi: {error}",
   "fetch_failed": "Không thể tải: {error}",

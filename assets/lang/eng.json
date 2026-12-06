@@ -302,8 +302,6 @@
   "link_preview_load": "Load preview",
   "link_preview_loading": "Loading preview…",
   "link_preview_open": "Open link",
-  "link_preview_retry": "Retry preview",
-  "link_preview_unavailable": "Preview unavailable",
   "select_chat_first": "Select a chat first",
   "send_failed": "send failed: {error}",
   "fetch_failed": "fetch failed: {error}",

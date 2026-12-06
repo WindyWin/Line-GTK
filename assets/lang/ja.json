@@ -301,8 +301,6 @@
   "link_preview_load": "プレビューを読み込む",
   "link_preview_loading": "プレビューを読み込み中…",
   "link_preview_open": "リンクを開く",
-  "link_preview_retry": "プレビューを再試行",
-  "link_preview_unavailable": "プレビューを表示できません",
   "select_chat_first": "先にトークを選んでください",
   "send_failed": "送信できませんでした：{error}",
   "fetch_failed": "取得できませんでした：{error}",

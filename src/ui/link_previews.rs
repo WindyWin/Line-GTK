@@ -1,5 +1,6 @@
 use super::link_policy::{self, LinkKind};
 use super::*;
+use std::cell::Cell;
 use std::io::{Cursor, Read};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -11,12 +12,15 @@ struct Preview {
     image: Option<Vec<u8>>,
 }
 
+/// Adds a card under the message for each link on a known social/media host.
+/// Other links get no card (the URL in the text stays clickable), and a card
+/// whose preview cannot be loaded removes itself again.
 pub(super) fn append(bubble: &gtk::Box, text: &str) {
     let links = link_policy::classify_links(text)
         .into_iter()
-        .filter(|(_, kind)| *kind != LinkKind::Skip)
+        .filter(|(_, kind)| *kind == LinkKind::Preview)
         .take(4);
-    for (url, kind) in links {
+    for (url, _) in links {
         let Ok(parsed) = reqwest::Url::parse(&url) else {
             continue;
         };
@@ -31,7 +35,6 @@ pub(super) fn append(bubble: &gtk::Box, text: &str) {
             .content_fit(gtk::ContentFit::Contain)
             .width_request(320)
             .height_request(180)
-            .visible(false)
             .css_classes(["line-link-preview-image"])
             .build();
         let thumbnail_link = gtk::LinkButton::builder()
@@ -74,52 +77,29 @@ pub(super) fn append(bubble: &gtk::Box, text: &str) {
             .css_classes(["line-link-preview-description"])
             .build();
         card.append(&description);
-
-        let actions = gtk::Box::builder()
-            .spacing(8)
-            .css_classes(["line-link-preview-actions"])
-            .build();
-        let load = gtk::Button::builder()
-            .label(crate::i18n::t("link_preview_retry"))
-            .visible(false)
-            .css_classes(["flat"])
-            .build();
         let open = gtk::LinkButton::builder()
             .label(crate::i18n::t("link_preview_open"))
             .uri(&url)
-            .css_classes(["flat"])
+            .halign(gtk::Align::Start)
+            .css_classes(["flat", "line-link-preview-actions"])
             .build();
-        if kind == LinkKind::Preview {
-            actions.append(&load);
-        }
-        actions.append(&open);
-        card.append(&actions);
+        card.append(&open);
         bubble.append(&card);
-        if kind != LinkKind::Preview {
-            // Not on the preview allowlist: show the domain and an open button only,
-            // never contact the host from here.
-            title.set_visible(false);
-            description.set_visible(false);
-            continue;
-        }
 
-        let title_c = title.clone();
-        let description_c = description.clone();
-        let picture_c = picture.clone();
-        let thumbnail_link_c = thumbnail_link.clone();
-        load.connect_clicked(move |button| {
-            button.set_sensitive(false);
-            button.set_label(&crate::i18n::t("link_preview_loading"));
-            description_c.set_text(&crate::i18n::t("link_preview_loading"));
+        // Start once when the card is first mapped, even if GTK later remaps it.
+        let started = Cell::new(false);
+        card.connect_map(move |card| {
+            if started.replace(true) {
+                return;
+            }
+            description.set_text(&crate::i18n::t("link_preview_loading"));
             let (tx, rx) = async_channel::bounded(1);
-            let url = url.clone();
-            let domain = domain.clone();
-            queue_preview(url, domain, tx);
-            let button = button.clone();
-            let title = title_c.clone();
-            let description = description_c.clone();
-            let picture = picture_c.clone();
-            let thumbnail_link = thumbnail_link_c.clone();
+            queue_preview(url.clone(), domain.clone(), tx);
+            let card = card.downgrade();
+            let title = title.clone();
+            let description = description.clone();
+            let picture = picture.clone();
+            let thumbnail_link = thumbnail_link.clone();
             glib::spawn_future_local(async move {
                 match rx.recv().await {
                     Ok(Ok(preview)) => {
@@ -137,33 +117,19 @@ pub(super) fn append(bubble: &gtk::Box, text: &str) {
                                 42
                             });
                             picture.set_paintable(Some(&gdk::Texture::for_pixbuf(&pixbuf)));
-                            picture.set_visible(true);
                             thumbnail_link.set_visible(true);
                             description.set_visible(false);
                         }
-                        button.set_visible(picture.paintable().is_none());
-                        button.set_label(&crate::i18n::t("link_preview_retry"));
-                        button.set_sensitive(true);
                     }
+                    // Nothing to show (blocked, login wall, no metadata): drop the card
+                    // rather than leave a bare domain with an "Open link" button.
                     _ => {
-                        description.set_visible(true);
-                        description.set_text(&crate::i18n::t("link_preview_unavailable"));
-                        button.set_label(&crate::i18n::t("link_preview_retry"));
-                        button.set_sensitive(true);
-                        button.set_visible(true);
+                        if let Some(card) = card.upgrade() {
+                            card.set_visible(false);
+                        }
                     }
                 }
             });
-        });
-        // Mapping happens when the message enters the widget tree. Start only once,
-        // including when GTK remaps the card after scrolling or switching tabs.
-        let started = std::cell::Cell::new(false);
-        let load_c = load.clone();
-        card.connect_map(move |_| {
-            if !started.replace(true) {
-                description.set_text(&crate::i18n::t("link_preview_loading"));
-                load_c.emit_clicked();
-            }
         });
     }
 }
@@ -206,7 +172,7 @@ fn queue_preview(url: String, domain: String, reply: async_channel::Sender<Resul
         }
         tx
     });
-    // A full queue drops the reply sender, so the card exposes Retry.
+    // A full queue drops the reply sender and the card hides itself.
     let _ = queue.try_send((url, domain, reply));
 }
 
@@ -299,8 +265,8 @@ fn read_page(
     let title = meta(&html, "og:title")
         .or_else(|| meta(&html, "twitter:title"))
         .or_else(|| page_title(&html))
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| domain.to_string());
+        .map(|value| compact_text(&value, 100))
+        .filter(|value| !value.is_empty());
     let description = meta(&html, "og:description")
         .or_else(|| meta(&html, "description"))
         .or_else(|| meta(&html, "twitter:description"))
@@ -312,8 +278,11 @@ fn read_page(
         .and_then(|url| page_url.join(&url).ok())
         .filter(link_policy::is_image_url)
         .and_then(|url| load_image(&url));
+    if title.is_none() && description.trim().is_empty() && image.is_none() {
+        return Err(());
+    }
     Ok(Preview {
-        title: compact_text(&title, 100),
+        title: title.unwrap_or_else(|| compact_text(domain, 100)),
         description: truncate(&description, 280),
         image,
     })
@@ -675,6 +644,34 @@ mod tests {
             meta(r#"<meta property="og:title" content="A > B">"#, "og:title").as_deref(),
             Some("A > B")
         );
+    }
+
+    #[test]
+    fn pages_without_preview_content_are_rejected() {
+        let url = reqwest::Url::parse("https://www.youtube.com/shorts/jNQXAC9IVRw").unwrap();
+        let html = r#"<meta property="og:image" content="/unavailable.jpg">"#;
+        assert!(read_page(html.as_bytes(), &url, "youtube.com", |_| None).is_err());
+
+        let html = r#"<meta name="description" content="Video description">"#;
+        let preview = read_page(html.as_bytes(), &url, "youtube.com", |_| None).unwrap();
+        assert_eq!(preview.title, "youtube.com");
+        assert_eq!(preview.description, "Video description");
+    }
+
+    #[test]
+    #[ignore = "requires a desktop display"]
+    fn fixture_link_cards_skip_ordinary_urls_and_release_unmapped_cards() {
+        libadwaita::init().unwrap();
+        let bubble = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        append(&bubble, "https://example.com/");
+        assert!(bubble.first_child().is_none());
+
+        append(&bubble, "https://youtu.be/jNQXAC9IVRw");
+        let card = bubble.first_child().unwrap();
+        let weak = card.downgrade();
+        bubble.remove(&card);
+        drop(card);
+        assert!(weak.upgrade().is_none());
     }
 
     #[test]

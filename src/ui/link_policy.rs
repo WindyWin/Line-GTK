@@ -4,8 +4,9 @@
 //! Three tiers:
 //! * `Skip` – URL is part of a shell/HTTP-tool command or code block (`curl …`),
 //!   or carries credentials. No card at all.
-//! * `OpenOnly` – ordinary link. Card with domain + "Open link", never fetched.
-//! * `Preview`  – https link on a known social/media host. Card with "Load preview".
+//! * `OpenOnly` – ordinary link. Clickable text only: no card, never fetched.
+//! * `Preview`  – https link on a known social/media host. Gets a card, shown
+//!   only if its thumbnail/metadata loads.
 
 use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
