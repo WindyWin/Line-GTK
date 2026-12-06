@@ -3354,18 +3354,32 @@ Deno.unrefTimer(avatarSweep);
 
 const decoder = new TextDecoder();
 let buf = "";
-for await (const chunk of Deno.stdin.readable) {
-  buf += decoder.decode(chunk, { stream: true });
-  while (true) {
-    const nl = buf.indexOf("\n");
-    if (nl < 0) break;
-    const line = buf.slice(0, nl).trim();
-    buf = buf.slice(nl + 1);
-    if (!line) continue;
-    try {
-      handle(JSON.parse(line) as Json);
-    } catch (e) {
-      fail(null, `bad_json:${e}`);
+try {
+  for await (const chunk of Deno.stdin.readable) {
+    buf += decoder.decode(chunk, { stream: true });
+    while (true) {
+      const nl = buf.indexOf("\n");
+      if (nl < 0) break;
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      try {
+        handle(JSON.parse(line) as Json);
+      } catch (e) {
+        fail(null, `bad_json:${e}`);
+      }
     }
   }
+} finally {
+  // The GUI closed or lost the pipe (including a crash that skipped its own
+  // kill). Stop LINE traffic and exit so no orphaned sidecar keeps the account
+  // online through push or noop polling.
+  stdoutAlive = false;
+  listening = false;
+  cancelBackgroundWork();
+  if (client) {
+    retireClient(client);
+    client = null;
+  }
+  Deno.exit(0);
 }
