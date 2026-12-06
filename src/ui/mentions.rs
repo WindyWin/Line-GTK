@@ -145,6 +145,26 @@ fn query(text: &str, cursor: usize, spans: &[Mention]) -> Option<(usize, String)
     Some((start, term.to_lowercase()))
 }
 
+/// True while the mention picker is open or the caret is inside an `@` token.
+/// Sticker suggestions yield to it, so Up, Down, Enter and Escape keep going to
+/// the mention picker. Returns true when the state cannot be read.
+pub(super) fn suggestions_yield(state: &AppState) -> bool {
+    let Ok(data) = state.mentions.try_borrow() else {
+        return true;
+    };
+    if data
+        .picker
+        .as_ref()
+        .is_some_and(|ui| ui.popover.is_visible())
+    {
+        return true;
+    }
+    let buffer = state.composer.buffer();
+    let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+    let cursor = buffer.cursor_position().max(0) as usize;
+    query(text.as_str(), cursor, &data.spans).is_some()
+}
+
 pub(super) fn reset(state: &AppState) {
     let mut data = state.mentions.borrow_mut();
     data.generation = data.generation.wrapping_add(1);

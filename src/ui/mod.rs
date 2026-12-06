@@ -52,6 +52,7 @@ mod state;
 mod sticker_image_editor;
 mod sticker_library;
 mod sticker_preview;
+mod sticker_suggest;
 mod unread_sync;
 mod unsend;
 mod user_profile;
@@ -323,6 +324,7 @@ fn build_ui(
         attach_btn: shell.attach_btn,
         sticker_btn: shell.sticker_btn,
         sticker_popover: shell.sticker_popover,
+        sticker_suggest: Rc::new(RefCell::new(sticker_suggest::State::new())),
         sticker_dialogs: Rc::new(RefCell::new(Vec::new())),
         sticker_pack_folders: Rc::new(RefCell::new(HashMap::new())),
         call_btn: shell.call_btn,
@@ -395,6 +397,7 @@ fn build_ui(
     wire_composer_narrow(&state);
     wire_actions(&state);
     replies::wire(&state);
+    sticker_suggest::wire(&state);
     message_copy::wire(&state);
     mentions::wire(&state);
     unsend::wire(&state);
@@ -1209,6 +1212,7 @@ fn send_current(state: &AppState) {
                 },
             );
             replies::cancel(state);
+            sticker_suggest::reset(state);
             state.composer.set_text("");
             dismiss_new_marker(state);
             pin_messages_to_latest(state);
@@ -1300,6 +1304,7 @@ fn apply_ui_language(state: &AppState) {
         tracing::warn!(%error, "プレビューの言語を更新できませんでした");
     }
     replies::refresh(state);
+    sticker_suggest::apply_language(state);
     composer_drafts::refresh(state);
     chat_events::refresh(state);
     state
@@ -1540,6 +1545,9 @@ fn wire_actions(state: &AppState) {
     let esc = gtk::EventControllerKey::new();
     esc.connect_key_pressed(move |_, key, _, _| {
         if key == gdk::Key::Escape {
+            if sticker_suggest::dismiss(&s) {
+                return glib::Propagation::Stop;
+            }
             composer_drafts::cancel(&s);
             replies::cancel(&s);
             dismiss_new_marker(&s);
@@ -1554,6 +1562,9 @@ fn wire_actions(state: &AppState) {
     esc_win.set_propagation_phase(gtk::PropagationPhase::Bubble);
     esc_win.connect_key_pressed(move |_, key, _, _| {
         if key == gdk::Key::Escape && state_chat_open(&s) {
+            if sticker_suggest::dismiss(&s) {
+                return glib::Propagation::Stop;
+            }
             composer_drafts::cancel(&s);
             replies::cancel(&s);
             dismiss_new_marker(&s);
@@ -1614,7 +1625,10 @@ fn wire_actions(state: &AppState) {
             sidecar: s.sidecar.clone(),
             data_dir: s.data_dir.clone(),
             config: s.config.clone(),
-            on_sticker_suggestions: Rc::new(|| {}),
+            on_sticker_suggestions: {
+                let s2 = s.clone();
+                Rc::new(move || sticker_suggest::on_preference_changed(&s2))
+            },
             on_auto_login: {
                 let s2 = s.clone();
                 Rc::new(move |parent| auto_login::open_settings(&s2, parent))
@@ -1623,6 +1637,7 @@ fn wire_actions(state: &AppState) {
                 let s2 = s.clone();
                 Rc::new(move || {
                     auto_login::manual_logout(&s2);
+                    sticker_suggest::reset(&s2);
                     notification_reply::reset(&s2);
                     composer_drafts::reset(&s2);
                     albums::close(&s2);
@@ -1909,6 +1924,7 @@ fn prepare_chat_header(state: &AppState, chat: &ChatInfo) {
     read_details::close();
     conversation_settings::close();
     chat_snapshots::leave(state);
+    sticker_suggest::reset(state);
     // Also select when user opens a chat manually.
     select_sidebar_chat(state, Some(chat.mid.as_str()));
     state.current_chat.borrow_mut().replace(chat.mid.clone());

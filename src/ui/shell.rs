@@ -1590,6 +1590,33 @@ pub fn load_css() {
             min-width: 64px;
             min-height: 64px;
         }
+        .line-sticker-suggest-bar {
+            background: alpha(@card_bg_color, 0.94);
+            border: 1px solid alpha(@borders, 0.45);
+            border-radius: 14px;
+            padding: 4px 6px;
+        }
+        .line-sticker-suggest-scroll {
+            min-height: 66px;
+        }
+        .line-sticker-suggest-cell {
+            padding: 4px;
+            border-radius: 10px;
+        }
+        .line-sticker-suggest-cell:hover,
+        .line-sticker-suggest-cell:focus-visible {
+            background: alpha(@accent_bg_color, 0.18);
+        }
+        .line-sticker-suggest-thumb {
+            min-width: 58px;
+            min-height: 58px;
+        }
+        .line-sticker-suggest-close {
+            min-width: 28px;
+            min-height: 28px;
+            padding: 0;
+            opacity: 0.72;
+        }
         .line-sticker-tabs-scroll {
             min-height: 52px;
             background: alpha(@card_bg_color, 0.55);

@@ -157,6 +157,7 @@ pub(super) struct AppState {
     pub attach_btn: gtk::Button,
     pub sticker_btn: gtk::Button,
     pub sticker_popover: gtk::Popover,
+    pub sticker_suggest: Rc<RefCell<super::sticker_suggest::State>>,
     pub sticker_dialogs: Rc<RefCell<Vec<glib::WeakRef<libadwaita::Dialog>>>>,
     pub sticker_pack_folders: Rc<RefCell<HashMap<String, tempfile::TempDir>>>,
     pub call_btn: gtk::Button,
@@ -341,6 +342,13 @@ pub(super) enum Pending {
         mention_draft: Option<super::mentions::MentionDraft>,
     },
     StickerLibrary(Rc<super::sticker_library::Request>),
+    /// A keyword lookup for the composer. Its answer is used only while
+    /// `generation`, the signed-in `account` and the composer `query` still match.
+    SuggestStickers {
+        generation: u64,
+        query: String,
+        account: String,
+    },
     PreviewDownload {
         gallery: std::rc::Weak<super::media_gallery::Gallery>,
         index: usize,

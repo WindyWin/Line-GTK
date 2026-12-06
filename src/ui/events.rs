@@ -153,6 +153,7 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
         ),
         ProtocolEvent::SessionFailed { error } => {
             cache_boot::abort(state);
+            sticker_suggest::reset(state);
             *state.session_ready.borrow_mut() = false;
             hide_upload_progress(state);
             if auto_login::restore_failed(state, &error) {
@@ -1042,6 +1043,10 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
                     toast(state, &message);
                     return;
                 }
+                // A failed keyword lookup only leaves the row closed; it is not an error to show.
+                if matches!(pending, Some(Pending::SuggestStickers { .. })) {
+                    return;
+                }
                 if matches!(pending, Some(Pending::ListChats)) {
                     set_side_state(
                         state,
@@ -1108,6 +1113,13 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
             }
             match pending {
                 Some(Pending::Login | Pending::LoginEmail) => on_logged_in(state, &result),
+                Some(Pending::SuggestStickers {
+                    generation,
+                    query,
+                    account,
+                }) => {
+                    sticker_suggest::handle_result(state, generation, &account, &query, &result);
+                }
                 Some(Pending::ListChats) => {
                     let chats: Vec<ChatInfo> = result
                         .get("chats")
@@ -1226,6 +1238,7 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
             }
             read_details::close();
             resume_sync::cancel(state);
+            sticker_suggest::reset(state);
             albums::close(state);
             conversation_settings::close();
             shared_media::close(state);
@@ -1306,6 +1319,7 @@ pub(super) fn on_logged_in(state: &AppState, result: &serde_json::Value) {
         notification_reply::invalidate(state);
     }
     read_details::close();
+    sticker_suggest::reset(state);
     state.reader_avatars.borrow_mut().clear();
     let saved_view = cache_boot::active(state);
     chat_snapshots::clear();

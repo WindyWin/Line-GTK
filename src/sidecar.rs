@@ -505,6 +505,15 @@ impl Sidecar {
         self.request("send_sticker", Some(params))
     }
 
+    /// Asks for owned stickers whose keywords match `query`. Suggestions are
+    /// never sent by the sidecar; the UI sends one only when it is clicked.
+    pub fn suggest_stickers(&self, query: &str, limit: usize) -> Result<u64> {
+        self.request(
+            "suggest_stickers",
+            Some(json!({ "query": query, "limit": limit })),
+        )
+    }
+
     pub fn mark_read(&self, chat_mid: &str, last_message_id: &str) -> Result<u64> {
         self.request(
             "mark_read",
