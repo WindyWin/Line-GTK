@@ -422,6 +422,32 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
         .title(i18n::t("features_chat"))
         .description(i18n::t("features_chat_desc"))
         .build();
+    let send_key = libadwaita::SwitchRow::builder()
+        .title(i18n::t("send_on_enter"))
+        .subtitle(i18n::t("send_on_enter_subtitle"))
+        .active(deps.config.borrow().send_on_enter)
+        .build();
+    {
+        let config = deps.config.clone();
+        let directory = deps.data_dir.clone();
+        let toast = deps.toast.clone();
+        send_key.connect_active_notify(move |row| {
+            let enabled = row.is_active();
+            if config.borrow().send_on_enter == enabled {
+                return;
+            }
+            let result = config.borrow_mut().set_send_on_enter(&directory, enabled);
+            if let Err(error) = result {
+                // Show the value that is actually in effect again.
+                row.set_active(config.borrow().send_on_enter);
+                toast(&i18n::tf(
+                    "send_on_enter_save_failed",
+                    &[("error", &error.to_string())],
+                ));
+            }
+        });
+    }
+    chat_grp.add(&send_key);
     let hidden_row = libadwaita::ActionRow::builder()
         .title(i18n::t("hidden_chats"))
         .subtitle(i18n::t("hidden_chats_subtitle"))
