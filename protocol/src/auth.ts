@@ -40,6 +40,56 @@ export async function restoreSession(
   });
 }
 
+export function isAppTypeMismatchError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("ApplicationType mismatch");
+}
+
+function fallbackDeviceFor(device: LineDevice): LineDevice | null {
+  if (device === "DESKTOPWIN") return "ANDROIDSECONDARY";
+  if (device === "ANDROIDSECONDARY") return "DESKTOPWIN";
+  return null;
+}
+
+/**
+ * A login that failed part way can leave the refresh token and
+ * `auth-device.txt` disagreeing about the device type. LINE then answers
+ * "ApplicationType mismatch", so retry once as the other secondary device.
+ * Any other error, or a failed retry, surfaces the original error unchanged.
+ */
+export async function restoreSessionWithFallback(
+  token: string,
+  device: LineDevice,
+  storagePath: string,
+  androidVersion: string,
+  authenticate: typeof loginWithAuthToken = loginWithTokenKeys,
+  fetcher?: ReturnType<typeof createLineFetch>,
+): Promise<{
+  client: Awaited<ReturnType<typeof loginWithAuthToken>>;
+  device: LineDevice;
+}> {
+  const restore = (as: LineDevice) =>
+    restoreSession(
+      token,
+      as,
+      storagePath,
+      androidVersion,
+      authenticate,
+      fetcher,
+    );
+  try {
+    return { client: await restore(device), device };
+  } catch (error) {
+    const fallback = fallbackDeviceFor(device);
+    if (!fallback || !isAppTypeMismatchError(error)) throw error;
+    try {
+      return { client: await restore(fallback), device: fallback };
+    } catch {
+      throw error;
+    }
+  }
+}
+
 export class AuthStore {
   readonly tokenPath: string;
   readonly devicePath: string;
