@@ -548,7 +548,8 @@ fn append_message_rows(state: &AppState, msg: &MessageInfo, live: bool) {
             .build();
         bubble.append(&repair);
     } else if msg.content_type.eq_ignore_ascii_case("CALL") {
-        call_history::append_history_card(&bubble, msg);
+        let group_name = call_history::group_name(state, msg);
+        call_history::append_history_card(&bubble, msg, group_name.as_deref());
     } else if let Some(flex) = msg.flex.as_ref() {
         append_flex_card(state, &bubble, msg, flex);
     } else if is_audio {

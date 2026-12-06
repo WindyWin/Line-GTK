@@ -2,6 +2,8 @@ type Json = Record<string, unknown>;
 
 export type CallHistory = {
   group?: boolean;
+  invite?: boolean;
+  groupMid?: string;
   video: boolean;
   status: "completed" | "unanswered" | "unknown";
   durationMs: number | null;
@@ -10,6 +12,10 @@ export type CallHistory = {
 export type CallHistoryLabels = {
   groupCall: string;
   groupVideo: string;
+  groupInvite: string;
+  groupInviteSent: string;
+  groupVideoInvite: string;
+  groupVideoInviteSent: string;
   callIncoming: string;
   callOutgoing: string;
   callMissed: string;
@@ -47,12 +53,24 @@ export function callHistoryOf(message: Json): CallHistory | null {
   // 数値の結果コードや通話時間ゼロだけでは、不在着信と断定しない。
   const unanswered = saved.status === "unanswered" ||
     ["MISSED", "CANCELED", "CANCELLED", "NO_ANSWER"].includes(result);
+  const gcEvtType = String(metadata.GC_EVT_TYPE ?? "").trim().toUpperCase();
+  const groupMid = [metadata.GC_CHAT_MID, saved.groupMid].find(
+    (mid): mid is string => typeof mid === "string" && /^[cr]/.test(mid),
+  );
+  const invite = saved.invite === true || gcEvtType === "I";
   const group = saved.group === true ||
+    invite ||
+    String(metadata.TYPE ?? "").trim().toUpperCase() === "G" ||
+    Boolean(groupMid) ||
+    Boolean(gcEvtType) ||
     [message.to, message.from, message.chatMid]
       .some((mid) => typeof mid === "string" && /^[cr]/.test(mid));
   return {
     ...(group ? { group: true } : {}),
-    video: metadata.TYPE === "V" || metadata.GC_MEDIA_TYPE === "VIDEO" ||
+    ...(invite ? { invite: true } : {}),
+    ...(groupMid ? { groupMid } : {}),
+    video: String(metadata.TYPE ?? "").trim().toUpperCase() === "V" ||
+      String(metadata.GC_MEDIA_TYPE ?? "").trim().toUpperCase() === "VIDEO" ||
       saved.video === true,
     status: durationMs != null && durationMs > 0
       ? "completed"
@@ -81,7 +99,13 @@ export function callHistoryPreview(
   const history = callHistoryOf(message);
   if (!history) return null;
   const missed = history.status === "unanswered";
-  const title = history.group
+  const title = history.invite
+    ? history.video
+      ? message.mine ? labels.groupVideoInviteSent : labels.groupVideoInvite
+      : message.mine
+      ? labels.groupInviteSent
+      : labels.groupInvite
+    : history.group
     ? history.video ? labels.groupVideo : labels.groupCall
     : history.video
     ? message.mine
@@ -94,7 +118,7 @@ export function callHistoryPreview(
     : missed
     ? labels.callMissed
     : labels.callIncoming;
-  return history.durationMs != null && history.durationMs > 0
+  return !history.invite && history.durationMs != null && history.durationMs > 0
     ? `${title} · ${formatCallDuration(history.durationMs)}`
     : title;
 }

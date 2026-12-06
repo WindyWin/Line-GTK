@@ -190,6 +190,10 @@ pub struct CallHistory {
     #[serde(default)]
     pub group: bool,
     #[serde(default)]
+    pub invite: bool,
+    #[serde(rename = "groupMid", default)]
+    pub group_mid: Option<String>,
+    #[serde(default)]
     pub video: bool,
     #[serde(default)]
     pub status: String,

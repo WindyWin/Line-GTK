@@ -230,6 +230,10 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
             kind,
         } => {
             tracing::info!(%call_id, %from, %kind, "incoming call");
+            if kind.eq_ignore_ascii_case("GROUP") || from.starts_with(['c', 'r']) {
+                tracing::info!(%call_id, %from, %kind, "ignoring group call incoming ring");
+                return;
+            }
             if !calls_experimental_enabled(state) {
                 // Locked: ignore ringing UI (still experimental).
                 let _ = state.sidecar.call_decline();
@@ -314,7 +318,9 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
             let already_read = state.unread_sync.borrow().already_read(&peer, &msg.id);
             state.unread_sync.borrow_mut().observe(&peer, &msg.id);
             let mut preview = if call_history::is_group_call(&msg) {
-                preview_body_ui(&msg)
+                let group_name = call_history::group_name(state, &msg);
+                call_history::history_preview_with_group(&msg, group_name.as_deref())
+                    .unwrap_or_else(|| preview_body_ui(&msg))
             } else {
                 format!(
                     "{}: {}",

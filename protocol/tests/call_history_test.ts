@@ -220,3 +220,77 @@ Deno.test("保存済みの個別通話風プレビューはグループだけ再
     null,
   );
 });
+
+Deno.test("個人トークに届くグループ通話の招待は着信ではなくグループ通話招待として扱う", async () => {
+  const previous = Deno.env.get("LINE_GTK_LANG");
+  const view = messageView();
+  try {
+    const rawInvite = {
+      from: "u-inviter",
+      to: "u-self",
+      mine: false,
+      contentType: "CALL",
+      text: "",
+      contentMetadata: {
+        TYPE: "G",
+        GC_EVT_TYPE: "I",
+        GC_CHAT_MID: "c-group-target",
+        GC_MEDIA_TYPE: "AUDIO",
+        RESULT: "INFO",
+        DURATION: "0",
+      },
+    };
+    assertEquals(callHistoryOf(rawInvite), {
+      group: true,
+      invite: true,
+      groupMid: "c-group-target",
+      video: false,
+      status: "unknown",
+      durationMs: 0,
+    });
+
+    const videoInvite = {
+      ...rawInvite,
+      contentMetadata: {
+        ...rawInvite.contentMetadata,
+        GC_MEDIA_TYPE: "VIDEO",
+      },
+    };
+    const sentInvite = {
+      ...rawInvite,
+      mine: true,
+    };
+
+    Deno.env.set("LINE_GTK_LANG", "ja");
+    assertEquals(view.previewLine(rawInvite), "グループ通話に招待されました");
+    assertEquals(
+      view.previewLine(videoInvite),
+      "グループビデオ通話に招待されました",
+    );
+    assertEquals(view.previewLine(sentInvite), "グループ通話に招待しました");
+
+    Deno.env.set("LINE_GTK_LANG", "en");
+    assertEquals(view.previewLine(rawInvite), "Invited you to a group call");
+    assertEquals(
+      view.previewLine(videoInvite),
+      "Invited you to a group video call",
+    );
+    assertEquals(view.previewLine(sentInvite), "Invited to a group call");
+
+    Deno.env.set("LINE_GTK_LANG", "th");
+    assertEquals(view.previewLine(rawInvite), "เชิญคุณเข้าร่วมการโทรกลุ่ม");
+
+    const [ui] = await view.forUiMessages([rawInvite]);
+    assertEquals(ui.callHistory, {
+      group: true,
+      invite: true,
+      groupMid: "c-group-target",
+      video: false,
+      status: "unknown",
+      durationMs: 0,
+    });
+  } finally {
+    if (previous === undefined) Deno.env.delete("LINE_GTK_LANG");
+    else Deno.env.set("LINE_GTK_LANG", previous);
+  }
+});

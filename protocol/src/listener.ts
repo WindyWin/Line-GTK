@@ -89,7 +89,10 @@ export function createListener(runtime: ListenerRuntime) {
       ) return;
       if (runtime.shouldIgnoreMessage?.(message)) return;
       const peer = conversationMid(message);
-      if (String(message.contentType ?? "").toUpperCase() === "CALL") {
+      if (
+        String(message.contentType ?? "").toUpperCase() === "CALL" &&
+        !(message.callHistory as { invite?: boolean } | null)?.invite
+      ) {
         runtime.handleCallMessage?.(peer);
       }
       const successful = message.decryptionFailed !== true;

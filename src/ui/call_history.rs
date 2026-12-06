@@ -6,6 +6,7 @@ struct HistoryCard {
     icon_name: &'static str,
     duration: Option<String>,
     missed: bool,
+    invite: bool,
 }
 
 fn legacy_duration(text: &str) -> Option<i64> {
@@ -25,6 +26,8 @@ fn card_data(message: &MessageInfo) -> Option<HistoryCard> {
     }
     let fallback = CallHistory {
         group: false,
+        invite: false,
+        group_mid: None,
         video: false,
         status: "unknown".into(),
         duration_ms: message
@@ -33,19 +36,30 @@ fn card_data(message: &MessageInfo) -> Option<HistoryCard> {
             .or_else(|| legacy_duration(&message.text)),
     };
     let history = message.call_history.as_ref().unwrap_or(&fallback);
-    let duration = history.duration_ms.filter(|value| *value > 0).map(|value| {
-        let seconds = value / 1000;
-        let minutes = seconds / 60;
-        if minutes >= 60 {
-            format!("{}:{:02}:{:02}", minutes / 60, minutes % 60, seconds % 60)
-        } else {
-            format!("{}:{:02}", minutes, seconds % 60)
-        }
-    });
+    let invite = history.invite;
+    let duration = (!invite)
+        .then(|| history.duration_ms.filter(|value| *value > 0))
+        .flatten()
+        .map(|value| {
+            let seconds = value / 1000;
+            let minutes = seconds / 60;
+            if minutes >= 60 {
+                format!("{}:{:02}:{:02}", minutes / 60, minutes % 60, seconds % 60)
+            } else {
+                format!("{}:{:02}", minutes, seconds % 60)
+            }
+        });
     // 時間ゼロや未知の数値コードから、応答の有無を推測しない。
     let group = is_group_call(message);
     let unanswered = !group && duration.is_none() && history.status == "unanswered";
-    let title_key = if group {
+    let title_key = if invite {
+        match (history.video, message.mine) {
+            (false, false) => "call_history_group_invite",
+            (false, true) => "call_history_group_invite_sent",
+            (true, false) => "call_history_group_video_invite",
+            (true, true) => "call_history_group_video_invite_sent",
+        }
+    } else if group {
         if history.video {
             "call_history_group_video"
         } else {
@@ -80,6 +94,7 @@ fn card_data(message: &MessageInfo) -> Option<HistoryCard> {
         icon_name,
         duration,
         missed,
+        invite,
     })
 }
 
@@ -88,21 +103,56 @@ pub(super) fn is_group_call(message: &MessageInfo) -> bool {
         && (message
             .call_history
             .as_ref()
-            .is_some_and(|history| history.group)
+            .is_some_and(|history| history.group || history.invite || history.group_mid.is_some())
             || message.to.starts_with(['c', 'r'])
             || message.from.starts_with(['c', 'r']))
 }
 
+pub(super) fn group_name(state: &super::AppState, message: &MessageInfo) -> Option<String> {
+    let mid = message
+        .call_history
+        .as_ref()
+        .and_then(|history| history.group_mid.as_deref())
+        .filter(|mid| !mid.is_empty())?;
+    state
+        .chats
+        .borrow()
+        .iter()
+        .find(|chat| chat.mid == mid)
+        .map(|chat| chat.name.trim())
+        .filter(|name| !name.is_empty() && *name != mid)
+        .map(str::to_string)
+}
+
 pub(super) fn history_preview(message: &MessageInfo) -> Option<String> {
+    history_preview_with_group(message, None)
+}
+
+pub(super) fn history_preview_with_group(
+    message: &MessageInfo,
+    group_name: Option<&str>,
+) -> Option<String> {
     let card = card_data(message)?;
     let title = crate::i18n::t(card.title_key);
+    if card.invite
+        && let Some(group) = group_name.map(str::trim).filter(|name| !name.is_empty())
+    {
+        return Some(crate::i18n::tf(
+            "call_history_group_invite_named",
+            &[("label", &title), ("group", group)],
+        ));
+    }
     Some(match card.duration {
         Some(duration) => format!("{title} · {duration}"),
         None => title,
     })
 }
 
-pub(super) fn append_history_card(bubble: &gtk::Box, message: &MessageInfo) {
+pub(super) fn append_history_card(
+    bubble: &gtk::Box,
+    message: &MessageInfo,
+    group_name: Option<&str>,
+) {
     let Some(card) = card_data(message) else {
         return;
     };
@@ -143,6 +193,19 @@ pub(super) fn append_history_card(bubble: &gtk::Box, message: &MessageInfo) {
                     &[("duration", &duration)],
                 ))
                 .xalign(0.0)
+                .selectable(true)
+                .css_classes(["line-history-duration"])
+                .build(),
+        );
+    } else if card.invite
+        && let Some(group) = group_name.map(str::trim).filter(|name| !name.is_empty())
+    {
+        text.append(
+            &gtk::Label::builder()
+                .label(group)
+                .xalign(0.0)
+                .wrap(true)
+                .max_width_chars(24)
                 .selectable(true)
                 .css_classes(["line-history-duration"])
                 .build(),
@@ -249,5 +312,66 @@ mod tests {
             "contentType": "NONE", "text": "Call History : 136000 millisecs, Result: 16"
         }));
         assert!(card_data(&text).is_none());
+    }
+
+    #[test]
+    fn dm_group_call_invites_are_not_treated_as_incoming_calls() {
+        let invite = message(serde_json::json!({
+            "from": "u-inviter",
+            "to": "u-self",
+            "mine": false,
+            "contentType": "CALL",
+            "callHistory": {
+                "group": true,
+                "invite": true,
+                "groupMid": "c-group-target",
+                "video": false,
+                "status": "unknown",
+                "durationMs": 0
+            }
+        }));
+        assert!(is_group_call(&invite));
+        let card = card_data(&invite).unwrap();
+        assert_eq!(card.title_key, "call_history_group_invite");
+        assert_eq!(card.icon_name, "system-users-symbolic");
+        assert!(card.invite);
+        assert!(!card.missed);
+        assert!(card.duration.is_none());
+
+        let video_invite = message(serde_json::json!({
+            "from": "u-inviter",
+            "to": "u-self",
+            "mine": false,
+            "contentType": "CALL",
+            "callHistory": {
+                "group": true,
+                "invite": true,
+                "groupMid": "c-group-target",
+                "video": true,
+                "status": "unknown",
+                "durationMs": 0
+            }
+        }));
+        let video_card = card_data(&video_invite).unwrap();
+        assert_eq!(video_card.title_key, "call_history_group_video_invite");
+        assert_eq!(video_card.icon_name, "camera-video-symbolic");
+
+        let sent_invite = message(serde_json::json!({
+            "from": "u-self",
+            "to": "u-peer",
+            "mine": true,
+            "contentType": "CALL",
+            "callHistory": {
+                "group": true,
+                "invite": true,
+                "video": false,
+                "status": "unknown",
+                "durationMs": 0
+            }
+        }));
+        assert_eq!(
+            card_data(&sent_invite).unwrap().title_key,
+            "call_history_group_invite_sent"
+        );
     }
 }

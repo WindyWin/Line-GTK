@@ -1,4 +1,6 @@
-use super::{AppState, PendingNotif, message_senders, notifications_allowed, preview_body_ui};
+use super::{
+    AppState, PendingNotif, call_history, message_senders, notifications_allowed, preview_body_ui,
+};
 use crate::desktop_notify::{ChatNotification, NotificationError, NotificationTicket};
 use crate::protocol::MessageInfo;
 use gtk::gio;
@@ -74,7 +76,13 @@ pub(super) fn notify_incoming(state: &AppState, msg: &MessageInfo, peer_mid: &st
     );
     // A burst that has not been shown yet still needs its first sound.
     let coalesced = previous.is_some_and(|meta| meta.notified || meta.coalesced);
-    let body = preview_body_ui(msg);
+    let body = if msg.content_type.eq_ignore_ascii_case("CALL") {
+        let group_name = call_history::group_name(state, msg);
+        call_history::history_preview_with_group(msg, group_name.as_deref())
+            .unwrap_or_else(|| preview_body_ui(msg))
+    } else {
+        preview_body_ui(msg)
+    };
     let mut recent_bodies = previous
         .map(|meta| meta.recent_bodies.clone())
         .unwrap_or_default();
