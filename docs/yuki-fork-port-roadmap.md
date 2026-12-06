@@ -53,7 +53,7 @@ Four related commits. Port in this order because each builds on the previous one
 | --- | --- | --- |
 | 3a | `3de1f8d` | In `protocol/src/calls.ts`, restore the caller MID and call type (voice/video/group) correctly for incoming and cancelled video and group calls. Port the 153 lines of `calls_test.ts`. |
 | 3b | `392d815` | Detect when the call was answered or ended on another device, emit an event, and close the incoming-call window (`src/ui/calls.rs`, `call_window.rs`) and its desktop notification (`src/desktop_notify.rs`). Touches `listener.ts`; check it against our `receiver_watchdog.ts` and `connection_recovery.ts`. |
-| 3c | `ae62832` | Treat a group call invitation as a group call invite, not a one-to-one ring. Updates `call_history.ts`, `message_view.ts`, `src/ui/call_history.rs` and notification text. Needs new translation keys. |
+| 3c | `849e89f` (prerequisite: group call labels, which we did not have after all), then `ae62832` | Treat a group call invitation as a group call invite, not a one-to-one ring. Updates `call_history.ts`, `message_view.ts`, `src/ui/call_history.rs` and notification text. Needs new translation keys. |
 | 3d | `4d8111e` | Show the contact's avatar picture and a volume icon in the call window. Ours shows a text label (`call_window.rs`). Reuse our avatar cache (`src/ui/avatars.rs`) and initials fallback (`715e299`). |
 
 Test: needs real calls from a phone. Check voice, video, group, cancelled-before-answer, and answered-on-phone. Calls sit behind `experimental_calls`; keep it that way.
@@ -123,7 +123,6 @@ Setting design:
 | --- | --- |
 | `845d810`, `7e4caaa` multiline input, Ctrl+Enter | Multiline composer in `src/ui/composer.rs`; send-key choice comes in Phase 4 |
 | `369e724`, `367ec8d`, `74119e6` older history paging, scroll fixes | `a84947a`, `2d52733`, `fe26f32` |
-| `849e89f` group call history labels | Call history in `src/ui/call_history.rs`; revisit during Phase 3c |
 | `8b4ad2a`, `b7e0e22`, `4b958fd` per-account drafts, restore after failed send | `5a41a7a`, `cd27f77` (`composer_drafts.rs`) |
 | `97edb39` search in chat | `4a3e2bf` (`message_search.rs`) |
 | `d61ec06`, `8b4c43a` reader names on hover | `3fb6692` (`read_details.rs`) |
@@ -137,7 +136,7 @@ Setting design:
 | --- | --- | --- |
 | 1. Sidecar shutdown | Done (`364c40c`) | |
 | 2. Login mismatch recovery | Done (`e07b042`) | |
-| 3. Calls | Not started | |
+| 3. Calls | Code done, needs a live call test: 3a `684b5a8`, 3b `3a25f10`, 3d `30c88f1`, 3c `ff06961` + `776794f` | |
 | 4. Chat preferences | Not started | |
 | 5. Keep unsent received messages (setting, off by default) | Approved, not started | |
 | 6. Scheduled messages | Not started | |
