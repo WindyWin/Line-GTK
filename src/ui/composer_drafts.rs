@@ -207,7 +207,25 @@ pub(super) fn refresh(state: &AppState) {
             let picture = gtk::Picture::for_paintable(&gdk::Texture::for_pixbuf(&pixbuf));
             picture.set_size_request(112, 80);
             picture.set_alternative_text(Some(&crate::i18n::t("preview_photo")));
-            card.append(&picture);
+            // A thumbnail is small: let the user open it large before sending.
+            let open_label = crate::i18n::t("attachment_preview_open");
+            let open = gtk::Button::builder()
+                .child(&picture)
+                .tooltip_text(&open_label)
+                .css_classes(["flat"])
+                .build();
+            open.update_property(&[gtk::accessible::Property::Label(&open_label)]);
+            let s = state.clone();
+            let full_path = path.to_string_lossy().into_owned();
+            let file_name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            open.connect_clicked(move |_| {
+                super::media::open_attachment_preview(&s, &full_path, &file_name);
+            });
+            card.append(&open);
         } else {
             let icon = gtk::Image::from_icon_name("mail-attachment-symbolic");
             icon.set_size_request(112, 80);

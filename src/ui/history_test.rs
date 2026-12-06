@@ -131,7 +131,7 @@ fn fixture_image_viewer_context_menu_copies_full_image() {
         .orientation(gtk::Orientation::Vertical)
         .vexpand(true)
         .build();
-    media::append_image_viewer(&state, &bar, &body, path.to_str().unwrap(), &viewer);
+    media::append_image_viewer(&state, &bar, &body, path.to_str().unwrap(), &viewer, false);
     root_box.append(&bar);
     root_box.append(&body);
     viewer.set_child(Some(&root_box));

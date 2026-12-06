@@ -350,6 +350,15 @@ pub(super) fn wire_media_open_click(
 
 type ViewerSaveAction = Rc<dyn Fn(&gtk::Window)>;
 
+/// Opens a staged attachment for review only: no drawing, no sending of an
+/// edited copy, no download. The file is still unsent, so it stays untouched.
+pub(super) fn open_attachment_preview(state: &AppState, path: &str, name: &str) {
+    let kind = viewer_kind_for("IMAGE", path, name);
+    let (win, viewer) = MediaViewer::new(&state.window, kind, None);
+    viewer.show_with(state, path, "IMAGE", name, None, true);
+    win.present();
+}
+
 pub(super) fn open_media_viewer_for(
     state: &AppState,
     parent: &impl IsA<gtk::Window>,
@@ -491,6 +500,18 @@ impl MediaViewer {
         name: &str,
         on_save: Option<ViewerSaveAction>,
     ) {
+        self.show_with(state, path, content_type, name, on_save, false);
+    }
+
+    fn show_with(
+        &self,
+        state: &AppState,
+        path: &str,
+        content_type: &str,
+        name: &str,
+        on_save: Option<ViewerSaveAction>,
+        preview_only: bool,
+    ) {
         let Some(win) = self.window.upgrade() else {
             return;
         };
@@ -498,7 +519,9 @@ impl MediaViewer {
         let body = self.replace_body(name, kind);
         match kind {
             ViewerKind::Video => super::video::append(&body, path),
-            ViewerKind::Image => append_image_viewer(state, &self.actions, &body, path, &win),
+            ViewerKind::Image => {
+                append_image_viewer(state, &self.actions, &body, path, &win, preview_only)
+            }
             ViewerKind::Pdf => append_pdf_viewer(&body, path, name),
             ViewerKind::Text => append_text_viewer(&body, path),
             ViewerKind::Markdown => super::markdown::append(&body, path),
@@ -520,7 +543,9 @@ impl MediaViewer {
         save_content.append(&gtk::Label::new(Some(&crate::i18n::t("media_download"))));
         dl.set_child(Some(&save_content));
         self.actions.append(&open_ext);
-        self.actions.append(&dl);
+        if !preview_only {
+            self.actions.append(&dl);
+        }
         let external_path = path.to_string();
         open_ext.connect_clicked(move |_| open_path_externally(&external_path));
         let s = state.clone();
@@ -690,6 +715,7 @@ pub(super) fn append_image_viewer(
     body: &gtk::Box,
     path: &str,
     win: &gtk::Window,
+    preview_only: bool,
 ) {
     #[derive(Clone)]
     struct Stroke {
@@ -779,6 +805,7 @@ pub(super) fn append_image_viewer(
         .label(crate::i18n::t("media_draw"))
         .tooltip_text(crate::i18n::t("media_draw"))
         .css_classes(["flat"])
+        .visible(!preview_only)
         .build();
     let undo_btn = gtk::Button::builder()
         .icon_name("edit-undo-symbolic")
@@ -1088,6 +1115,9 @@ pub(super) fn append_image_viewer(
         let strokes = strokes.clone();
         let src_path = path.to_string();
         send_btn.connect_clicked(move |_| {
+            if preview_only {
+                return;
+            }
             let out = if strokes.borrow().is_empty() {
                 std::path::PathBuf::from(&src_path)
             } else {

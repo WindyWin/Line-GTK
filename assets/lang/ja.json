@@ -425,6 +425,7 @@
   "attach_file": "写真・動画・音声・ファイルを添付",
   "attachment_draft_hint": "添付ファイルは下書きです。準備ができたら送信してください。",
   "attachment_remove": "添付ファイルを削除",
+  "attachment_preview_open": "写真をプレビュー",
   "stickers": "スタンプ",
   "stickers_recent": "最近使ったスタンプ",
   "sticker_import_label": "スタンプを画像としてダウンロード",

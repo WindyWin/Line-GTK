@@ -74,7 +74,7 @@ New config fields:
 | `notification_preview` | `true` | When off, desktop notifications show the sender only, not the message text. Apply in `src/ui/notifications.rs`, including reply highlights (`c938900`). |
 | `sticker_preview_size` | current size | Size of the sticker hover preview in `src/ui/sticker_preview.rs`. |
 
-Also port `b49b133`: open a staged photo in a view-only image viewer. **Not done yet.**
+Also port `b49b133`: open a staged photo in a view-only image viewer. Done: the thumbnail in the attachment list opens a viewer with Draw, send-edited-copy and Download hidden.
 
 Ported notes: the send-key preference applies to the main composer only. The notification-reply dialog keeps Ctrl+Enter, because it has its own key handler and a plain-Enter intercept there would break IME commits. Review-before-sending applies to the file picker and drops; paste already waited for confirmation.
 
@@ -139,7 +139,7 @@ Setting design:
 | 1. Sidecar shutdown | Done (`364c40c`) | |
 | 2. Login mismatch recovery | Done (`e07b042`) | |
 | 3. Calls | Code done, needs a live call test: 3a `684b5a8`, 3b `3a25f10`, 3d `30c88f1`, 3c `ff06961` + `776794f` | |
-| 4. Chat preferences | Done except the staged-photo viewer: send key `883e446`, other three `04eaa89` | |
+| 4. Chat preferences | Done (staged-photo viewer: see the latest commit); send key `883e446`, other three `04eaa89` | |
 | 5. Keep unsent received messages (setting, off by default; text only) | Code done, needs a live unsend test: store `30b3897`, sidecar wiring `76d9d80`, setting and label `7a05e1f`, README | |
 | 6. Scheduled messages | Not started | |
 | 7. Sticker suggestions | Code done, needs a live test with owned packs: setting `162ff3f`, sidecar `01b4b27`, composer row `a12fceb`; build allowlist fix `8c4fd8a` | |
