@@ -49,6 +49,7 @@ import { patchGroupKeyRecovery } from "./group_key_recovery.ts";
 import { createMediaCache } from "./media_cache.ts";
 import { createStickerLibrary } from "./sticker_library.ts";
 import { createStickerService } from "./stickers.ts";
+import { createStickerSuggestService } from "./sticker_suggest.ts";
 import { createCommandService } from "./commands.ts";
 import { createContactBlocks } from "./contact_blocks.ts";
 import { createListener } from "./listener.ts";
@@ -402,6 +403,16 @@ const stickers = createStickerService({
 const linePolls = createLinePollService(() =>
   client as unknown as PollClient | null
 );
+// Keyword suggestions run in their own async jobs and never send on their own.
+const stickerSuggest = createStickerSuggestService({
+  getClient: () => client,
+  dataDir,
+  getOwnedPackages: stickers.getOwnedPackages,
+  getPackUsage: stickers.getPackUsage,
+  ensureStickerStatic: stickers.ensureStatic,
+  ok,
+});
+
 const outgoingMedia = createOutgoingMedia({
   getClient: () => client,
   mediaDir,
@@ -924,6 +935,7 @@ const connectionRecovery = createConnectionRecovery({
     inFlight.clear();
     patchE2eeGuards();
     listener.start();
+    stickerSuggest.preload();
   },
 });
 
@@ -1000,7 +1012,10 @@ const commands = createCommandService({
   clearAuth,
   myProfilePayload,
   patchE2eeGuards,
-  startListen: listener.start,
+  startListen: () => {
+    listener.start();
+    stickerSuggest.preload();
+  },
   sentMessagePayload,
   touchChatPreviewFromMessage,
   emitEvent,
@@ -3046,6 +3061,13 @@ async function handle(req: Json) {
       case "sticker_owned_pack":
         await stickers.ownedPack(id, String(params.packageId ?? ""));
         break;
+      case "suggest_stickers":
+        await stickerSuggest.suggest(
+          id,
+          String(params.query ?? ""),
+          params.limit != null ? Number(params.limit) : undefined,
+        );
+        break;
       case "mark_read":
         await commands.markRead(
           id,
@@ -3340,6 +3362,7 @@ async function handle(req: Json) {
         bootRestoreController?.abort();
         cancelBackgroundWork();
         stickers.resetOwnedCache();
+        stickerSuggest.reset();
         try {
           await clearAuth();
         } catch { /* ignore */ }
@@ -3422,6 +3445,7 @@ if (bootAuth) {
       client = restored.candidate;
       patchE2eeGuards();
       listener.start();
+      stickerSuggest.preload();
       emitEvent("session", {
         ...(await myProfilePayload(restored.profile)),
         device,

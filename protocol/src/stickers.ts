@@ -7,6 +7,8 @@ import type { createStickerLibrary } from "./sticker_library.ts";
 
 type Json = Record<string, unknown>;
 
+export type OwnedStickerPackage = { id: string; version: string; name: string };
+
 export type StickerRuntime = {
   getClient: () => Client | null;
   library: ReturnType<typeof createStickerLibrary>;
@@ -159,7 +161,7 @@ export function createStickerService(runtime: StickerRuntime) {
     return saveStickerIndex();
   }
 
-  type OwnedPackage = { id: string; version: string; name: string };
+  type OwnedPackage = OwnedStickerPackage;
   let ownedPackagesCache: {
     client: Client;
     at: number;
@@ -590,6 +592,15 @@ export function createStickerService(runtime: StickerRuntime) {
     list: doListStickers,
     ownedPack,
     send: doSendSticker,
+    getOwnedPackages: fetchOwnedPackages,
+    /** Successful sends per owned pack for one account, keyed by package id. */
+    getPackUsage: (accountMid: string): ReadonlyMap<string, number> =>
+      new Map(
+        (packUsage.get(accountMid) ?? []).map((pack) => [
+          pack.packageId,
+          pack.count,
+        ]),
+      ),
     resetOwnedCache: () => {
       ownedPackagesCache = null;
     },
