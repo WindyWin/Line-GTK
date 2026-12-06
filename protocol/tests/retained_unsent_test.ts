@@ -435,3 +435,25 @@ Deno.test("group text is kept in its own group only", async () => {
     await Deno.remove(dir, { recursive: true });
   }
 });
+
+Deno.test("older pages get only the kept copies inside their time window; the newest page also gets later ones", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const f = fixture(dir);
+    f.keep.observe("u-peer", [message("100", 100), message("300", 300)]);
+    await f.cancel("100");
+    await f.cancel("300");
+    const older = await f.keep.merge("u-self", "u-peer", [
+      message("50", 50),
+      message("120", 120),
+    ], false);
+    assertEquals(older.map((m) => m.id), ["50", "100", "120"]);
+    const latest = await f.keep.merge("u-self", "u-peer", [
+      message("50", 50),
+      message("120", 120),
+    ], true);
+    assertEquals(latest.map((m) => m.id), ["50", "100", "120", "300"]);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});

@@ -53,6 +53,7 @@ import { createCommandService } from "./commands.ts";
 import { createContactBlocks } from "./contact_blocks.ts";
 import { createListener } from "./listener.ts";
 import { createUnsendService } from "./unsend.ts";
+import { createRetainedUnsent } from "./retained_unsent.ts";
 import { createReactionEmojiPacks } from "./reaction_emojis.ts";
 import {
   createReactionService,
@@ -138,6 +139,11 @@ const cacheKey = parseCacheKey(Deno.env.get("LINE_GTK_CACHE_KEY"));
 if (!cacheKey) {
   console.error("[cache] no encryption key; messages stored in plaintext");
 }
+/**
+ * Keep the text of received messages the sender unsends. Set at spawn from the
+ * saved setting and changed by `set_keep_received_unsent`; off by default.
+ */
+let keepReceivedUnsent = Deno.env.get("LINE_GTK_KEEP_RECEIVED_UNSENT") === "1";
 /** Per-chat message cap from settings; 0 = unlimited. */
 let messageLimit = MAX_STORED_MESSAGES;
 
@@ -307,8 +313,23 @@ const messageView = createMessageView({
   stickerDir,
 });
 const { previewLang, previewLine, extractFlex } = messageView;
-async function forUiMessages(messages: Json[], chatMid?: string) {
+async function forUiMessages(
+  messages: Json[],
+  chatMid?: string,
+  /** The newest page of the chat, so kept copies after its last message show too. */
+  latest = false,
+) {
+  const session = sharedSession();
   if (chatMid) messages = await unsends.mask(chatMid, messages);
+  if (chatMid && session) {
+    messages = await retainedUnsent.merge(
+      session.accountMid,
+      chatMid,
+      messages,
+      latest,
+    );
+    if (sharedSession()?.owner !== session.owner) return [];
+  }
   messages = messages.map(normalizeChatEvent);
   if (chatMid) messages = await chatEvents.merge(chatMid, messages);
   if (chatMid) {
@@ -339,7 +360,10 @@ async function forUiMessages(messages: Json[], chatMid?: string) {
       }));
     if (sharedSession()?.owner !== owner) return [];
   }
-  return prepareHistoryForGtk(messages);
+  const prepared = await prepareHistoryForGtk(messages);
+  // Only what the UI now shows can be kept later, when the sender unsends it.
+  retainedUnsent.observe(chatMid, prepared);
+  return prepared;
 }
 
 async function prepareHistoryForGtk(messages: Json[]) {
@@ -535,10 +559,36 @@ const userProfiles = createUserProfiles({
   emit: emitEvent,
 });
 
+/**
+ * Kept copies of received text. Every entry point is a no-op while the setting
+ * is off, so nothing is read or written for it.
+ */
+const retainedUnsent = createRetainedUnsent({
+  dataDir,
+  enabled: () => keepReceivedUnsent,
+  selfMid: () => authDead ? "" : myMid(),
+  cacheKey,
+  normType,
+  peekDisk: async (account, chat, id) => {
+    try {
+      const raw = await readMessageFile(msgDiskDir, chat, cacheKey);
+      if (raw.accountMid !== account || !Array.isArray(raw.messages)) {
+        return undefined;
+      }
+      return restoreCachedMessages(raw.messages as Json[]).find((message) =>
+        String(message.id) === id
+      ) as Json | undefined;
+    } catch {
+      return undefined;
+    }
+  },
+});
+
 const unsends = createUnsendService({
   getClient: () => authDead ? null : client,
   dataDir,
   emit: emitEvent,
+  retained: retainedUnsent,
   findMessage: async (chatMid, id, createdTime) => {
     const cached = msgCache.get(chatMid)?.messages ??
       await loadDiskMessages(chatMid);
@@ -820,6 +870,7 @@ const listener = createListener({
   shouldIgnoreMessage: contactBlocks.ignoreMessage,
   getClient: () => client,
   observeMessage: (message) => {
+    retainedUnsent.observe(undefined, [message]);
     unreadSync.observeMessage(message);
     messageSenders.observe([message]);
     emojiService.observe([message]);
@@ -934,6 +985,8 @@ const commands = createCommandService({
   loadDiskMessages,
   saveDiskMessages,
   forUiMessages,
+  isKeptUnsent: (chatMid, messageId) =>
+    retainedUnsent.has(myMid(), chatMid, messageId),
   hydrateMedia,
   summarizeTalkMessage,
   summarizeRawMessage: (raw, opts) =>
@@ -1785,7 +1838,7 @@ async function hydrateMedia(
   const epochOk = () => isolated || mediaEpoch.get(chatMid) === epoch;
   const gen = workGen;
   const pending = messages
-    .filter((m) => m.needsMedia && m.id)
+    .filter((m) => m.unsentRetained !== true && m.needsMedia && m.id)
     .slice()
     .reverse(); // newest first
   if (!pending.length) return;
@@ -2489,6 +2542,15 @@ async function handle(req: Json) {
         );
         break;
       case "react_message":
+        if (
+          await retainedUnsent.has(
+            myMid(),
+            String(params.chatMid ?? ""),
+            String(params.messageId ?? ""),
+          )
+        ) {
+          throw new Error("invalid_reaction_target");
+        }
         ok(
           id,
           await reactions.react(
@@ -2524,6 +2586,18 @@ async function handle(req: Json) {
         break;
       case "get_user_profile":
         ok(id, await userProfiles.get(params.mid, params.force === true));
+        break;
+      case "set_keep_received_unsent":
+        if (typeof params.enabled !== "boolean") {
+          throw new Error("keep_received_unsent_invalid");
+        }
+        keepReceivedUnsent = params.enabled;
+        if (!keepReceivedUnsent) retainedUnsent.forget();
+        ok(id, { enabled: keepReceivedUnsent });
+        break;
+      case "clear_retained_unsent":
+        await retainedUnsent.clearAccount(myMid());
+        ok(id, { cleared: true });
         break;
       case "set_contact_blocked":
         if (typeof params.blocked !== "boolean") {
@@ -3136,6 +3210,7 @@ async function handle(req: Json) {
         }
         if (kind === "messages" || kind === "all") {
           await wipe(msgDiskDir);
+          await retainedUnsent.clear();
           cacheWarned.clear();
           chatEvents.reset();
         }

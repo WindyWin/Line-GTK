@@ -10,7 +10,7 @@ export function searchable(message: Json): boolean {
     !["UNSENT", "CHAT_EVENT", "CHATEVENT"].includes(
       String(message.contentType).toUpperCase(),
     ) && !message.decryptionFailed &&
-    !message.chatEvent;
+    !message.chatEvent && message.unsentRetained !== true;
 }
 
 /** Stable newest-first ordering, including IDs beyond JavaScript's safe integers. */

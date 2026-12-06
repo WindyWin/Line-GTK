@@ -88,7 +88,13 @@ export type CommandRuntime = {
     messages: Json[],
     opts?: { contiguous?: boolean },
   ) => Promise<void>;
-  forUiMessages: (messages: Json[], chatMid?: string) => Promise<Json[]>;
+  forUiMessages: (
+    messages: Json[],
+    chatMid?: string,
+    latest?: boolean,
+  ) => Promise<Json[]>;
+  /** True for a kept copy of an unsent message, which cannot be replied to. */
+  isKeptUnsent?: (chatMid: string, messageId: string) => Promise<boolean>;
   hydrateMedia: (
     messages: Json[],
     chatMid: string,
@@ -648,7 +654,7 @@ export function createCommandService(runtime: CommandRuntime) {
         !cached.messages.some(needsDecryptionRefresh)
       ) {
         await updateChatPreview(chatMid, cached.messages);
-        const ui = await forUiMessages(cached.messages, chatMid);
+        const ui = await forUiMessages(cached.messages, chatMid, true);
         ok(id, { messages: ui, cached: true });
         hydrateMedia(cached.messages, chatMid);
         return;
@@ -669,7 +675,7 @@ export function createCommandService(runtime: CommandRuntime) {
           await updateChatPreview(chatMid, disk);
           emitEvent("messages", {
             chatMid,
-            messages: await forUiMessages(disk, chatMid),
+            messages: await forUiMessages(disk, chatMid, true),
             cached: true,
           });
           emitEvent("progress", {
@@ -688,7 +694,7 @@ export function createCommandService(runtime: CommandRuntime) {
         await updateChatPreview(chatMid, cached.messages);
         emitEvent("messages", {
           chatMid,
-          messages: await forUiMessages(cached.messages, chatMid),
+          messages: await forUiMessages(cached.messages, chatMid, true),
           cached: true,
         });
         emitEvent("progress", {
@@ -706,7 +712,7 @@ export function createCommandService(runtime: CommandRuntime) {
         const current = stored!.slice(-limit);
         msgCache.set(chatMid, { at: Date.now(), messages: current });
         ok(id, {
-          messages: await forUiMessages(current, chatMid),
+          messages: await forUiMessages(current, chatMid, true),
           cached: true,
         });
         emitEvent("progress", { scope: "messages", chatMid, state: "ready" });
@@ -756,7 +762,7 @@ export function createCommandService(runtime: CommandRuntime) {
               await saveDiskMessages(chatMid, batch, { contiguous: true });
               await updateChatPreview(chatMid, merged);
               ok(id, {
-                messages: await forUiMessages(merged, chatMid),
+                messages: await forUiMessages(merged, chatMid, true),
                 cached: false,
               });
               emitEvent("progress", {
@@ -808,7 +814,7 @@ export function createCommandService(runtime: CommandRuntime) {
             }
             msgCache.set(chatMid, { at: Date.now(), messages: [] });
             await updateChatPreview(chatMid, []);
-            ok(id, { messages: await forUiMessages([], chatMid) });
+            ok(id, { messages: await forUiMessages([], chatMid, true) });
             emitEvent("progress", {
               scope: "messages",
               chatMid,
@@ -882,7 +888,10 @@ export function createCommandService(runtime: CommandRuntime) {
         msgCache.set(chatMid, { at: Date.now(), messages: out });
         await saveDiskMessages(chatMid, out);
         await updateChatPreview(chatMid, out);
-        ok(id, { messages: await forUiMessages(out, chatMid), cached: false });
+        ok(id, {
+          messages: await forUiMessages(out, chatMid, true),
+          cached: false,
+        });
         emitEvent("progress", {
           scope: "messages",
           chatMid,
@@ -1099,6 +1108,14 @@ export function createCommandService(runtime: CommandRuntime) {
       ? undefined
       : replyMessageId(replyToMessageId);
     if (relatedMessageId === null) {
+      fail(id, "invalid_reply_target");
+      return;
+    }
+    if (
+      relatedMessageId &&
+      runtime.isKeptUnsent &&
+      (await runtime.isKeptUnsent(chatMid, relatedMessageId))
+    ) {
       fail(id, "invalid_reply_target");
       return;
     }
