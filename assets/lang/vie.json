@@ -429,6 +429,8 @@
   "media_send_failed": "Không thể gửi tệp: {error}",
   "still_restoring": "Vẫn đang khôi phục phiên đăng nhập…",
   "voice_call": "Cuộc gọi thoại",
+  "call_history_group": "Cuộc gọi nhóm",
+  "call_history_group_video": "Cuộc gọi video nhóm",
   "call_history_incoming": "Cuộc gọi đến",
   "call_history_outgoing": "Cuộc gọi đi",
   "call_history_missed": "Cuộc gọi nhỡ",

@@ -55,6 +55,8 @@ export function createMessageView(runtime: MessageViewRuntime) {
         you: "Bạn",
         groupUpdated: "Thông tin nhóm đã được cập nhật",
         unsent: "Tin nhắn đã được thu hồi",
+        groupCall: "Cuộc gọi nhóm",
+        groupVideo: "Cuộc gọi video nhóm",
         callIncoming: "Cuộc gọi đến",
         callOutgoing: "Cuộc gọi đi",
         callMissed: "Cuộc gọi nhỡ",
@@ -80,6 +82,8 @@ export function createMessageView(runtime: MessageViewRuntime) {
         you: "自分",
         groupUpdated: "グループの情報が更新されました",
         unsent: "メッセージの送信が取り消されました",
+        groupCall: "グループ通話",
+        groupVideo: "グループビデオ通話",
         callIncoming: "着信がありました",
         callOutgoing: "発信しました",
         callMissed: "不在着信",
@@ -106,6 +110,8 @@ export function createMessageView(runtime: MessageViewRuntime) {
         you: "คุณ",
         groupUpdated: "อัปเดตข้อมูลกลุ่มแล้ว",
         unsent: "ยกเลิกข้อความแล้ว",
+        groupCall: "การโทรกลุ่ม",
+        groupVideo: "วิดีโอคอลกลุ่ม",
         callIncoming: "มีสายเรียกเข้า",
         callOutgoing: "โทรออก",
         callMissed: "สายที่ไม่ได้รับ",
@@ -129,6 +135,8 @@ export function createMessageView(runtime: MessageViewRuntime) {
         you: "You",
         groupUpdated: "Group information updated",
         unsent: "Message unsent",
+        groupCall: "Group call",
+        groupVideo: "Group video call",
         callIncoming: "Incoming call",
         callOutgoing: "Outgoing call",
         callMissed: "Missed call",
@@ -153,6 +161,7 @@ export function createMessageView(runtime: MessageViewRuntime) {
   function previewLine(msg: Json): string {
     if (chatEventOf(msg)) return previewBody(msg);
     const L = previewLang();
+    if (callHistoryOf(msg)?.group) return previewBody(msg);
     const who = msg.mine ? L.you : L.they;
     return `${who}: ${previewBody(msg)}`;
   }
