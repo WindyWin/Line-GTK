@@ -303,6 +303,8 @@ fn flush(state: &AppState) {
 
 fn placeholder(item: &Queued) -> MessageInfo {
     MessageInfo {
+        unsent_retained: false,
+        unsent_owner: None,
         chat_event: None,
         emojis: Vec::new(),
         mentions: item.mentions.clone(),

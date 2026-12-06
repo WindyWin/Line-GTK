@@ -252,6 +252,12 @@ pub struct Mention {
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct MessageInfo {
+    /// A received message the sender unsent, kept locally (text only).
+    #[serde(rename = "unsentRetained", default)]
+    pub unsent_retained: bool,
+    /// The account that kept the copy; other accounts never show it.
+    #[serde(rename = "unsentAccountMid", default)]
+    pub unsent_owner: Option<String>,
     #[serde(default)]
     pub mentions: Vec<Mention>,
     #[serde(rename = "chatEvent", default)]
@@ -407,6 +413,8 @@ pub enum ProtocolEvent {
         account_mid: String,
         chat_mid: String,
         message_id: String,
+        /// Present only when the sender's unsent message was kept.
+        retained_message: Option<Box<MessageInfo>>,
     },
     /// A chat's on-disk history is close to, or at, the configured limit.
     MessageCacheLimit {

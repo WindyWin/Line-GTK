@@ -117,7 +117,7 @@ impl Sidecar {
                 .arg("--allow-net")
                 .arg("--allow-run=ffmpeg,ffprobe")
                 .arg("--allow-sys")
-                .arg("--allow-env=HOME,PATH,DENO_DIR,Q_DEBUG,NODE_DEBUG,NO_COLOR,LINE_GTK_DATA,LINE_GTK_SKIP_RESTORE,LINE_GTK_LANG,LINE_GTK_CACHE_RETENTION,LINE_GTK_CACHE_KEY,LINE_GTK_REACTION_HISTORY_TRACE,LINE_GTK_AUDIO_INPUT,LINE_GTK_AUDIO_OUTPUT,LINE_DEVICE,LINE_VERSION,LINE_CALL_DEVNAME,LINE_CALL_DEVICE_INFO,LINE_CALL_OPUS_SIGNAL,LINE_CALL_DEBUG")
+                .arg("--allow-env=HOME,PATH,DENO_DIR,Q_DEBUG,NODE_DEBUG,NO_COLOR,LINE_GTK_DATA,LINE_GTK_SKIP_RESTORE,LINE_GTK_LANG,LINE_GTK_CACHE_RETENTION,LINE_GTK_CACHE_KEY,LINE_GTK_KEEP_RECEIVED_UNSENT,LINE_GTK_REACTION_HISTORY_TRACE,LINE_GTK_AUDIO_INPUT,LINE_GTK_AUDIO_OUTPUT,LINE_DEVICE,LINE_VERSION,LINE_CALL_DEVNAME,LINE_CALL_DEVICE_INFO,LINE_CALL_OPUS_SIGNAL,LINE_CALL_DEBUG")
                 .arg(&script);
             (command, deno)
         };
@@ -131,6 +131,10 @@ impl Sidecar {
             )
             .env("LINE_GTK_LANG", cfg.language.clone())
             .env("LINE_GTK_CACHE_RETENTION", cfg.cache_retention.clone())
+            .env(
+                "LINE_GTK_KEEP_RECEIVED_UNSENT",
+                if cfg.keep_received_unsent { "1" } else { "0" },
+            )
             .env("LINE_GTK_CACHE_KEY", cache_key.unwrap_or_default())
             .env("LINE_GTK_AUDIO_INPUT", {
                 if cfg.audio_input.is_empty() {
@@ -647,6 +651,19 @@ impl Sidecar {
         self.request("clear_cache", Some(json!({ "kind": kind })))
     }
 
+    /// Start or stop keeping the text of received messages the sender unsends.
+    pub fn set_keep_received_unsent(&self, enabled: bool) -> Result<u64> {
+        self.request(
+            "set_keep_received_unsent",
+            Some(json!({ "enabled": enabled })),
+        )
+    }
+
+    /// Delete the kept copies of the signed-in account.
+    pub fn clear_retained_unsent(&self) -> Result<u64> {
+        self.request("clear_retained_unsent", None)
+    }
+
     pub fn list_friends(&self) -> Result<u64> {
         self.request("list_friends", Some(json!({ "force": false })))
     }
@@ -907,6 +924,12 @@ fn read_loop<R: std::io::Read>(
                                 account_mid: field("accountMid"),
                                 chat_mid: field("chatMid"),
                                 message_id: field("messageId"),
+                                retained_message: resp
+                                    .extra
+                                    .get("retainedMessage")
+                                    .cloned()
+                                    .and_then(|value| serde_json::from_value(value).ok())
+                                    .map(Box::new),
                             }
                         }
                         "message_cache_limit" => {

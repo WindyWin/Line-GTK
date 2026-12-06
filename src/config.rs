@@ -50,6 +50,10 @@ pub struct AppConfig {
     /// true: Enter sends and Shift+Enter inserts a newline.
     /// false: Ctrl+Enter sends and Enter inserts a newline.
     pub send_on_enter: bool,
+    /// Keep the text of received messages that the sender unsends, on this
+    /// computer, per account. Off by default; only messages received while it
+    /// is on are kept.
+    pub keep_received_unsent: bool,
     /// Files chosen from the picker or dropped onto the chat wait in the
     /// composer's attachment list for review instead of sending immediately.
     pub queue_selected_attachments: bool,
@@ -135,6 +139,7 @@ impl Default for AppConfig {
         Self {
             startup_auto_login: false,
             send_on_enter: true,
+            keep_received_unsent: false,
             queue_selected_attachments: false,
             notification_preview: true,
             sticker_preview_size: DEFAULT_STICKER_PREVIEW_SIZE,
@@ -267,6 +272,21 @@ impl AppConfig {
         self.send_on_enter = enabled;
         if let Err(error) = self.save_atomic(data_dir) {
             self.send_on_enter = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Saves the keep-unsent setting, restoring the previous value if the write fails.
+    pub fn set_keep_received_unsent(
+        &mut self,
+        data_dir: &Path,
+        enabled: bool,
+    ) -> std::io::Result<()> {
+        let previous = self.keep_received_unsent;
+        self.keep_received_unsent = enabled;
+        if let Err(error) = self.save_atomic(data_dir) {
+            self.keep_received_unsent = previous;
             return Err(error);
         }
         Ok(())
@@ -666,6 +686,47 @@ mod tests {
                 (false, true, 160)
             );
         }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn keep_received_unsent_is_off_for_old_files_and_persists() {
+        let mut config: AppConfig =
+            serde_json::from_str(r#"{"language":"ja","send_on_enter":false}"#).unwrap();
+        assert!(
+            !config.keep_received_unsent,
+            "old settings files keep nothing"
+        );
+        let directory =
+            std::env::temp_dir().join(format!("line-gtk-keep-unsent-{}", std::process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        for enabled in [true, false, true] {
+            config
+                .set_keep_received_unsent(&directory, enabled)
+                .unwrap();
+            let loaded = AppConfig::load(&directory);
+            assert_eq!(loaded.keep_received_unsent, enabled);
+            assert_eq!(loaded.language, "ja");
+            assert!(!loaded.send_on_enter);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn keep_received_unsent_save_failure_restores_the_previous_value() {
+        let directory = std::env::temp_dir().join(format!(
+            "line-gtk-keep-unsent-failure-{}",
+            std::process::id()
+        ));
+        let mut config = AppConfig::default();
+        config.save_atomic(&directory).unwrap();
+        fs::create_dir(directory.join(".settings.json.tmp")).unwrap();
+        assert!(config.set_keep_received_unsent(&directory, true).is_err());
+        assert!(!config.keep_received_unsent);
+        assert!(!AppConfig::load(&directory).keep_received_unsent);
+        config.keep_received_unsent = true;
+        assert!(config.set_keep_received_unsent(&directory, false).is_err());
+        assert!(config.keep_received_unsent);
         fs::remove_dir_all(directory).unwrap();
     }
 

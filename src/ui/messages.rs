@@ -22,7 +22,7 @@ fn apply_messages_inner(state: &AppState, mut messages: Vec<MessageInfo>) {
         state.unsent_ids.borrow_mut().extend(
             messages
                 .iter()
-                .filter(|m| m.content_type == "UNSENT")
+                .filter(|m| m.content_type == "UNSENT" || m.unsent_retained)
                 .map(|m| (account.clone(), m.id.clone())),
         );
     }
@@ -79,7 +79,9 @@ fn apply_messages_inner(state: &AppState, mut messages: Vec<MessageInfo>) {
     let last_incoming = messages
         .iter()
         .rev()
-        .find(|m| !m.mine && m.chat_event.is_none() && m.content_type != "UNSENT")
+        .find(|m| {
+            !m.mine && !m.unsent_retained && m.chat_event.is_none() && m.content_type != "UNSENT"
+        })
         .map(|m| m.id.clone());
     if let Some(id) = last_incoming.clone() {
         *state.last_incoming_id.borrow_mut() = Some(id);
@@ -203,7 +205,7 @@ pub(super) fn recover_message(state: &AppState, account: &str, msg: &MessageInfo
 }
 
 /// Swap the rows of a shown message for ones built from `msg`.
-fn replace_shown_message(state: &AppState, msg: &MessageInfo) -> bool {
+pub(super) fn replace_shown_message(state: &AppState, msg: &MessageInfo) -> bool {
     let last_day = state.last_msg_day.borrow().clone();
     let last_incoming = state.last_incoming_id.borrow().clone();
     let ready_path = state.media_ready_paths.borrow().get(&msg.id).cloned();
@@ -269,7 +271,7 @@ fn apply_patch(
         if batch.as_ref().is_some_and(|b| update_pending(b, msg)) {
             continue;
         }
-        unsend::apply(state, &account, chat, id);
+        unsend::apply(state, &account, chat, id, None);
     }
 
     // Rows that arrived live while the list was loading are already shown.
@@ -290,7 +292,9 @@ fn apply_patch(
     let incoming = appended
         .iter()
         .rev()
-        .find(|m| !m.mine && m.chat_event.is_none() && m.content_type != "UNSENT")
+        .find(|m| {
+            !m.mine && !m.unsent_retained && m.chat_event.is_none() && m.content_type != "UNSENT"
+        })
         .map(|m| m.id.clone());
     if !was_stuck && incoming.is_some() {
         ensure_new_message_separator(state);
@@ -777,6 +781,10 @@ fn append_message_rows(state: &AppState, msg: &MessageInfo, live: bool) {
     }
 
     row.append(&outer);
+    if msg.unsent_retained {
+        // Added after the bubble exists, so its reply and reaction buttons can be hidden.
+        unsend::retained_notice(&row);
+    }
     if is_pending {
         row.add_css_class("line-msg-pending-row");
         state
@@ -1426,6 +1434,8 @@ pub(super) fn attach_audio_to_slot(state: &AppState, message_id: &str, path: &st
     }
     let duration_ms = ffprobe_duration_ms(std::path::Path::new(path)).map(|v| v as i64);
     let msg = MessageInfo {
+        unsent_retained: false,
+        unsent_owner: None,
         chat_event: None,
         emojis: Vec::new(),
         mentions: Vec::new(),
@@ -1703,6 +1713,10 @@ pub(super) fn set_msg_state(state: &AppState, name: &str, empty_text: Option<&st
 }
 
 pub(super) fn preview_body_ui(msg: &MessageInfo) -> String {
+    // A kept copy's text never appears in notifications or previews.
+    if msg.unsent_retained {
+        return crate::i18n::t("message_unsent");
+    }
     if msg.chat_event.is_some()
         || matches!(
             msg.content_type.to_ascii_uppercase().as_str(),

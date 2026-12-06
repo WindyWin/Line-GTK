@@ -450,6 +450,7 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
         });
     }
     chat_grp.add(&send_key);
+    chat_grp.add(&keep_unsent_switch(&deps, &win));
     chat_grp.add(&chat_preference_switch(
         &deps,
         "queue_attachments",
@@ -1341,6 +1342,74 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
     win.add(&account);
 
     win.present();
+}
+
+/// Keeps the text of received messages the sender unsends. Turning it off asks
+/// whether the copies already kept are deleted too; deleting is the default.
+fn keep_unsent_switch(
+    deps: &SettingsDeps,
+    parent: &libadwaita::PreferencesWindow,
+) -> libadwaita::SwitchRow {
+    let row = libadwaita::SwitchRow::builder()
+        .title(i18n::t("keep_received_unsent"))
+        .subtitle(i18n::t("keep_received_unsent_subtitle"))
+        .active(deps.config.borrow().keep_received_unsent)
+        .build();
+    let config = deps.config.clone();
+    let directory = deps.data_dir.clone();
+    let toast = deps.toast.clone();
+    let sidecar = deps.sidecar.clone();
+    let parent = parent.clone();
+    row.connect_active_notify(move |row| {
+        let enabled = row.is_active();
+        if config.borrow().keep_received_unsent == enabled {
+            return;
+        }
+        let result = config
+            .borrow_mut()
+            .set_keep_received_unsent(&directory, enabled);
+        if let Err(error) = result {
+            // Show the value that is actually in effect again.
+            row.set_active(config.borrow().keep_received_unsent);
+            toast(&i18n::tf(
+                "keep_received_unsent_save_failed",
+                &[("error", &error.to_string())],
+            ));
+            return;
+        }
+        if let Err(error) = sidecar.set_keep_received_unsent(enabled) {
+            toast(&i18n::tf(
+                "keep_received_unsent_save_failed",
+                &[("error", &error.to_string())],
+            ));
+        }
+        if enabled {
+            return;
+        }
+        let dialog = libadwaita::AlertDialog::new(
+            Some(&i18n::t("keep_received_unsent_off_title")),
+            Some(&i18n::t("keep_received_unsent_off_body")),
+        );
+        dialog.add_response("keep", &i18n::t("keep_received_unsent_keep"));
+        dialog.add_response("delete", &i18n::t("keep_received_unsent_delete"));
+        dialog.set_default_response(Some("delete"));
+        // Dismissing the dialog also deletes: the user has stopped keeping messages.
+        dialog.set_close_response("delete");
+        dialog.set_response_appearance("delete", libadwaita::ResponseAppearance::Destructive);
+        let sidecar = sidecar.clone();
+        let toast = toast.clone();
+        dialog.connect_response(None, move |_, response| {
+            if response != "delete" {
+                return;
+            }
+            match sidecar.clear_retained_unsent() {
+                Ok(_) => toast(&i18n::t("keep_received_unsent_cleared")),
+                Err(_) => toast(&i18n::t("keep_received_unsent_clear_failed")),
+            }
+        });
+        dialog.present(Some(&parent));
+    });
+    row
 }
 
 /// A switch bound to one boolean chat preference; a failed save flips it back.

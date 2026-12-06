@@ -17,7 +17,9 @@ pub(super) struct ReplyDraft {
 }
 
 fn eligible(message: &MessageInfo) -> bool {
-    message.id.parse::<u128>().is_ok_and(|id| id > 0)
+    // A kept copy of an unsent message cannot be replied to.
+    !message.unsent_retained
+        && message.id.parse::<u128>().is_ok_and(|id| id > 0)
         && message.chat_event.is_none()
         && !message.decryption_failed
         && !["CALL", "CHATEVENT", "CHAT_EVENT", "UNSENT"]

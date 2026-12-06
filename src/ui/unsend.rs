@@ -2,17 +2,39 @@ use super::*;
 
 pub(super) fn eligible(message: &MessageInfo) -> bool {
     message.mine
+        && !message.unsent_retained
         && message.id.parse::<u128>().is_ok_and(|id| id > 0)
         && message.chat_event.is_none()
         && !["CALL", "CHATEVENT", "CHAT_EVENT", "UNSENT"]
             .contains(&message.content_type.to_ascii_uppercase().as_str())
 }
 
+/// A received text message the sender unsent, kept for the account that kept it.
+/// Other accounts, and any other kind of message, never count as kept.
+pub(super) fn is_kept(message: &MessageInfo, account: &str) -> bool {
+    message.unsent_retained
+        && !message.mine
+        && !account.is_empty()
+        && message.unsent_owner.as_deref() == Some(account)
+        && message.from != account
+        && message.chat_event.is_none()
+        && !message.decryption_failed
+        && message.id.parse::<u128>().is_ok_and(|id| id > 0)
+        && ["NONE", "TEXT"].contains(&message.content_type.to_ascii_uppercase().as_str())
+}
+
 pub(super) fn masked(state: &AppState, message: &MessageInfo) -> MessageInfo {
     let account = state.self_mid.borrow().clone().unwrap_or_default();
     let ids = state.unsent_ids.borrow();
-    if ids.contains(&(account.clone(), message.id.clone())) || message.content_type == "UNSENT" {
+    let kept = is_kept(message, &account);
+    if !kept
+        && (ids.contains(&(account.clone(), message.id.clone()))
+            || message.content_type == "UNSENT"
+            || message.unsent_retained)
+    {
         return MessageInfo {
+            unsent_retained: false,
+            unsent_owner: None,
             text: String::new(),
             content_type: "UNSENT".into(),
             image_path: None,
@@ -41,6 +63,36 @@ pub(super) fn masked(state: &AppState, message: &MessageInfo) -> MessageInfo {
     message
 }
 
+/// Marks a kept row as kept, and hides its reply and reaction buttons.
+pub(super) fn retained_notice(row: &gtk::Box) {
+    if row.has_css_class("line-unsent-retained-row") {
+        return;
+    }
+    row.add_css_class("line-unsent-retained-row");
+    row.set_orientation(gtk::Orientation::Vertical);
+    row.prepend(
+        &gtk::Label::builder()
+            .label(crate::i18n::t("message_unsent_retained"))
+            .xalign(0.0)
+            .wrap(true)
+            .css_classes(["caption", "dim-label", "line-unsent-retained-note"])
+            .margin_start(8)
+            .margin_top(4)
+            .build(),
+    );
+    fn hide_actions(widget: &gtk::Widget) {
+        if widget.has_css_class("line-reply-button") || widget.has_css_class("line-react-button") {
+            widget.set_visible(false);
+        }
+        let mut child = widget.first_child();
+        while let Some(widget) = child {
+            child = widget.next_sibling();
+            hide_actions(&widget);
+        }
+    }
+    hide_actions(row.upcast_ref());
+}
+
 pub(super) fn placeholder(row: &gtk::Box) {
     while let Some(child) = row.first_child() {
         row.remove(&child);
@@ -58,7 +110,14 @@ pub(super) fn placeholder(row: &gtk::Box) {
     row.append(&label);
 }
 
-pub(super) fn apply(state: &AppState, account: &str, chat_mid: &str, id: &str) {
+/// `retained` is the kept copy the sidecar sends with the unsend event, if any.
+pub(super) fn apply(
+    state: &AppState,
+    account: &str,
+    chat_mid: &str,
+    id: &str,
+    retained: Option<&MessageInfo>,
+) {
     if !*state.session_ready.borrow()
         || state.self_mid.borrow().as_deref() != Some(account)
         || !id.parse::<u128>().is_ok_and(|id| id > 0)
@@ -81,6 +140,19 @@ pub(super) fn apply(state: &AppState, account: &str, chat_mid: &str, id: &str) {
     if state.current_chat.borrow().as_deref() != Some(chat_mid) {
         return;
     }
+    // A kept received message stays on screen, labelled, instead of the placeholder.
+    if let Some(copy) = retained
+        .filter(|copy| copy.id == id && is_kept(copy, account))
+        .cloned()
+    {
+        state
+            .reply_messages
+            .borrow_mut()
+            .insert(id.into(), copy.clone());
+        messages::replace_shown_message(state, &copy);
+        refresh_after_unsend(state, id);
+        return;
+    }
     let original = state.reply_messages.borrow().get(id).cloned();
     if let Some(original) = original {
         state
@@ -98,11 +170,18 @@ pub(super) fn apply(state: &AppState, account: &str, chat_mid: &str, id: &str) {
     read_details::collapse(state);
     state.msg_created.borrow_mut().remove(id);
     reactions::forget(state, id);
+    refresh_after_unsend(state, id);
+}
+
+fn refresh_after_unsend(state: &AppState, id: &str) {
+    // A kept copy is not a new incoming message.
     let incoming = state
         .reply_messages
         .borrow()
         .values()
-        .filter(|m| !m.mine && m.chat_event.is_none() && m.content_type != "UNSENT")
+        .filter(|m| {
+            !m.mine && !m.unsent_retained && m.chat_event.is_none() && m.content_type != "UNSENT"
+        })
         .max_by_key(|m| m.created_time)
         .map(|m| m.id.clone());
     *state.last_incoming_id.borrow_mut() = incoming;
@@ -153,7 +232,7 @@ pub(super) fn response(state: &AppState, account: &str, chat_mid: &str, id: &str
         return;
     }
     if ok {
-        apply(state, account, chat_mid, id);
+        apply(state, account, chat_mid, id, None);
     } else {
         toast(state, &crate::i18n::t("unsend_failed"));
     }
@@ -194,5 +273,36 @@ mod tests {
             assert!(message.chat_event.is_none());
             assert!(!eligible(&message), "{content_type}");
         }
+    }
+
+    #[test]
+    fn kept_copies_show_only_for_the_account_that_kept_them_and_only_as_text() {
+        let message: MessageInfo = serde_json::from_value(serde_json::json!({
+            "id": "42",
+            "from": "u-peer",
+            "to": "u-self",
+            "mine": false,
+            "contentType": "NONE",
+            "text": "keep me",
+            "unsentRetained": true,
+            "unsentAccountMid": "u-self"
+        }))
+        .unwrap();
+        assert!(is_kept(&message, "u-self"));
+        assert!(
+            !is_kept(&message, "u-other"),
+            "another account must not see it"
+        );
+        assert!(!is_kept(&message, ""));
+        let mut photo = message.clone();
+        photo.content_type = "IMAGE".into();
+        assert!(!is_kept(&photo, "u-self"), "media is never kept");
+        let mut own = message.clone();
+        own.mine = true;
+        assert!(!is_kept(&own, "u-self"), "own unsends are never kept");
+        let mut plain = message.clone();
+        plain.unsent_retained = false;
+        assert!(!is_kept(&plain, "u-self"));
+        assert!(!eligible(&message), "a kept copy cannot be unsent again");
     }
 }

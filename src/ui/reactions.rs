@@ -72,6 +72,7 @@ impl Choice {
 /// LINE only lets people react to messages others sent.
 pub(super) fn eligible(message: &MessageInfo) -> bool {
     !message.mine
+        && !message.unsent_retained
         && message.id.parse::<u128>().is_ok_and(|id| id > 0)
         && message.chat_event.is_none()
         && !message.decryption_failed
@@ -417,7 +418,7 @@ pub(super) fn apply(
             skipped("message_not_loaded");
             return;
         };
-        if message.content_type == "UNSENT" {
+        if message.content_type == "UNSENT" || message.unsent_retained {
             skipped("message_unsent");
             return;
         }

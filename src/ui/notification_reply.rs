@@ -939,6 +939,7 @@ mod tests {
                 account_mid: "u-self".into(),
                 chat_mid: "c-reply".into(),
                 message_id: message.id.clone(),
+                retained_message: None,
             },
         );
         assert!(ui.source_unavailable.get());
