@@ -264,6 +264,7 @@ calls.configureCallRuntime({
   emitEvent,
   ok,
   fail,
+  dataDir,
 });
 
 const mediaCache = createMediaCache({
@@ -815,6 +816,7 @@ const listener = createListener({
   },
   handleIncomingCall: calls.handleIncomingCall,
   handleCallCancel: calls.handleCallCancel,
+  handleCallMessage: calls.handleCallMessage,
   shouldIgnoreMessage: contactBlocks.ignoreMessage,
   getClient: () => client,
   observeMessage: (message) => {
@@ -979,6 +981,7 @@ let workGen = 0;
 function cancelBackgroundWork() {
   workGen++;
   listener.cancelRetries();
+  calls.resetIncomingCall();
   for (const mid of [...mediaEpoch.keys()]) {
     bumpMediaEpoch(mid);
   }

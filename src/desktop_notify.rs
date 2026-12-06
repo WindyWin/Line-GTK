@@ -3,6 +3,7 @@
 use crate::tray::TrayAction;
 use gtk::gio;
 use gtk::prelude::*;
+use notify_rust::{Hint, Notification, NotificationHandle, Timeout, Urgency};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -11,6 +12,41 @@ use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicU32, Ordering},
 };
+
+pub struct CallNotificationHandle {
+    handle: NotificationHandle,
+}
+
+impl CallNotificationHandle {
+    pub fn close(self) {
+        self.handle.close();
+    }
+}
+
+pub fn show_call_notification(
+    title: &str,
+    body: &str,
+    avatar_path: Option<&str>,
+) -> Result<CallNotificationHandle, String> {
+    let mut n = Notification::new();
+    n.summary(title)
+        .body(body)
+        .appname("LINE GTK")
+        .urgency(Urgency::Critical)
+        .timeout(Timeout::Milliseconds(65_000))
+        .hint(Hint::DesktopEntry("dev.linegtk.LineGtk".into()))
+        .hint(Hint::Category("call.incoming".into()))
+        .hint(Hint::Transient(true));
+
+    if let Some(path) = avatar_path.filter(|p| !p.is_empty() && Path::new(p).exists()) {
+        n.icon(path);
+    } else {
+        n.icon("line-gtk");
+    }
+
+    let handle = n.show().map_err(|e| e.to_string())?;
+    Ok(CallNotificationHandle { handle })
+}
 
 #[derive(Debug, Clone)]
 pub struct NotificationTicket {
