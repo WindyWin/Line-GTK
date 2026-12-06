@@ -41,6 +41,8 @@
   "video_seek": "再生位置",
   "video_volume": "動画の音量",
   "video_play_failed": "動画を再生できませんでした。別のアプリで開くか、ダウンロードして確認してください。",
+  "video_error_details": "技術的な詳細",
+  "video_error_copy": "詳細をコピー",
   "sticker_preview": "スタンプのプレビュー",
   "sticker_choice": "{pack}：スタンプ {number}",
   "unsend_message": "送信を取り消す",

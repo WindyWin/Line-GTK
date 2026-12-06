@@ -41,6 +41,8 @@
   "video_seek": "Vị trí phát",
   "video_volume": "Âm lượng video",
   "video_play_failed": "Không thể phát video. Hãy mở bằng ứng dụng khác hoặc tải xuống để kiểm tra tệp.",
+  "video_error_details": "Chi tiết kỹ thuật",
+  "video_error_copy": "Sao chép chi tiết",
   "sticker_preview": "Xem trước nhãn dán",
   "sticker_choice": "{pack}: nhãn dán {number}",
   "unsend_message": "Thu hồi tin nhắn",

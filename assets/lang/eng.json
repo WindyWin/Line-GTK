@@ -41,6 +41,8 @@
   "video_seek": "Playback position",
   "video_volume": "Video volume",
   "video_play_failed": "Could not play this video. Open it in another app or download it to check the file.",
+  "video_error_details": "Technical details",
+  "video_error_copy": "Copy details",
   "sticker_preview": "Sticker preview",
   "sticker_choice": "{pack}: sticker {number}",
   "unsend_message": "Unsend message",

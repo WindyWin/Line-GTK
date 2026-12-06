@@ -69,6 +69,44 @@ pub(super) fn append(body: &gtk::Box, path: &str) {
             .justify(gtk::Justification::Center)
             .build(),
     );
+    // Developer details, collapsed by default: the raw backend error says what is
+    // missing (e.g. a GStreamer demuxer) when the friendly message cannot.
+    let details = gtk::Label::builder()
+        .xalign(0.0)
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .max_width_chars(70)
+        .selectable(true)
+        .css_classes(["monospace", "caption"])
+        .build();
+    let details_scroll = gtk::ScrolledWindow::builder()
+        .child(&details)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .max_content_height(160)
+        .propagate_natural_height(true)
+        .build();
+    let copy_details = gtk::Button::builder()
+        .label(crate::i18n::t("video_error_copy"))
+        .halign(gtk::Align::Start)
+        .css_classes(["flat"])
+        .build();
+    let details_box = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(6)
+        .margin_top(6)
+        .build();
+    details_box.append(&details_scroll);
+    details_box.append(&copy_details);
+    let expander = gtk::Expander::builder()
+        .label(crate::i18n::t("video_error_details"))
+        .child(&details_box)
+        .halign(gtk::Align::Center)
+        .build();
+    error.append(&expander);
+    let details_c = details.clone();
+    copy_details.connect_clicked(move |button| {
+        button.clipboard().set_text(&details_c.text());
+    });
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let retry = gtk::Button::with_label(&crate::i18n::t("retry"));
     let external = gtk::Button::with_label(&crate::i18n::t("media_open_externally"));
@@ -123,6 +161,8 @@ pub(super) fn append(body: &gtk::Box, path: &str) {
     let weak_volume = volume.downgrade();
     let weak_stack = stack.downgrade();
     let weak_spinner = spinner.downgrade();
+    let weak_details = details.downgrade();
+    let details_path = path.to_string();
     let changing_c = changing.clone();
     let refresh: Refresh = Rc::new(move |stream| {
         let ready = stream.is_prepared() && stream.has_video() && stream.error().is_none();
@@ -135,6 +175,9 @@ pub(super) fn append(body: &gtk::Box, path: &str) {
             } else {
                 "loading"
             });
+        }
+        if failed && let Some(details) = weak_details.upgrade() {
+            details.set_text(&error_report(&details_path, stream));
         }
         if let Some(spinner) = weak_spinner.upgrade() {
             spinner.set_spinning(!ready && !failed);
@@ -230,6 +273,24 @@ pub(super) fn append(body: &gtk::Box, path: &str) {
     stream.play();
 }
 
+/// Plain-text report for the collapsed developer section and for bug reports.
+fn error_report(path: &str, stream: &gtk::MediaFile) -> String {
+    let reason = stream.error().map_or_else(
+        || "The file opened but has no video track.".to_string(),
+        |error| error.message().to_string(),
+    );
+    let size = std::fs::metadata(path).map_or_else(
+        |error| format!("unreadable ({error})"),
+        |meta| format!("{} bytes", meta.len()),
+    );
+    format!(
+        "{reason}\n\nfile: {path}\nsize: {size}\ngtk: {}.{}.{}",
+        gtk::major_version(),
+        gtk::minor_version(),
+        gtk::micro_version()
+    )
+}
+
 fn clock(microseconds: i64) -> String {
     let seconds = microseconds.max(0) / 1_000_000;
     if seconds >= 3600 {
@@ -246,11 +307,70 @@ fn clock(microseconds: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::clock;
+    use super::*;
+
     #[test]
     fn elapsed_time_supports_long_videos_and_unknown_duration() {
         assert_eq!(clock(-1), "0:00");
         assert_eq!(clock(65_999_999), "1:05");
         assert_eq!(clock(3_661_000_000), "1:01:01");
+    }
+
+    #[test]
+    #[ignore = "requires a desktop display and an isolated clipboard"]
+    fn fixture_video_playback_failure_copies_technical_details() {
+        libadwaita::init().unwrap();
+        let (file, _) = gio::File::new_tmp(Some("line-gtk-corrupt-video-XXXXXX")).unwrap();
+        let path = file.path().unwrap();
+        let contents = b"invalid video";
+        std::fs::write(&path, contents).unwrap();
+
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        append(&body, path.to_str().unwrap());
+        let window = gtk::Window::builder().child(&body).build();
+        window.present();
+        let stack = body
+            .first_child()
+            .unwrap()
+            .downcast::<gtk::Stack>()
+            .unwrap();
+        let context = glib::MainContext::default();
+        context.block_on(async {
+            for _ in 0..100 {
+                if stack.visible_child_name().as_deref() == Some("error") {
+                    break;
+                }
+                glib::timeout_future(std::time::Duration::from_millis(20)).await;
+            }
+        });
+        assert_eq!(stack.visible_child_name().as_deref(), Some("error"));
+        let expander = stack
+            .visible_child()
+            .unwrap()
+            .observe_children()
+            .iter::<glib::Object>()
+            .find_map(|child| child.ok()?.downcast::<gtk::Expander>().ok())
+            .unwrap();
+        assert!(!expander.is_expanded());
+        expander.set_expanded(true);
+        let copy = expander
+            .child()
+            .unwrap()
+            .last_child()
+            .unwrap()
+            .downcast::<gtk::Button>()
+            .unwrap();
+        copy.emit_clicked();
+        let report = context
+            .block_on(copy.clipboard().read_text_future())
+            .unwrap()
+            .unwrap();
+        assert!(report.contains(&format!(
+            "\n\nfile: {}\nsize: {} bytes\ngtk: ",
+            path.display(),
+            contents.len()
+        )));
+        window.close();
+        std::fs::remove_file(path).unwrap();
     }
 }

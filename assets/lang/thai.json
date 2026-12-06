@@ -41,6 +41,8 @@
   "video_seek": "ตำแหน่งการเล่น",
   "video_volume": "ระดับเสียงวิดีโอ",
   "video_play_failed": "ไม่สามารถเล่นวิดีโอนี้ได้ โปรดเปิดในแอปอื่นหรือดาวน์โหลดเพื่อตรวจสอบไฟล์",
+  "video_error_details": "รายละเอียดทางเทคนิค",
+  "video_error_copy": "คัดลอกรายละเอียด",
   "sticker_preview": "ตัวอย่างสติกเกอร์",
   "sticker_choice": "{pack}: สติกเกอร์ {number}",
   "unsend_message": "ยกเลิกข้อความ",
