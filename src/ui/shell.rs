@@ -1156,6 +1156,9 @@ pub fn load_css() {
             background: alpha(@window_fg_color, 0.55);
             color: @window_bg_color;
         }
+        .line-video-staged { background: alpha(black, 0.25); border-radius: 12px; }
+        .line-video-staged-badge { min-width: 32px; min-height: 32px; padding: 6px; }
+        .line-video-staged-length { margin: 4px; padding: 0 6px; border-radius: 999px; background: alpha(black, 0.6); color: white; }
         .line-video-placeholder {
             min-width: 180px;
             min-height: 110px;

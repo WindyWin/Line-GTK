@@ -427,6 +427,7 @@
   "attachment_draft_hint": "Attachments are drafts. Press Send when ready.",
   "attachment_remove": "Remove attachment",
   "attachment_preview_open": "Preview photo",
+  "attachment_preview_open_video": "Preview video",
   "stickers": "Stickers",
   "stickers_recent": "Recent",
   "sticker_import_label": "Download a sticker pack as images",

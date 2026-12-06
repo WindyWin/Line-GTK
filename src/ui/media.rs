@@ -352,10 +352,15 @@ type ViewerSaveAction = Rc<dyn Fn(&gtk::Window)>;
 
 /// Opens a staged attachment for review only: no drawing, no sending of an
 /// edited copy, no download. The file is still unsent, so it stays untouched.
-pub(super) fn open_attachment_preview(state: &AppState, path: &str, name: &str) {
-    let kind = viewer_kind_for("IMAGE", path, name);
+pub(super) fn open_attachment_preview(
+    state: &AppState,
+    path: &str,
+    content_type: &str,
+    name: &str,
+) {
+    let kind = viewer_kind_for(content_type, path, name);
     let (win, viewer) = MediaViewer::new(&state.window, kind, None);
-    viewer.show_with(state, path, "IMAGE", name, None, true);
+    viewer.show_with(state, path, content_type, name, None, true);
     win.present();
 }
 

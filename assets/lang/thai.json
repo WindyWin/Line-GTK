@@ -427,6 +427,7 @@
   "attachment_draft_hint": "ไฟล์แนบเป็นฉบับร่าง กดส่งเมื่อพร้อม",
   "attachment_remove": "นำไฟล์แนบออก",
   "attachment_preview_open": "ดูตัวอย่างรูปภาพ",
+  "attachment_preview_open_video": "ดูตัวอย่างวิดีโอ",
   "stickers": "สติกเกอร์",
   "stickers_recent": "ล่าสุด",
   "sticker_import_label": "ดาวน์โหลดชุดสติกเกอร์เป็นรูปภาพ",

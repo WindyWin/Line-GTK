@@ -223,9 +223,11 @@ pub(super) fn refresh(state: &AppState) {
                 .to_string_lossy()
                 .into_owned();
             open.connect_clicked(move |_| {
-                super::media::open_attachment_preview(&s, &full_path, &file_name);
+                super::media::open_attachment_preview(&s, &full_path, "IMAGE", &file_name);
             });
             card.append(&open);
+        } else if guess_media_o_type(path) == "video" {
+            card.append(&super::staged_video::button(state, path));
         } else {
             let icon = gtk::Image::from_icon_name("mail-attachment-symbolic");
             icon.set_size_request(112, 80);

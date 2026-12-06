@@ -48,6 +48,7 @@ mod resume_sync;
 mod settings;
 mod shared_media;
 mod shell;
+mod staged_video;
 mod state;
 mod sticker_image_editor;
 mod sticker_library;
