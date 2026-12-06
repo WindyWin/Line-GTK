@@ -298,8 +298,26 @@ pub(super) fn write_clipboard_bytes(
     Ok(dest)
 }
 
+/// File picker and drop entry point: send now, or hold in the composer's
+/// attachment list for review when the user chose to review attachments.
 pub(super) fn send_local_media_path(state: &AppState, path: PathBuf) {
-    try_send_local_media_path(state, path);
+    if !state.config.borrow().queue_selected_attachments {
+        try_send_local_media_path(state, path);
+        return;
+    }
+    if state.current_chat.borrow().is_none() {
+        toast(state, &crate::i18n::t("select_chat_first"));
+        return;
+    }
+    if !path.is_file() {
+        toast(
+            state,
+            &crate::i18n::tf("media_send_failed", &[("error", "not a file")]),
+        );
+        return;
+    }
+    let scope = composer_drafts::scope(state);
+    composer_drafts::stage(state, &scope, path);
 }
 
 pub(super) fn try_send_local_media_path(state: &AppState, path: PathBuf) -> bool {

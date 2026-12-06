@@ -1,6 +1,8 @@
 mod storage;
 
-use crate::config::{AppConfig, apply_animations, apply_font, apply_theme};
+use crate::config::{
+    AppConfig, ChatPreference, STICKER_PREVIEW_SIZES, apply_animations, apply_font, apply_theme,
+};
 use crate::i18n;
 use crate::sidecar::Sidecar;
 use gtk::gio;
@@ -448,6 +450,69 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
         });
     }
     chat_grp.add(&send_key);
+    chat_grp.add(&chat_preference_switch(
+        &deps,
+        "queue_attachments",
+        |config| config.queue_selected_attachments,
+        ChatPreference::QueueAttachments,
+    ));
+    chat_grp.add(&chat_preference_switch(
+        &deps,
+        "notification_preview",
+        |config| config.notification_preview,
+        ChatPreference::NotificationPreview,
+    ));
+    let sizes = [
+        ("sticker_preview_off", 0),
+        ("sticker_preview_small", 120),
+        ("sticker_preview_normal", 160),
+        ("sticker_preview_large", 220),
+    ];
+    debug_assert!(sizes.iter().map(|(_, px)| *px).eq(STICKER_PREVIEW_SIZES));
+    let sticker_size = libadwaita::ComboRow::builder()
+        .title(i18n::t("sticker_preview_size"))
+        .subtitle(i18n::t("sticker_preview_size_subtitle"))
+        .model(&gtk::StringList::new(
+            &sizes
+                .map(|(key, _)| i18n::t(key))
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+        ))
+        .selected(
+            STICKER_PREVIEW_SIZES
+                .iter()
+                .position(|px| *px == deps.config.borrow().sticker_preview_size)
+                .unwrap_or(2) as u32,
+        )
+        .build();
+    {
+        let config = deps.config.clone();
+        let directory = deps.data_dir.clone();
+        let toast = deps.toast.clone();
+        sticker_size.connect_selected_notify(move |row| {
+            let Some(size) = STICKER_PREVIEW_SIZES.get(row.selected() as usize).copied() else {
+                return;
+            };
+            if config.borrow().sticker_preview_size == size {
+                return;
+            }
+            let result = config
+                .borrow_mut()
+                .set_chat_preference(&directory, ChatPreference::StickerPreviewSize(size));
+            if let Err(error) = result {
+                let current = config.borrow().sticker_preview_size;
+                if let Some(index) = STICKER_PREVIEW_SIZES.iter().position(|px| *px == current) {
+                    row.set_selected(index as u32);
+                }
+                toast(&i18n::tf(
+                    "chat_preference_save_failed",
+                    &[("error", &error.to_string())],
+                ));
+            }
+        });
+    }
+    chat_grp.add(&sticker_size);
     let hidden_row = libadwaita::ActionRow::builder()
         .title(i18n::t("hidden_chats"))
         .subtitle(i18n::t("hidden_chats_subtitle"))
@@ -1276,4 +1341,39 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
     win.add(&account);
 
     win.present();
+}
+
+/// A switch bound to one boolean chat preference; a failed save flips it back.
+fn chat_preference_switch(
+    deps: &SettingsDeps,
+    key: &str,
+    read: fn(&AppConfig) -> bool,
+    preference: fn(bool) -> ChatPreference,
+) -> libadwaita::SwitchRow {
+    let row = libadwaita::SwitchRow::builder()
+        .title(i18n::t(key))
+        .subtitle(i18n::t(&format!("{key}_subtitle")))
+        .active(read(&deps.config.borrow()))
+        .build();
+    let config = deps.config.clone();
+    let directory = deps.data_dir.clone();
+    let toast = deps.toast.clone();
+    row.connect_active_notify(move |row| {
+        let enabled = row.is_active();
+        let current = read(&config.borrow());
+        if current == enabled {
+            return;
+        }
+        let result = config
+            .borrow_mut()
+            .set_chat_preference(&directory, preference(enabled));
+        if let Err(error) = result {
+            row.set_active(current);
+            toast(&i18n::tf(
+                "chat_preference_save_failed",
+                &[("error", &error.to_string())],
+            ));
+        }
+    });
+    row
 }

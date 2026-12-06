@@ -21,6 +21,9 @@ fn legacy_font_family() -> String {
 }
 
 pub const DEFAULT_MESSAGE_CACHE_LIMIT: u32 = 2000;
+pub const DEFAULT_STICKER_PREVIEW_SIZE: i32 = 160;
+/// Sticker hover preview sizes offered in Settings; 0 means off.
+pub const STICKER_PREVIEW_SIZES: [i32; 4] = [0, 120, 160, 220];
 pub const DEFAULT_AVATAR_REFRESH_HOURS: u32 = 24;
 pub const MAX_AVATAR_REFRESH_HOURS: u32 = 720;
 const MAX_MESSAGE_CACHE_LIMIT: u32 = 1_000_000;
@@ -47,6 +50,14 @@ pub struct AppConfig {
     /// true: Enter sends and Shift+Enter inserts a newline.
     /// false: Ctrl+Enter sends and Enter inserts a newline.
     pub send_on_enter: bool,
+    /// Files chosen from the picker or dropped onto the chat wait in the
+    /// composer's attachment list for review instead of sending immediately.
+    pub queue_selected_attachments: bool,
+    /// Desktop notifications show the message text and sticker or photo.
+    /// Off shows only who wrote, with a generic line in place of the content.
+    pub notification_preview: bool,
+    /// Edge length of the sticker hover preview in pixels; 0 turns it off.
+    pub sticker_preview_size: i32,
     pub theme: String,    // system | dark | light
     pub language: String, // vi | en | th | ja
     pub font_scale: f64,  // UI scale 0.60 .. 1.40 (1.0 = 100%)
@@ -124,6 +135,9 @@ impl Default for AppConfig {
         Self {
             startup_auto_login: false,
             send_on_enter: true,
+            queue_selected_attachments: false,
+            notification_preview: true,
+            sticker_preview_size: DEFAULT_STICKER_PREVIEW_SIZE,
             theme: "system".into(),
             language: "vi".into(),
             font_scale: 1.0,
@@ -167,7 +181,49 @@ impl Default for AppConfig {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum ChatPreference {
+    QueueAttachments(bool),
+    NotificationPreview(bool),
+    StickerPreviewSize(i32),
+}
+
 impl AppConfig {
+    /// Saves one chat preference, restoring all of them if the write fails.
+    pub fn set_chat_preference(
+        &mut self,
+        data_dir: &Path,
+        preference: ChatPreference,
+    ) -> std::io::Result<()> {
+        let previous = (
+            self.queue_selected_attachments,
+            self.notification_preview,
+            self.sticker_preview_size,
+        );
+        match preference {
+            ChatPreference::QueueAttachments(value) => self.queue_selected_attachments = value,
+            ChatPreference::NotificationPreview(value) => self.notification_preview = value,
+            ChatPreference::StickerPreviewSize(value) => {
+                if !STICKER_PREVIEW_SIZES.contains(&value) {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "invalid sticker preview size",
+                    ));
+                }
+                self.sticker_preview_size = value;
+            }
+        }
+        if let Err(error) = self.save_atomic(data_dir) {
+            (
+                self.queue_selected_attachments,
+                self.notification_preview,
+                self.sticker_preview_size,
+            ) = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub fn last_read_message(&self, account: &str, chat: &str) -> Option<&str> {
         self.last_read_messages
             .get(account)?
@@ -420,6 +476,9 @@ impl AppConfig {
     }
 
     fn normalize(&mut self) {
+        if !STICKER_PREVIEW_SIZES.contains(&self.sticker_preview_size) {
+            self.sticker_preview_size = DEFAULT_STICKER_PREVIEW_SIZE;
+        }
         if !matches!(self.theme.as_str(), "system" | "dark" | "light") {
             self.theme = "system".into();
         }
@@ -542,6 +601,86 @@ pub fn ensure_private_dir(path: &Path) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn chat_preferences_default_for_old_files_and_persist() {
+        let mut config: AppConfig =
+            serde_json::from_str(r#"{"language":"ja","send_on_enter":false}"#).unwrap();
+        assert_eq!(
+            (
+                config.queue_selected_attachments,
+                config.notification_preview,
+                config.sticker_preview_size
+            ),
+            (false, true, 160)
+        );
+        let directory =
+            std::env::temp_dir().join(format!("line-gtk-chat-preferences-{}", std::process::id()));
+        for preference in [
+            ChatPreference::QueueAttachments(true),
+            ChatPreference::NotificationPreview(false),
+            ChatPreference::StickerPreviewSize(220),
+        ] {
+            config.set_chat_preference(&directory, preference).unwrap();
+        }
+        let loaded = AppConfig::load(&directory);
+        assert_eq!(
+            (
+                loaded.queue_selected_attachments,
+                loaded.notification_preview,
+                loaded.sticker_preview_size
+            ),
+            (true, false, 220)
+        );
+        assert!(!loaded.send_on_enter);
+        assert_eq!(loaded.language, "ja");
+        assert!(
+            config
+                .set_chat_preference(&directory, ChatPreference::StickerPreviewSize(-1))
+                .is_err()
+        );
+        assert_eq!(config.sticker_preview_size, 220);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn chat_preferences_roll_back_when_saving_fails() {
+        let directory = std::env::temp_dir().join(format!(
+            "line-gtk-chat-preferences-failure-{}",
+            std::process::id()
+        ));
+        let mut config = AppConfig::default();
+        config.save_atomic(&directory).unwrap();
+        fs::create_dir(directory.join(".settings.json.tmp")).unwrap();
+        for preference in [
+            ChatPreference::QueueAttachments(true),
+            ChatPreference::NotificationPreview(false),
+            ChatPreference::StickerPreviewSize(0),
+        ] {
+            assert!(config.set_chat_preference(&directory, preference).is_err());
+            assert_eq!(
+                (
+                    config.queue_selected_attachments,
+                    config.notification_preview,
+                    config.sticker_preview_size
+                ),
+                (false, true, 160)
+            );
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn invalid_sticker_preview_sizes_restore_the_normal_size() {
+        for size in [-1, 1, 9999] {
+            let mut config = AppConfig {
+                sticker_preview_size: size,
+                ..AppConfig::default()
+            };
+            config.normalize();
+            assert_eq!(config.sticker_preview_size, 160);
+        }
+    }
+
     #[test]
     fn send_key_defaults_to_enter_persists_and_keeps_other_settings() {
         let mut config: AppConfig =

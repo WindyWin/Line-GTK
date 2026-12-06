@@ -736,6 +736,7 @@ fn render_page(state: &AppState, gallery: &gtk::Box, pack: Rc<StickerPack>, page
             item.image_path.clone(),
             pack.name.clone(),
             state.config.borrow().animations,
+            state.config.clone(),
         );
         let s = state.clone();
         let scope = composer_drafts::scope(state);

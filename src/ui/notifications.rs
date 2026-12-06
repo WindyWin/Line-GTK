@@ -93,7 +93,8 @@ pub(super) fn notify_incoming(state: &AppState, msg: &MessageInfo, peer_mid: &st
     if recent_bodies.len() > MAX_PREVIEWS {
         recent_bodies.drain(..recent_bodies.len() - MAX_PREVIEWS);
     }
-    let delay = if (sticker && image_path.is_none())
+    let wants_media = state.config.borrow().notification_preview;
+    let delay = if (wants_media && sticker && image_path.is_none())
         || (message_senders::is_group_chat(state, peer_mid)
             && message_senders::known_name(state, &msg.from).is_none())
     {
@@ -279,7 +280,8 @@ fn send_pending(state: &AppState, message_id: &str, meta: PendingNotif) -> bool 
     if !meta.notified && !meta.coalesced && state.config.borrow().notification_sound {
         play_notification_sound(state);
     }
-    let preview = if meta.sticker {
+    let show_preview = state.config.borrow().notification_preview;
+    let preview = if show_preview && meta.sticker {
         meta.image_path.as_deref().and_then(|path| {
             crate::desktop_notify::sticker_preview(
                 Path::new(path),
@@ -289,7 +291,9 @@ fn send_pending(state: &AppState, message_id: &str, meta: PendingNotif) -> bool 
     } else {
         None
     };
-    let image_path = if meta.sticker {
+    let image_path = if !show_preview {
+        None
+    } else if meta.sticker {
         preview.as_ref().and_then(|p| p.to_str())
     } else {
         meta.image_path.as_deref()
@@ -316,20 +320,24 @@ fn send_pending(state: &AppState, message_id: &str, meta: PendingNotif) -> bool 
     } else {
         meta.title.clone()
     };
-    let grouped_body = meta
-        .recent_bodies
-        .iter()
-        .map(|(sender, body)| {
-            if meta.recent_bodies.len() > 1
-                && let Some(mid) = sender
-            {
-                format!("{}: {body}", message_senders::name(state, mid))
-            } else {
-                body.clone()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
+    // With previews off the popup says who wrote, never what.
+    let grouped_body = if show_preview {
+        meta.recent_bodies
+            .iter()
+            .map(|(sender, body)| {
+                if meta.recent_bodies.len() > 1
+                    && let Some(mid) = sender
+                {
+                    format!("{}: {body}", message_senders::name(state, mid))
+                } else {
+                    body.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        crate::i18n::t("notification_hidden_body")
+    };
     // Notification lifetime is independent of the preview/sound grouping window.
     // A popup can still be visible after twelve seconds (for example on hover).
     let active_key = format!(
@@ -353,7 +361,7 @@ fn send_pending(state: &AppState, message_id: &str, meta: PendingNotif) -> bool 
             reply_token: meta.reply_token.as_deref(),
             allow_reply: super::notification_reply::can_reply(state, meta.reply_token.as_deref()),
             suppress_sound: meta.notified || meta.coalesced,
-            sticker: meta.sticker && meta.recent_bodies.len() == 1,
+            sticker: show_preview && meta.sticker && meta.recent_bodies.len() == 1,
             replace: active.as_ref(),
         },
     );

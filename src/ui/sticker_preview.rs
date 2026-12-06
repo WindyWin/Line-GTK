@@ -7,6 +7,7 @@ struct Preview {
     path: String,
     title: String,
     content: gtk::Box,
+    size: i32,
 }
 
 impl HoverPreview {
@@ -16,10 +17,18 @@ impl HoverPreview {
         path: Option<String>,
         title: String,
         animate: bool,
+        config: Rc<RefCell<AppConfig>>,
     ) {
         button.set_has_tooltip(true);
         let cache = self.0.clone();
         button.connect_query_tooltip(move |button, _, _, _, tooltip| {
+            // Read on every hover so a change in Settings applies at once.
+            let size = config.borrow().sticker_preview_size;
+            if size == 0 {
+                *cache.borrow_mut() = None;
+                tooltip.set_custom(None::<&gtk::Widget>);
+                return false;
+            }
             if !button.is_mapped() || !button.is_sensitive() {
                 return false;
             }
@@ -32,7 +41,7 @@ impl HoverPreview {
             // 同じ項目内では再読込せず、拡大画像は一覧全体で1枚だけ保持する。
             if !cache
                 .as_ref()
-                .is_some_and(|p| &p.path == path && p.title == title)
+                .is_some_and(|p| &p.path == path && p.title == title && p.size == size)
             {
                 let content = gtk::Box::builder()
                     .orientation(gtk::Orientation::Vertical)
@@ -44,8 +53,8 @@ impl HoverPreview {
                     .build();
                 let stage = gtk::Box::builder()
                     .halign(gtk::Align::Center)
-                    .width_request(160)
-                    .height_request(160)
+                    .width_request(size)
+                    .height_request(size)
                     .css_classes(["line-sticker-hover-stage"])
                     .build();
                 let picture = gtk::Picture::builder()
@@ -54,7 +63,7 @@ impl HoverPreview {
                     .alternative_text(crate::i18n::t("sticker_preview"))
                     .accessible_role(gtk::AccessibleRole::Img)
                     .build();
-                picture.set_size_request(160, 160);
+                picture.set_size_request(size, size);
                 picture.update_property(&[gtk::accessible::Property::Label(&crate::i18n::t(
                     "sticker_preview",
                 ))]);
@@ -69,15 +78,16 @@ impl HoverPreview {
                         .justify(gtk::Justification::Center)
                         .build(),
                 );
-                attach_texture_async(picture.clone(), path.clone(), 160);
+                attach_texture_async(picture.clone(), path.clone(), size);
                 let animation_path = path.clone();
                 picture.connect_map(move |pic| {
-                    attach_texture_async_anim(pic.clone(), animation_path.clone(), 160, animate);
+                    attach_texture_async_anim(pic.clone(), animation_path.clone(), size, animate);
                 });
                 *cache = Some(Preview {
                     path: path.clone(),
                     title: title.clone(),
                     content,
+                    size,
                 });
             }
             if let Some(preview) = cache.as_ref() {
