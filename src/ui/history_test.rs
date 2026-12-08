@@ -689,6 +689,193 @@ pub(in crate::ui) fn fixture_state(tag: &str) -> (AppState, std::path::PathBuf) 
 
 #[test]
 #[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
+fn fixture_conversation_dates_and_composer() {
+    use chrono::TimeZone;
+
+    let (state, root) = fixture_state("conversation-design");
+    assert!(!state.poll_create_btn.is_sensitive());
+    state.config.borrow_mut().language = "en".into();
+    apply_ui_language(&state);
+    state.stack.set_visible_child_name("shell");
+    *state.session_ready.borrow_mut() = true;
+    let group: ChatInfo = serde_json::from_value(serde_json::json!({
+        "mid": "c-weekend", "name": "Weekend plans", "kind": "group",
+        "preview": "Perfect. Let’s meet at 10 by the main entrance.",
+    }))
+    .unwrap();
+    let direct: ChatInfo = serde_json::from_value(serde_json::json!({
+        "mid": "u-friend", "name": "Mina", "preview": "Thanks for the photos!",
+    }))
+    .unwrap();
+    apply_chats(&state, vec![group.clone(), direct.clone()], false);
+    open_chat(&state, &group);
+    let message = |id: u32, when: chrono::DateTime<chrono::Local>, text: &str, mine: bool| {
+        serde_json::from_value::<MessageInfo>(serde_json::json!({
+            "id": id.to_string(), "from": if mine {"u-fixture"} else {"u-friend"},
+            "to": group.mid, "text": text, "createdTime": when.timestamp_millis(),
+            "mine": mine, "contentType": "TEXT",
+        }))
+        .unwrap()
+    };
+    let before_midnight = chrono::Local
+        .with_ymd_and_hms(2025, 12, 31, 23, 55, 0)
+        .single()
+        .unwrap();
+    let after_midnight = before_midnight + chrono::Duration::minutes(15);
+    state
+        .sender_names
+        .borrow_mut()
+        .insert("u-friend".into(), "Mina".into());
+    apply_messages(
+        &state,
+        vec![
+            message(2, before_midnight, "Should we meet at the station?", false),
+            message(
+                3,
+                after_midnight,
+                "Happy New Year! The station works for me.",
+                true,
+            ),
+            message(
+                4,
+                after_midnight + chrono::Duration::minutes(4),
+                "Perfect. Let’s meet at 10 by the main entrance.",
+                false,
+            ),
+        ],
+    );
+    state.window.set_default_size(940, 700);
+    state.window.present();
+    settle();
+    state.history.borrow_mut().armed = false;
+    apply_older(
+        &state,
+        vec![message(
+            1,
+            before_midnight - chrono::Duration::minutes(3),
+            "I'm free on Saturday.",
+            true,
+        )],
+        true,
+    );
+    settle();
+
+    let list = state.message_list.widget();
+    let model = list.model().unwrap();
+    let dates: Vec<_> = (0..model.n_items())
+        .filter_map(|index| {
+            let item = model.item(index)?.downcast::<glib::BoxedAnyObject>().ok()?;
+            let row = item.borrow::<gtk::Widget>();
+            find(&row, &|widget| widget.has_css_class("line-day-sep"))
+                .and_downcast::<gtk::Label>()
+                .map(|label| label.text())
+        })
+        .collect();
+    assert_eq!(dates, ["Wed, Dec 31, 2025", "Thu, Jan 1, 2026"]);
+    let row = state.message_rows.borrow()["4"].clone();
+    let time = find(row.upcast_ref(), &|w| w.has_css_class("line-msg-time")).unwrap();
+    assert_eq!(
+        time.tooltip_text().as_deref(),
+        Some("Thu, Jan 1, 2026 · 12:14 AM")
+    );
+
+    let icons = gtk::IconTheme::for_display(&gdk::Display::default().unwrap());
+    for button in [
+        &state.attach_btn,
+        &state.poll_create_btn,
+        &state.composer_emoji,
+        &state.mention_btn,
+        &state.sticker_btn,
+        &state.mic_btn,
+        &state.record_send_btn,
+    ] {
+        assert!(icons.has_icon(&button.icon_name().unwrap()));
+        assert!(button.tooltip_text().is_some());
+    }
+    assert!(state.mention_btn.is_mapped());
+    assert!(state.poll_create_btn.is_mapped());
+    assert!(state.poll_create_btn.is_sensitive());
+    assert!(state.poll_create_btn.is_ancestor(&state.composer_row));
+    let (key, mods) = gtk::accelerator_parse("<Control><Shift>p").unwrap();
+    assert_eq!(
+        state.poll_create_btn.tooltip_text().unwrap(),
+        format!("Create poll ({})", gtk::accelerator_get_label(key, mods))
+    );
+    let style = libadwaita::StyleManager::default();
+    style.set_color_scheme(libadwaita::ColorScheme::ForceLight);
+    state.message_scroll.vadjustment().set_value(0.0);
+    settle();
+    assert!(state.read_pause_label.is_mapped());
+    assert!(!state.status.text().contains(&group.name));
+    screenshot(&state.window, &root.join("conversation-light.png"));
+
+    style.set_color_scheme(libadwaita::ColorScheme::ForceDark);
+    state.window.set_default_size(720, 700);
+    settle();
+    state.sidebar_paned.set_position(359);
+    settle();
+    assert_eq!(state.window.width(), WINDOW_MIN_W);
+    assert!(!state.read_pause_label.is_mapped());
+    assert!(state.read_pause_switch.is_mapped());
+    let fits = |button: &gtk::Button| {
+        let bounds = button.compute_bounds(&state.window).unwrap();
+        assert!(
+            bounds.x() + bounds.width() <= state.window.width() as f32,
+            "button extends beyond the window: {bounds:?}"
+        );
+    };
+    state.message_scroll.vadjustment().set_value(0.0);
+    settle();
+    screenshot(&state.window, &root.join("conversation-dark.png"));
+    fits(&state.poll_create_btn);
+    fits(&state.send_btn);
+    let adjustment = state.message_scroll.vadjustment();
+    adjustment.set_value(adjustment.upper() - adjustment.page_size());
+    settle();
+    assert!(time.is_mapped());
+    let clock = time.compute_bounds(&state.window).unwrap();
+    assert!(
+        clock.x() + clock.width() <= state.window.width() as f32,
+        "timestamp extends beyond the window: {clock:?}"
+    );
+    state.composer_stack.set_visible_child_name("record");
+    settle();
+    fits(&state.record_send_btn);
+    state.composer_stack.set_visible_child_name("compose");
+    settle();
+
+    state.composer.set_text("Hi 👋there");
+    state.composer.set_position(4);
+    state.poll_create_btn.emit_clicked();
+    let poll = visible_window(|win| win.title().as_deref() == Some("Create poll"));
+    assert!(poll.is_modal());
+    assert_eq!(
+        poll.transient_for().as_ref(),
+        Some(state.window.upcast_ref())
+    );
+    poll.close();
+    settle();
+    assert_eq!(state.composer.text(), "Hi 👋there");
+    assert_eq!(state.composer.position(), 4);
+
+    state.mention_btn.emit_clicked();
+    assert_eq!(state.composer.text(), "Hi 👋 @ there");
+    assert_eq!(state.composer.position(), 6);
+    assert!(mentions::suggestions_yield(&state));
+    state.mention_btn.emit_clicked();
+    assert_eq!(state.composer.text(), "Hi 👋 @ there");
+
+    open_chat(&state, &direct);
+    assert!(!state.mention_btn.is_visible());
+    assert!(state.poll_create_btn.is_sensitive());
+    assert!(state.composer.text().is_empty());
+    state.window.destroy();
+    let _ = state.sidecar.request("fixture_exit", None);
+    println!("Conversation screenshots are in {}", root.display());
+}
+
+#[test]
+#[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
 fn fixture_compact_message_metadata() {
     let (state, root) = fixture_state("compact-message");
     state.stack.set_visible_child_name("shell");

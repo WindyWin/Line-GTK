@@ -1646,6 +1646,9 @@ pub(super) fn set_side_state(state: &AppState, name: &str, empty_text: Option<&s
 }
 
 pub(super) fn set_msg_state(state: &AppState, name: &str, empty_text: Option<&str>) {
+    if name == "idle" {
+        state.mention_btn.set_visible(false);
+    }
     if let Some(text) = empty_text {
         state.msg_empty.set_text(text);
     }

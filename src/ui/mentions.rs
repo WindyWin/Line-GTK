@@ -327,7 +327,7 @@ fn refresh(state: &AppState) {
                 .current_chat
                 .borrow()
                 .as_deref()
-                .is_some_and(|mid| mid.starts_with('c'))
+                .is_some_and(supports_mentions)
             && query(&text, cursor, &data.spans).is_some()
     };
     if !active {
@@ -611,6 +611,55 @@ fn replace_with_mention(
     state.composer.grab_focus();
 }
 
+pub(super) fn supports_mentions(chat_mid: &str) -> bool {
+    chat_mid.starts_with('c')
+}
+
+fn open_from_composer(state: &AppState) {
+    if !state
+        .current_chat
+        .borrow()
+        .as_deref()
+        .is_some_and(supports_mentions)
+    {
+        return;
+    }
+    state.composer.grab_focus();
+    let text = state.composer.text();
+    let cursor = state.composer.position().max(0) as usize;
+    let insertion = {
+        let mut data = state.mentions.borrow_mut();
+        data.dismissed = false;
+        query(&text, cursor, &data.spans)
+            .is_none()
+            .then(|| mention_insertion(&text, cursor, &data.spans))
+    };
+    if let Some((position, token, caret)) = insertion {
+        let buffer = state.composer.buffer();
+        buffer.insert(&mut buffer.iter_at_offset(position as i32), token);
+        state.composer.set_position(caret as i32);
+    }
+    refresh(state);
+}
+
+fn mention_insertion(text: &str, cursor: usize, spans: &[Mention]) -> (usize, &'static str, usize) {
+    // Keep an existing mention intact when the caret is inside its label.
+    let position = spans
+        .iter()
+        .find(|span| span.start < cursor && cursor < span.end)
+        .map_or(cursor, |span| span.end);
+    let mut after = text.chars().skip(position.saturating_sub(1));
+    let needs_prefix = position > 0 && after.next().is_some_and(|ch| !ch.is_whitespace());
+    let needs_suffix = after.next().is_some_and(|ch| !ch.is_whitespace());
+    let token = match (needs_prefix, needs_suffix) {
+        (true, true) => " @ ",
+        (true, false) => " @",
+        (false, true) => "@ ",
+        (false, false) => "@",
+    };
+    (position, token, position + 1 + usize::from(needs_prefix))
+}
+
 pub(super) fn wire(state: &AppState) {
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::Single)
@@ -680,6 +729,10 @@ pub(super) fn wire(state: &AppState) {
         picker: Some(ui.clone()),
         ..MentionState::default()
     };
+    let s = state.clone();
+    state
+        .mention_btn
+        .connect_clicked(move |_| open_from_composer(&s));
     let weak = popover.downgrade();
     state.composer.connect_destroy(move |_| {
         if let Some(popover) = weak.upgrade() {

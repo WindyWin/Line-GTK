@@ -63,6 +63,12 @@ Everything checked below is implemented in the current Line-GTK feature set. The
 - [x] Cache retention, per-chat message limits, granular cache clearing, diagnostics, and protocol-engine restart
 - [x] Experimental 1:1 voice calls behind an opt-in setting; they require QR login and may be unstable
 
+### Keyboard shortcuts
+
+Press **F1** or choose **Keyboard Shortcuts** from the conversation menu to see the full list. Use **Ctrl+K** to search chats and **Enter** to open the first match. **Alt+Up/Down** switches between visible chats, **Ctrl+L** focuses the message composer, and **Alt+End** jumps to the latest messages.
+
+Press **Esc** to dismiss the open poll, sticker picker, or other conversation panel and return to the chat.
+
 ### Not yet available
 
 These are native LINE features this client does not provide. The experimental voice-call option above is not a substitute for stable calling.

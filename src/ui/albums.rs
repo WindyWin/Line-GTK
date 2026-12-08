@@ -85,11 +85,6 @@ pub(super) struct AlbumUi {
     queue: RefCell<VecDeque<AlbumRequest>>,
 }
 
-pub(super) fn wire(state: &AppState) {
-    let s = state.clone();
-    state.album_btn.connect_clicked(move |_| open(&s));
-}
-
 pub(super) fn close(state: &AppState) {
     let ui = state.album_ui.borrow_mut().take();
     if let Some(ui) = ui {
@@ -99,7 +94,7 @@ pub(super) fn close(state: &AppState) {
     }
 }
 
-fn open(state: &AppState) {
+pub(super) fn open(state: &AppState) {
     if !*state.session_ready.borrow() {
         toast(state, &crate::i18n::t("still_restoring"));
         return;
@@ -257,6 +252,7 @@ fn open(state: &AppState) {
         }
         glib::Propagation::Proceed
     });
+    shortcuts::close_on_escape(&ui.window);
     let s = state.clone();
     let weak = Rc::downgrade(&ui);
     ui.all.connect_toggled(move |_| {

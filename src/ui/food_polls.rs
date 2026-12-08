@@ -162,6 +162,7 @@ fn open(state: &AppState, mid: &str) {
         }
         glib::Propagation::Proceed
     });
+    shortcuts::close_on_escape(&ui.window);
     for (button, method) in [
         (&ui.save, "food_poll_save"),
         (&ui.preview, "food_poll_preview"),

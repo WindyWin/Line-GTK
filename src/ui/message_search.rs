@@ -1,6 +1,8 @@
 use super::*;
 use std::cell::Cell;
 
+const SEARCH_ACTION: &str = "search-messages";
+
 pub(super) struct SearchUi {
     window: gtk::Window,
     entry: gtk::SearchEntry,
@@ -18,21 +20,36 @@ pub(super) struct SearchUi {
 }
 
 pub(super) fn wire(state: &AppState) {
+    let action = gio::SimpleAction::new(SEARCH_ACTION, None);
+    action.set_enabled(false);
     let s = state.clone();
-    state.message_search_btn.connect_clicked(move |_| open(&s));
-    let keys = gtk::EventControllerKey::new();
-    let s = state.clone();
-    keys.connect_key_pressed(move |_, key, _, modifiers| {
-        if modifiers.contains(gdk::ModifierType::CONTROL_MASK)
-            && matches!(key, gdk::Key::f | gdk::Key::F)
-            && s.stack.visible_child_name().as_deref() == Some("shell")
+    action.connect_activate(move |_, _| {
+        if s.stack.visible_child_name().as_deref() == Some("shell")
+            && s.window.visible_dialog().is_none()
         {
             open(&s);
-            return glib::Propagation::Stop;
         }
-        glib::Propagation::Proceed
     });
-    state.window.add_controller(keys);
+    state.window.add_action(&action);
+}
+
+pub(super) fn set_available(state: &AppState, available: bool) {
+    if let Some(action) = state
+        .window
+        .lookup_action(SEARCH_ACTION)
+        .and_downcast::<gio::SimpleAction>()
+    {
+        action.set_enabled(available);
+    }
+}
+
+pub(super) fn localize_header(state: &AppState) {
+    shortcuts::label_shortcut(
+        state,
+        &state.message_search_btn,
+        "message_search",
+        SEARCH_ACTION,
+    );
 }
 
 fn open(state: &AppState) {

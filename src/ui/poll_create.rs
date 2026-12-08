@@ -180,6 +180,7 @@ fn open(state: &AppState) {
         UI.with(|ui| ui.borrow_mut().take());
         glib::Propagation::Proceed
     });
+    shortcuts::close_on_escape(&window);
 
     UI.with(|slot| *slot.borrow_mut() = Some(ui.clone()));
     window.present();
