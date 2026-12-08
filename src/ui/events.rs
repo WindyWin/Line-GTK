@@ -1429,7 +1429,8 @@ pub(super) fn show_login(state: &AppState, hint: &str) {
     state.reader_avatars.borrow_mut().clear();
     read_position::reset(state);
     cache_boot::abort(state);
-    state.shared_media_btn.set_sensitive(false);
+    conversation_settings::set_header(state, None);
+    message_search::close(state);
     state.poll_create_btn.set_sensitive(false);
     poll_create::close();
     chat_snapshots::clear();

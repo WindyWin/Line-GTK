@@ -1,6 +1,17 @@
 # External GIF browser: implementation plan
 
-Status: proposal, 2026-11-27. This document plans the feature; application behavior is unchanged.
+Status: implemented 2026-12-07, with the decisions below. The sections after them are the original 2026-11-27 proposal, kept as background.
+
+## As built
+
+- Providers are KLIPY (GIFs, memes) and GIPHY (GIFs, stickers), each with a key the user creates. Keys are stored in the Secret Service.
+- Provider delivery was **not** approved. The project owner chose to download and upload the chosen file anyway, accepting that a provider may revoke a user's key.
+- Everything is in the GTK process (`src/gif_catalog.rs`, `src/ui/gif_picker.rs`), not the sidecar: no new RPCs or Deno permissions.
+- Result tiles animate when the animation setting is on. Pages of 24 load while scrolling, up to 20. Only tiles on or near the screen keep decoded frames; up to 32 MiB of downloaded previews stay in memory.
+- Choosing a tile stages it as a draft attachment; there is no separate preview step.
+- Google Images is a browser link only.
+- Not done: share and analytics events (no `customer_id` is sent), and `Retry-After` handling.
+- Unverified: search with a real key (including KLIPY's pagination field) and delivery to a LINE recipient.
 
 ## Intended behavior
 

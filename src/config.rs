@@ -1253,8 +1253,8 @@ thread_local! {
 
 const MOTION_CSS: &str = r#"
 @keyframes line-msg-in {
-  from { opacity: 0; margin-bottom: -10px; }
-  to   { opacity: 1; margin-bottom: 0; }
+  from { opacity: 0; }
+  to   { opacity: 1; }
 }
 @keyframes line-chat-bump {
   0%   { background-color: alpha(@accent_bg_color, 0.0); }

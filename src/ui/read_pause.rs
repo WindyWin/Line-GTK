@@ -95,7 +95,9 @@ pub(super) fn refresh_once_button(state: &AppState) {
     );
     state
         .read_once_btn
-        .set_label(&crate::i18n::t("mark_read_once"));
+        .update_property(&[gtk::accessible::Property::Label(&crate::i18n::t(
+            "mark_read_once",
+        ))]);
     state
         .read_once_btn
         .set_tooltip_text(Some(&crate::i18n::t("mark_read_once_tooltip")));

@@ -12,8 +12,10 @@ const PREDEFINED: [(&str, &str, &str); 6] = [
 ];
 const EMOJI: &str = "EMOJI";
 
+#[derive(Clone)]
 struct Slot {
     strip: gtk::Box,
+    chips: gtk::FlowBox,
     anchor: glib::WeakRef<gtk::Box>,
 }
 
@@ -202,15 +204,35 @@ fn pressed(button: &gtk::Button, selected: bool) {
 }
 
 pub(super) fn strip(state: &AppState, message: &MessageInfo, anchor: &gtk::Box) -> gtk::Box {
+    let chips = gtk::FlowBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .focusable(false)
+        .min_children_per_line(1)
+        .column_spacing(4)
+        .row_spacing(2)
+        .build();
     let strip = gtk::Box::builder()
         .spacing(4)
-        .halign(if message.mine {
-            gtk::Align::End
-        } else {
-            gtk::Align::Start
-        })
+        .valign(gtk::Align::Center)
         .css_classes(["line-reaction-strip"])
         .build();
+    let label = crate::i18n::t("reaction_list");
+    let details = gtk::Button::builder()
+        .icon_name("system-users-symbolic")
+        .tooltip_text(&label)
+        .action_name("win.show-reactions")
+        .action_target(&message.id.to_variant())
+        .valign(gtk::Align::Center)
+        .css_classes(["flat", "circular", "line-reaction-details"])
+        .build();
+    details.update_property(&[gtk::accessible::Property::Label(&label)]);
+    strip.append(&chips);
+    strip.append(&details);
+    let slot = Slot {
+        strip: strip.clone(),
+        chips,
+        anchor: anchor.downgrade(),
+    };
     if message.id.parse::<u128>().is_ok_and(|id| id > 0) {
         let id = message.id.clone();
         let s = state.clone();
@@ -248,29 +270,27 @@ pub(super) fn strip(state: &AppState, message: &MessageInfo, anchor: &gtk::Box) 
                 }
             }
         });
-        state.reactions.borrow_mut().slots.insert(
-            message.id.clone(),
-            Slot {
-                strip: strip.clone(),
-                anchor: anchor.downgrade(),
-            },
-        );
+        state
+            .reactions
+            .borrow_mut()
+            .slots
+            .insert(message.id.clone(), slot.clone());
     }
-    render(state, &strip, message);
+    render(state, &slot, message);
     strip
 }
 
-fn render(state: &AppState, strip: &gtk::Box, message: &MessageInfo) {
-    while let Some(child) = strip.first_child() {
-        if child.is::<gtk::Popover>() {
-            child.unparent();
-        } else {
-            strip.remove(&child);
-        }
+fn render(state: &AppState, slot: &Slot, message: &MessageInfo) {
+    while let Some(popover) = slot.strip.last_child().and_downcast::<gtk::Popover>() {
+        popover.unparent();
     }
+    slot.chips.remove_all();
     let account = self_mid(state);
     let groups = groups(&message.reactions);
-    strip.set_visible(!groups.is_empty());
+    // Avoid reserving column spacing for empty slots on short strips.
+    slot.chips
+        .set_max_children_per_line(groups.len().clamp(1, 8) as u32);
+    slot.strip.set_visible(!groups.is_empty());
     static TRACE_HISTORY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if *TRACE_HISTORY.get_or_init(|| {
         std::env::var_os("LINE_GTK_REACTION_HISTORY_TRACE").is_some_and(|value| value == "1")
@@ -355,31 +375,19 @@ fn render(state: &AppState, strip: &gtk::Box, message: &MessageInfo) {
                 show_list(&s, &id);
             }
         });
-        strip.append(&chip);
-    }
-    if strip.first_child().is_some() {
-        let label = crate::i18n::t("reaction_list");
-        let details = gtk::Button::builder()
-            .icon_name("system-users-symbolic")
-            .tooltip_text(&label)
-            .action_name("win.show-reactions")
-            .action_target(&message.id.to_variant())
-            .css_classes(["flat", "circular", "line-reaction-details"])
-            .build();
-        details.update_property(&[gtk::accessible::Property::Label(&label)]);
-        strip.append(&details);
+        slot.chips.append(
+            &gtk::FlowBoxChild::builder()
+                .focusable(false)
+                .child(&chip)
+                .build(),
+        );
     }
 }
 
 pub(super) fn refresh(state: &AppState, message: &MessageInfo) {
-    let strip = state
-        .reactions
-        .borrow()
-        .slots
-        .get(&message.id)
-        .map(|slot| slot.strip.clone());
-    if let Some(strip) = strip {
-        render(state, &strip, message);
+    let slot = state.reactions.borrow().slots.get(&message.id).cloned();
+    if let Some(slot) = slot {
+        render(state, &slot, message);
         state.message_list.queue_allocate();
     }
 }

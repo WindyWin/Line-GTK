@@ -230,6 +230,73 @@ fn fixture_image_viewer_context_menu_copies_full_image() {
 
 #[test]
 #[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
+fn fixture_cached_gif_plays_in_the_image_viewer() {
+    let (state, root) = fixture_state("cached-gif");
+    let original = root.join("1.jpg");
+    let thumb = root.join("1.thumb.jpg");
+    let mut encoder =
+        image::codecs::gif::GifEncoder::new(std::fs::File::create(&original).unwrap());
+    encoder
+        .set_repeat(image::codecs::gif::Repeat::Infinite)
+        .unwrap();
+    for color in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+        encoder
+            .encode_frame(image::Frame::from_parts(
+                image::RgbaImage::from_pixel(64, 64, image::Rgba(color)),
+                0,
+                0,
+                image::Delay::from_numer_denom_ms(200, 1),
+            ))
+            .unwrap();
+    }
+    drop(encoder);
+    let preview = Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, false, 8, 16, 16).unwrap();
+    preview.fill(0x00ff00ff);
+    preview.savev(&thumb, "jpeg", &[]).unwrap();
+
+    state.window.present();
+    let mut message = message(1);
+    message.content_type = "IMAGE".into();
+    message.image_path = Some(thumb.to_str().unwrap().into());
+    let sample = |animated| {
+        state.config.borrow_mut().animations = animated;
+        media::request_media_download(&state, &message, "open_viewer");
+        let viewer = visible_window(|window| window.has_css_class("line-media-viewer"));
+        let area = find(viewer.upcast_ref(), &|w| {
+            w.has_css_class("line-media-viewer-image")
+        })
+        .unwrap();
+        let renderer = gtk::gsk::CairoRenderer::new();
+        renderer.realize(None::<&gdk::Surface>).unwrap();
+        let paintable = gtk::WidgetPaintable::new(Some(&area));
+        let mut colors = std::collections::HashSet::new();
+        for _ in 0..4 {
+            settle();
+            let snapshot = gtk::Snapshot::new();
+            paintable.snapshot(&snapshot, area.width() as f64, area.height() as f64);
+            let texture = renderer.render_texture(snapshot.to_node().unwrap(), None);
+            let width = texture.width() as usize;
+            let height = texture.height() as usize;
+            let mut pixels = vec![0; width * height * 4];
+            texture.download(&mut pixels, width * 4);
+            let center = (height / 2 * width + width / 2) * 4;
+            colors.insert(<[u8; 4]>::try_from(&pixels[center..center + 4]).unwrap());
+        }
+        renderer.unrealize();
+        viewer.close();
+        colors
+    };
+    let animated = sample(true);
+    let still = sample(false);
+    assert_eq!(animated.len(), 2);
+    assert_eq!(still.len(), 1);
+    assert!(still.is_subset(&animated));
+    state.window.destroy();
+    let _ = state.sidecar.request("fixture_exit", None);
+}
+
+#[test]
+#[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
 fn fixture_file_preview_navigates_in_chat_order_and_ignores_late_downloads() {
     let (state, root) = fixture_state("file-preview");
     state.stack.set_visible_child_name("shell");
@@ -484,7 +551,7 @@ fn preview_arrow(window: &gtk::Window, icon: &str) -> gtk::Button {
     .unwrap()
 }
 
-pub(super) fn settle() {
+pub(in crate::ui) fn settle() {
     let context = glib::MainContext::default();
     let until = Instant::now() + Duration::from_millis(250);
     while Instant::now() < until {
@@ -550,7 +617,7 @@ fn message(id: u32) -> MessageInfo {
     serde_json::from_value(message_json(id)).unwrap()
 }
 
-pub(super) fn message_json(id: u32) -> serde_json::Value {
+pub(in crate::ui) fn message_json(id: u32) -> serde_json::Value {
     serde_json::json!({
         "id": id.to_string(), "from": "u-friend", "to": "c-fixture",
         "text": format!("Tin nhắn {id}"), "createdTime": 1700000000000_i64 + i64::from(id) * 1000,
@@ -558,18 +625,30 @@ pub(super) fn message_json(id: u32) -> serde_json::Value {
     })
 }
 
-fn screenshot(window: &impl IsA<gtk::Widget>, path: &std::path::Path) {
+pub(in crate::ui) fn screenshot(window: &impl IsA<gtk::Widget>, path: &std::path::Path) {
     let paintable = gtk::WidgetPaintable::new(Some(window));
-    let snapshot = gtk::Snapshot::new();
-    paintable.snapshot(&snapshot, window.width() as f64, window.height() as f64);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let node = loop {
+        let snapshot = gtk::Snapshot::new();
+        paintable.snapshot(&snapshot, window.width() as f64, window.height() as f64);
+        if let Some(node) = snapshot.to_node() {
+            break node;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "widget did not render"
+        );
+        window.queue_draw();
+        settle();
+    };
     let renderer = gtk::gsk::CairoRenderer::new();
     renderer.realize(None::<&gdk::Surface>).unwrap();
-    let texture = renderer.render_texture(snapshot.to_node().unwrap(), None);
+    let texture = renderer.render_texture(node, None);
     texture.save_to_png(path).unwrap();
     renderer.unrealize();
 }
 
-pub(super) fn fixture_state(tag: &str) -> (AppState, std::path::PathBuf) {
+pub(in crate::ui) fn fixture_state(tag: &str) -> (AppState, std::path::PathBuf) {
     use std::os::unix::fs::PermissionsExt;
     libadwaita::init().unwrap();
     let root = std::env::temp_dir().join(format!("linegtk-history-{tag}-{}", std::process::id()));
@@ -606,6 +685,323 @@ pub(super) fn fixture_state(tag: &str) -> (AppState, std::path::PathBuf) {
     *state.self_mid.borrow_mut() = Some("u-fixture".into());
     *state.current_chat.borrow_mut() = Some("c-fixture".into());
     (state, root)
+}
+
+#[test]
+#[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
+fn fixture_conversation_dates_and_composer() {
+    use chrono::TimeZone;
+
+    let (state, root) = fixture_state("conversation-design");
+    assert!(!state.poll_create_btn.is_sensitive());
+    state.config.borrow_mut().language = "en".into();
+    apply_ui_language(&state);
+    state.stack.set_visible_child_name("shell");
+    *state.session_ready.borrow_mut() = true;
+    let group: ChatInfo = serde_json::from_value(serde_json::json!({
+        "mid": "c-weekend", "name": "Weekend plans", "kind": "group",
+        "preview": "Perfect. Let’s meet at 10 by the main entrance.",
+    }))
+    .unwrap();
+    let direct: ChatInfo = serde_json::from_value(serde_json::json!({
+        "mid": "u-friend", "name": "Mina", "preview": "Thanks for the photos!",
+    }))
+    .unwrap();
+    apply_chats(&state, vec![group.clone(), direct.clone()], false);
+    open_chat(&state, &group);
+    let message = |id: u32, when: chrono::DateTime<chrono::Local>, text: &str, mine: bool| {
+        serde_json::from_value::<MessageInfo>(serde_json::json!({
+            "id": id.to_string(), "from": if mine {"u-fixture"} else {"u-friend"},
+            "to": group.mid, "text": text, "createdTime": when.timestamp_millis(),
+            "mine": mine, "contentType": "TEXT",
+        }))
+        .unwrap()
+    };
+    let before_midnight = chrono::Local
+        .with_ymd_and_hms(2025, 12, 31, 23, 55, 0)
+        .single()
+        .unwrap();
+    let after_midnight = before_midnight + chrono::Duration::minutes(15);
+    state
+        .sender_names
+        .borrow_mut()
+        .insert("u-friend".into(), "Mina".into());
+    apply_messages(
+        &state,
+        vec![
+            message(2, before_midnight, "Should we meet at the station?", false),
+            message(
+                3,
+                after_midnight,
+                "Happy New Year! The station works for me.",
+                true,
+            ),
+            message(
+                4,
+                after_midnight + chrono::Duration::minutes(4),
+                "Perfect. Let’s meet at 10 by the main entrance.",
+                false,
+            ),
+        ],
+    );
+    state.window.set_default_size(940, 700);
+    state.window.present();
+    settle();
+    state.history.borrow_mut().armed = false;
+    apply_older(
+        &state,
+        vec![message(
+            1,
+            before_midnight - chrono::Duration::minutes(3),
+            "I'm free on Saturday.",
+            true,
+        )],
+        true,
+    );
+    settle();
+
+    let list = state.message_list.widget();
+    let model = list.model().unwrap();
+    let dates: Vec<_> = (0..model.n_items())
+        .filter_map(|index| {
+            let item = model.item(index)?.downcast::<glib::BoxedAnyObject>().ok()?;
+            let row = item.borrow::<gtk::Widget>();
+            find(&row, &|widget| widget.has_css_class("line-day-sep"))
+                .and_downcast::<gtk::Label>()
+                .map(|label| label.text())
+        })
+        .collect();
+    assert_eq!(dates, ["Wed, Dec 31, 2025", "Thu, Jan 1, 2026"]);
+    let row = state.message_rows.borrow()["4"].clone();
+    let time = find(row.upcast_ref(), &|w| w.has_css_class("line-msg-time")).unwrap();
+    assert_eq!(
+        time.tooltip_text().as_deref(),
+        Some("Thu, Jan 1, 2026 · 12:14 AM")
+    );
+
+    let icons = gtk::IconTheme::for_display(&gdk::Display::default().unwrap());
+    for button in [
+        &state.attach_btn,
+        &state.poll_create_btn,
+        &state.composer_emoji,
+        &state.mention_btn,
+        &state.sticker_btn,
+        &state.mic_btn,
+        &state.record_send_btn,
+    ] {
+        assert!(icons.has_icon(&button.icon_name().unwrap()));
+        assert!(button.tooltip_text().is_some());
+    }
+    assert!(state.mention_btn.is_mapped());
+    assert!(state.poll_create_btn.is_mapped());
+    assert!(state.poll_create_btn.is_sensitive());
+    assert!(state.poll_create_btn.is_ancestor(&state.composer_row));
+    let (key, mods) = gtk::accelerator_parse("<Control><Shift>p").unwrap();
+    assert_eq!(
+        state.poll_create_btn.tooltip_text().unwrap(),
+        format!("Create poll ({})", gtk::accelerator_get_label(key, mods))
+    );
+    let style = libadwaita::StyleManager::default();
+    style.set_color_scheme(libadwaita::ColorScheme::ForceLight);
+    state.message_scroll.vadjustment().set_value(0.0);
+    settle();
+    assert!(state.read_pause_label.is_mapped());
+    assert!(!state.status.text().contains(&group.name));
+    screenshot(&state.window, &root.join("conversation-light.png"));
+
+    style.set_color_scheme(libadwaita::ColorScheme::ForceDark);
+    state.window.set_default_size(720, 700);
+    settle();
+    state.sidebar_paned.set_position(359);
+    settle();
+    assert_eq!(state.window.width(), WINDOW_MIN_W);
+    assert!(!state.read_pause_label.is_mapped());
+    assert!(state.read_pause_switch.is_mapped());
+    let fits = |button: &gtk::Button| {
+        let bounds = button.compute_bounds(&state.window).unwrap();
+        assert!(
+            bounds.x() + bounds.width() <= state.window.width() as f32,
+            "button extends beyond the window: {bounds:?}"
+        );
+    };
+    state.message_scroll.vadjustment().set_value(0.0);
+    settle();
+    screenshot(&state.window, &root.join("conversation-dark.png"));
+    fits(&state.poll_create_btn);
+    fits(&state.send_btn);
+    let adjustment = state.message_scroll.vadjustment();
+    adjustment.set_value(adjustment.upper() - adjustment.page_size());
+    settle();
+    assert!(time.is_mapped());
+    let clock = time.compute_bounds(&state.window).unwrap();
+    assert!(
+        clock.x() + clock.width() <= state.window.width() as f32,
+        "timestamp extends beyond the window: {clock:?}"
+    );
+    state.composer_stack.set_visible_child_name("record");
+    settle();
+    fits(&state.record_send_btn);
+    state.composer_stack.set_visible_child_name("compose");
+    settle();
+
+    state.composer.set_text("Hi 👋there");
+    state.composer.set_position(4);
+    state.poll_create_btn.emit_clicked();
+    let poll = visible_window(|win| win.title().as_deref() == Some("Create poll"));
+    assert!(poll.is_modal());
+    assert_eq!(
+        poll.transient_for().as_ref(),
+        Some(state.window.upcast_ref())
+    );
+    poll.close();
+    settle();
+    assert_eq!(state.composer.text(), "Hi 👋there");
+    assert_eq!(state.composer.position(), 4);
+
+    state.mention_btn.emit_clicked();
+    assert_eq!(state.composer.text(), "Hi 👋 @ there");
+    assert_eq!(state.composer.position(), 6);
+    assert!(mentions::suggestions_yield(&state));
+    state.mention_btn.emit_clicked();
+    assert_eq!(state.composer.text(), "Hi 👋 @ there");
+
+    open_chat(&state, &direct);
+    assert!(!state.mention_btn.is_visible());
+    assert!(state.poll_create_btn.is_sensitive());
+    assert!(state.composer.text().is_empty());
+    state.window.destroy();
+    let _ = state.sidecar.request("fixture_exit", None);
+    println!("Conversation screenshots are in {}", root.display());
+}
+
+#[test]
+#[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
+fn fixture_compact_message_metadata() {
+    let (state, root) = fixture_state("compact-message");
+    state.stack.set_visible_child_name("shell");
+    *state.session_ready.borrow_mut() = true;
+    state.chat_title.set_text("Weekend plans");
+    set_msg_state(&state, "list", None);
+    state
+        .sender_names
+        .borrow_mut()
+        .insert("u-friend".into(), "Mina".into());
+    let reaction = |from: &str, kind: &str| crate::protocol::MessageReaction {
+        from: from.into(),
+        at: 0,
+        kind: kind.into(),
+        emoji: None,
+        resource_type: None,
+        version: None,
+    };
+    let mut incoming = message(1);
+    incoming.text = "Cảm ơn, hẹn gặp mọi người ở ga nhé!".into();
+    incoming.reactions = vec![reaction("u-fixture", "LOVE")];
+    let mut outgoing = message(2);
+    outgoing.from = "u-fixture".into();
+    outgoing.mine = true;
+    outgoing.text = "Mình sẽ đến lúc 7 giờ.".into();
+    outgoing.reactions = vec![reaction("u-friend", "NICE")];
+    append_message(&state, &incoming, false);
+    append_message(&state, &outgoing, false);
+    state
+        .peer_reads
+        .borrow_mut()
+        .observe("c-fixture", "u-friend", "2", "u-fixture");
+    refresh_read_labels(&state);
+    state.window.set_default_size(940, 650);
+    state.window.present();
+    settle();
+
+    let incoming_row = state.message_rows.borrow()["1"].clone();
+    let outgoing_row = state.message_rows.borrow()["2"].clone();
+    let child = |row: &gtk::Box, class: &str| {
+        find(row.upcast_ref(), &|widget| widget.has_css_class(class)).unwrap()
+    };
+    let bounds = |widget: &gtk::Widget| {
+        assert!(widget.is_mapped());
+        widget.compute_bounds(&state.window).unwrap()
+    };
+    let center_y = |rect: gtk::graphene::Rect| rect.y() + rect.height() / 2.0;
+    let right = |rect: gtk::graphene::Rect| rect.top_right().x();
+    let time = child(&incoming_row, "line-msg-time");
+    let strip = child(&incoming_row, "line-reaction-strip");
+    let bubble = child(&incoming_row, "line-bubble");
+    let reply = child(&incoming_row, "line-reply-button");
+    let react = child(&incoming_row, "line-react-button");
+    assert!((center_y(bounds(&time)) - center_y(bounds(&strip))).abs() <= 1.0);
+    assert!(bounds(&time).x() >= right(bounds(&strip)));
+    assert!((center_y(bounds(&bubble)) - center_y(bounds(&reply))).abs() <= 1.0);
+    assert!((center_y(bounds(&bubble)) - center_y(bounds(&react))).abs() <= 1.0);
+    let status = child(&outgoing_row, "line-msg-status");
+    let readers = child(&outgoing_row, "line-readers");
+    let outgoing_strip = child(&outgoing_row, "line-reaction-strip");
+    let outgoing_bubble = child(&outgoing_row, "line-bubble");
+    assert!((center_y(bounds(&status)) - center_y(bounds(&outgoing_strip))).abs() <= 1.0);
+    assert!((right(bounds(&readers)) - right(bounds(&outgoing_bubble))).abs() <= 1.0);
+
+    let details = child(&incoming_row, "line-reaction-details")
+        .downcast::<gtk::Button>()
+        .unwrap();
+    let chip = child(&incoming_row, "line-reaction-chip");
+    assert!((bounds(details.upcast_ref()).x() - right(bounds(&chip)) - 4.0).abs() <= 1.0);
+    assert!(chip.grab_focus());
+    assert!(state.window.child_focus(gtk::DirectionType::TabForward));
+    assert!(details.has_focus());
+    details.emit_clicked();
+    settle();
+    let popover = child(&incoming_row, "line-reaction-list")
+        .downcast::<gtk::Popover>()
+        .unwrap();
+    assert!(popover.is_mapped());
+    popover.popdown();
+    settle();
+
+    react.downcast::<gtk::Button>().unwrap().emit_clicked();
+    settle();
+    let picker = child(&incoming_row, "line-reaction-picker")
+        .downcast::<gtk::Popover>()
+        .unwrap();
+    assert!(picker.is_mapped());
+    picker.popdown();
+    settle();
+
+    let style = libadwaita::StyleManager::default();
+    style.set_color_scheme(libadwaita::ColorScheme::ForceLight);
+    reply.grab_focus();
+    settle();
+    screenshot(&state.window, &root.join("compact-message-light.png"));
+
+    style.set_color_scheme(libadwaita::ColorScheme::ForceDark);
+    state.window.set_default_size(WINDOW_MIN_W, 650);
+    settle();
+    state.sidebar_paned.set_position(359);
+    assert_eq!(state.window.width(), WINDOW_MIN_W);
+    let reacted_kinds = ["NICE", "FUN", "AMAZING", "SAD", "OMG", "EMOJI"];
+    for (index, kind) in reacted_kinds.into_iter().enumerate() {
+        let mid = format!("u-reactor-{index}");
+        let mut added = reaction(&mid, kind);
+        if kind == "EMOJI" {
+            added.emoji = Some("5ac1bfd5040ab15980c9b435_001".into());
+        }
+        reactions::apply(&state, "u-fixture", "c-fixture", "1", &mid, Some(added));
+    }
+    settle();
+    assert!(bounds(&strip).height() > bounds(&child(&incoming_row, "line-reaction-chip")).height());
+    assert!(right(bounds(&time)) <= state.window.width() as f32);
+    assert!((center_y(bounds(&bubble)) - center_y(bounds(&reply))).abs() <= 1.0);
+    screenshot(&state.window, &root.join("compact-message-dark.png"));
+
+    for index in 0..reacted_kinds.len() {
+        let mid = format!("u-reactor-{index}");
+        reactions::apply(&state, "u-fixture", "c-fixture", "1", &mid, None);
+    }
+    reactions::apply(&state, "u-fixture", "c-fixture", "1", "u-fixture", None);
+    settle();
+    assert!(!strip.is_visible());
+    assert!((bounds(&time).x() - bounds(&bubble).x()).abs() <= 1.0);
+    state.window.destroy();
+    let _ = state.sidecar.request("fixture_exit", None);
 }
 
 #[test]

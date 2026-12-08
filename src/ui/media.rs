@@ -1,4 +1,5 @@
 use super::*;
+use gdk_pixbuf::{PixbufAnimation, prelude::PixbufAnimationExt};
 
 pub(super) fn suggest_media_name(msg: &MessageInfo) -> String {
     if let Some(n) = msg
@@ -36,7 +37,9 @@ pub(super) fn image_looks_low_res(path: &str) -> bool {
     }
     // Only the header is read; decoding a full photo just to size it is costly.
     match gdk_pixbuf::Pixbuf::file_info(path) {
-        Some((_, width, height)) => width <= 512 && height <= 512,
+        Some((format, width, height)) => {
+            format.name().as_deref() != Some("gif") && width <= 512 && height <= 512
+        }
         None => false,
     }
 }
@@ -729,7 +732,17 @@ pub(super) fn append_image_viewer(
         points: Vec<(f64, f64)>,
     }
 
-    let Ok(base_pixbuf) = gdk_pixbuf::Pixbuf::from_file(path) else {
+    let animation = if state.config.borrow().animations && crate::sticker_anim::is_gif_file(path) {
+        PixbufAnimation::from_file(path).ok()
+    } else {
+        None
+    };
+    let Some(base_pixbuf) = animation
+        .as_ref()
+        .and_then(|animation| animation.static_image())
+        .and_then(|frame| frame.copy())
+        .or_else(|| Pixbuf::from_file(path).ok())
+    else {
         let label = gtk::Label::builder()
             .label(crate::i18n::t("media_unsupported_preview"))
             .css_classes(["dim-label"])
@@ -893,6 +906,21 @@ pub(super) fn append_image_viewer(
         .valign(gtk::Align::Fill)
         .css_classes(["line-media-viewer-image"])
         .build();
+    let animation_iter = animation
+        .filter(|animation| !animation.is_static_image())
+        .map(|animation| animation.iter(None));
+    if let Some(iter) = animation_iter.clone() {
+        area.add_tick_callback(move |area, _| {
+            if iter.advance(std::time::SystemTime::now()) {
+                area.queue_draw();
+            }
+            if iter.delay_time().is_some() {
+                glib::ControlFlow::Continue
+            } else {
+                glib::ControlFlow::Break
+            }
+        });
+    }
     area.set_cursor_from_name(Some("grab"));
     area.set_draw_func({
         let pixbuf = pixbuf.clone();
@@ -937,6 +965,8 @@ pub(super) fn append_image_viewer(
                     if let Some((x, y, w, h)) =
                         image_viewport_rect((nat_w, nat_h), (width, height), (ox, oy), z)
                     {
+                        let frame = animation_iter.as_ref().map(|iter| iter.pixbuf());
+                        let pixbuf = frame.as_ref().unwrap_or(&pixbuf);
                         pixbuf.scale(dest, x, y, w, h, ox, oy, z, z, interp);
                     }
                     gdk::prelude::GdkCairoContextExt::set_source_pixbuf(cr, dest, 0.0, 0.0);
@@ -2205,8 +2235,7 @@ pub(super) fn pump_media_queue(state: &AppState) {
 
     // Keep the "Loading…" label until decode succeeds.
     let max_px = if is_sticker { 128 } else { 320 };
-    let animate = state.config.borrow().animations
-        && (is_sticker || image_path.to_ascii_lowercase().ends_with(".gif"));
+    let animate = state.config.borrow().animations;
     let state2 = state.clone();
     let bubble2 = bubble.clone();
     let message_id2 = message_id.clone();

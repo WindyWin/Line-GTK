@@ -4,6 +4,20 @@ fn ui() -> Ui {
     UI.with(|slot| slot.borrow().clone().unwrap())
 }
 
+fn menu_labels(state: &AppState) -> Vec<String> {
+    let menu = state.conversation_menu.menu_model().unwrap();
+    (0..menu.n_items())
+        .filter_map(|index| menu.item_link(index, "section"))
+        .flat_map(|section| {
+            (0..section.n_items()).filter_map(move |index| {
+                section
+                    .item_attribute_value(index, "label", None)?
+                    .get::<String>()
+            })
+        })
+        .collect()
+}
+
 fn settle() {
     let until = std::time::Instant::now() + std::time::Duration::from_millis(180);
     while std::time::Instant::now() < until {
@@ -67,6 +81,8 @@ fn group_settings_picker_refresh_failure_and_stale_responses() {
         .build();
     app.register(None::<&gio::Cancellable>).unwrap();
     let state = super::super::build_ui(&app, root.clone(), root.join("data"), false).unwrap();
+    assert_eq!(menu_labels(&state), ["Albums", "Keyboard Shortcuts"]);
+    assert!(!state.message_search_btn.is_sensitive());
     *state.self_mid.borrow_mut() = Some("u-self".into());
     *state.session_ready.borrow_mut() = true;
     let chat: ChatInfo = serde_json::from_value(serde_json::json!({
@@ -82,7 +98,30 @@ fn group_settings_picker_refresh_failure_and_stale_responses() {
     state.window.present();
     prepare_chat_header(&state, &chat);
 
-    state.conversation_settings_btn.emit_clicked();
+    assert!(
+        state
+            .conversation_menu
+            .popover()
+            .unwrap()
+            .is::<gtk::PopoverMenu>()
+    );
+    assert_eq!(
+        menu_labels(&state),
+        [
+            "Search messages",
+            "Shared media",
+            "Albums",
+            "Members",
+            "Conversation settings",
+            "Keyboard Shortcuts"
+        ]
+    );
+    gtk::prelude::WidgetExt::activate_action(
+        &state.window,
+        "win.current-conversation-settings",
+        None,
+    )
+    .unwrap();
     let settings = gtk::Window::list_toplevels()
         .into_iter()
         .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
@@ -97,8 +136,29 @@ fn group_settings_picker_refresh_failure_and_stale_responses() {
     libadwaita::prelude::ActionRowExt::activate(&members_link);
     assert_eq!(ui().pages.visible_child_name().as_deref(), Some("roster"));
     close();
-    assert!(state.group_members_btn.is_visible());
-    state.group_members_btn.emit_clicked();
+    state.conversation_menu.popup();
+    let popover = state.conversation_menu.popover().unwrap();
+    let icons: Vec<_> = descendants(&popover)
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Image>().ok())
+        .filter(|image| image.is_visible())
+        .filter_map(|image| image.icon_name())
+        .collect();
+    assert_eq!(
+        icons,
+        [
+            "system-search-symbolic",
+            "image-x-generic-symbolic",
+            "view-grid-symbolic",
+            "system-users-symbolic",
+            "emblem-system-symbolic",
+            "preferences-desktop-keyboard-shortcuts-symbolic"
+        ]
+    );
+    let theme = gtk::IconTheme::for_display(&gtk::prelude::WidgetExt::display(&popover));
+    assert!(icons.iter().all(|icon| theme.has_icon(icon)));
+    gtk::prelude::WidgetExt::activate_action(&state.window, "win.current-group-members", None)
+        .unwrap();
     let first_generation = ui().generation;
 
     let mut people = vec![
@@ -131,10 +191,7 @@ fn group_settings_picker_refresh_failure_and_stale_responses() {
     let roster = ui();
     assert_eq!(roster.member_tab.title().as_deref(), Some("Members (39)"));
     assert_eq!(roster.pending_tab.title().as_deref(), Some("Pending (1)"));
-    assert_eq!(
-        state.group_members_btn.label().as_deref(),
-        Some("Members (39)")
-    );
+    assert!(menu_labels(&state).contains(&"Members (39)".to_string()));
     settle();
     assert!(
         gtk::prelude::GtkWindowExt::focus(&roster.window)
@@ -304,7 +361,9 @@ fn group_settings_picker_refresh_failure_and_stale_responses() {
     );
     assert_eq!(state.composer.position(), 11);
 
-    state.group_members_btn.emit_clicked();
+    state.conversation_menu.popup();
+    gtk::prelude::WidgetExt::activate_action(&state.window, "win.current-group-members", None)
+        .unwrap();
     assert_ne!(ui().generation, first_generation);
     respond(Request::Details, true, &details);
     assert!(!ui().loaded.get());
@@ -334,7 +393,18 @@ fn group_settings_picker_refresh_failure_and_stale_responses() {
         .unwrap()
         .emit_clicked();
     assert_eq!(state.current_chat.borrow().as_deref(), Some("u-member"));
-    assert!(!state.group_members_btn.is_visible());
+    state.conversation_menu.popup();
+    assert_eq!(
+        menu_labels(&state),
+        [
+            "Search messages",
+            "Shared media",
+            "Albums",
+            "Conversation settings",
+            "Keyboard Shortcuts"
+        ]
+    );
+    state.conversation_menu.popdown();
     assert!(UI.with(|slot| slot.borrow().is_none()));
     state.window.destroy();
 }

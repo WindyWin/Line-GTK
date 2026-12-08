@@ -436,7 +436,8 @@ impl VirtualMessageList {
             let row = self
                 .item_at(index as u32)
                 .filter(|row| row.is_mapped() && !row.has_css_class("line-day-sep-row"))?;
-            let rect = row.compute_bounds(&self.view)?;
+            // GTK scrolls the list item, which also includes the row's CSS margins.
+            let rect = row.parent()?.compute_bounds(&self.view)?;
             Some((index, rect.y(), rect.y() + rect.height()))
         });
         if let Some(index) = first_fully_visible(rows, height) {

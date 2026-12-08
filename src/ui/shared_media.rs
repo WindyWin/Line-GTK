@@ -255,18 +255,7 @@ pub(super) fn open(state: &AppState) {
             }
         }
     });
-    let keys = gtk::EventControllerKey::new();
-    let weak = Rc::downgrade(&ui);
-    keys.connect_key_pressed(move |_, key, _, _| {
-        if key == gdk::Key::Escape {
-            if let Some(ui) = weak.upgrade() {
-                ui.window.close();
-            }
-            return glib::Propagation::Stop;
-        }
-        glib::Propagation::Proceed
-    });
-    ui.window.add_controller(keys);
+    shortcuts::close_on_escape(&ui.window);
     // Polling also recovers a coalesced/missed change notification without
     // retaining widgets or decoded textures for the complete disk index.
     let s = state.clone();

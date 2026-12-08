@@ -13,25 +13,144 @@ pub(super) fn close() {
 
 pub(super) fn set_header(state: &AppState, chat: Option<&ChatInfo>) {
     state.group_member_count.set(None);
-    state
-        .group_members_btn
-        .set_visible(chat.is_some_and(|chat| chat.mid.starts_with('c')));
-    localize_header(state);
+    state.conversation_menu.popdown();
+    message_search::set_available(state, chat.is_some());
+    set_menu(state, chat.map(|chat| chat.mid.as_str()));
 }
 
 pub(super) fn update_count(state: &AppState, chat_mid: &str, count: usize) {
     if state.current_chat.borrow().as_deref() == Some(chat_mid) {
         state.group_member_count.set(Some(count));
-        localize_header(state);
+        set_menu(state, Some(chat_mid));
     }
 }
 
 pub(super) fn localize_header(state: &AppState) {
-    let label = state.group_member_count.get().map_or_else(
+    let label = crate::i18n::t("conversation_actions");
+    state.conversation_menu.set_tooltip_text(Some(&label));
+    state
+        .conversation_menu
+        .update_property(&[gtk::accessible::Property::Label(&label)]);
+    set_menu(state, state.current_chat.borrow().as_deref());
+}
+
+fn set_menu(state: &AppState, chat_mid: Option<&str>) {
+    let members = state.group_member_count.get().map_or_else(
         || crate::i18n::t("group_members"),
         |count| crate::i18n::tf("group_members_count", &[("n", &count.to_string())]),
     );
-    state.group_members_btn.set_label(&label);
+    let content = [
+        (
+            chat_mid.is_some(),
+            crate::i18n::t("message_search"),
+            "win.search-messages",
+            "system-search-symbolic",
+        ),
+        (
+            chat_mid.is_some(),
+            crate::i18n::t("shared_media"),
+            "win.current-shared-media",
+            "image-x-generic-symbolic",
+        ),
+        (
+            true,
+            crate::i18n::t("albums"),
+            "win.current-albums",
+            "view-grid-symbolic",
+        ),
+    ];
+    let options = [
+        (
+            chat_mid.is_some_and(|mid| mid.starts_with('c')),
+            members,
+            "win.current-group-members",
+            "system-users-symbolic",
+        ),
+        (
+            chat_mid.is_some(),
+            crate::i18n::t("conversation_settings"),
+            "win.current-conversation-settings",
+            "emblem-system-symbolic",
+        ),
+    ];
+    let help = [(
+        true,
+        crate::i18n::t("keyboard_shortcuts"),
+        "win.keyboard-shortcuts",
+        "preferences-desktop-keyboard-shortcuts-symbolic",
+    )];
+    let menu = gio::Menu::new();
+    let mut rows = Vec::new();
+    for entries in [content.as_slice(), options.as_slice(), help.as_slice()] {
+        let section = gio::Menu::new();
+        for (_, label, action, icon) in entries.iter().filter(|entry| entry.0) {
+            let item = gio::MenuItem::new(Some(label), Some(action));
+            item.set_attribute_value("custom", Some(&action.to_variant()));
+            section.append_item(&item);
+            rows.push((label.as_str(), *action, *icon));
+        }
+        if section.n_items() > 0 {
+            menu.append_section(None, &section);
+        }
+    }
+    state.conversation_menu.set_menu_model(Some(&menu));
+    let popover = state
+        .conversation_menu
+        .popover()
+        .and_downcast::<gtk::PopoverMenu>()
+        .expect("MenuButton creates a PopoverMenu from a menu model");
+    // Custom slots let each row display both an icon and a label.
+    for (label, action, icon) in rows {
+        let row = menu_row(state, label, action, icon);
+        row.connect_clicked(glib::clone!(
+            #[weak]
+            popover,
+            move |_| popover.popdown()
+        ));
+        popover.add_child(&row, action);
+    }
+}
+
+fn menu_row(state: &AppState, label: &str, action: &str, icon: &str) -> gtk::Button {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    row.append(
+        &gtk::Image::builder()
+            .icon_name(icon)
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .build(),
+    );
+    row.append(
+        &gtk::Label::builder()
+            .label(label)
+            .hexpand(true)
+            .xalign(0.0)
+            .build(),
+    );
+    let button = gtk::Button::builder()
+        .child(&row)
+        .action_name(action)
+        .accessible_role(gtk::AccessibleRole::MenuItem)
+        .css_classes(["flat", "line-conversation-menu-item"])
+        .build();
+    button.update_property(&[gtk::accessible::Property::Label(label)]);
+    if let Some((key, modifiers)) = state
+        .app
+        .accels_for_action(action)
+        .first()
+        .and_then(gtk::accelerator_parse)
+    {
+        let accelerator = gtk::accelerator_get_label(key, modifiers);
+        button.update_property(&[gtk::accessible::Property::KeyShortcuts(&accelerator)]);
+        row.append(
+            &gtk::Label::builder()
+                .label(accelerator)
+                .accessible_role(gtk::AccessibleRole::Presentation)
+                .css_classes(["line-conversation-menu-shortcut"])
+                .margin_start(12)
+                .build(),
+        );
+    }
+    button
 }
 
 fn shortcut(group: &libadwaita::PreferencesGroup, key: &str, action: impl Fn() + 'static) {
@@ -56,6 +175,22 @@ pub(super) fn wire(state: &AppState) {
         }
     });
     state.window.add_action(&action);
+
+    for (name, open) in [
+        ("current-shared-media", shared_media::open as fn(&AppState)),
+        ("current-albums", albums::open),
+    ] {
+        let action = gio::SimpleAction::new(name, None);
+        let s = state.clone();
+        action.connect_activate(move |_, _| {
+            if s.stack.visible_child_name().as_deref() == Some("shell")
+                && s.window.visible_dialog().is_none()
+            {
+                open(&s);
+            }
+        });
+        state.window.add_action(&action);
+    }
 
     for (name, open) in [
         ("current-conversation-settings", open as fn(&AppState, &str)),
@@ -187,7 +322,7 @@ fn open(state: &AppState, mid: &str) {
             let s = state.clone();
             shortcut(&general, "albums", move || {
                 close();
-                s.album_btn.emit_clicked();
+                albums::open(&s);
             });
         }
     }
@@ -206,16 +341,7 @@ fn open(state: &AppState, mid: &str) {
         close();
         glib::Propagation::Stop
     });
-    let keys = gtk::EventControllerKey::new();
-    keys.connect_key_pressed(|_, key, _, _| {
-        if key == gdk::Key::Escape {
-            close();
-            glib::Propagation::Stop
-        } else {
-            glib::Propagation::Proceed
-        }
-    });
-    window.add_controller(keys);
+    shortcuts::close_on_escape(&window);
     WINDOW.with(|slot| *slot.borrow_mut() = Some(window.clone()));
     window.present();
 }

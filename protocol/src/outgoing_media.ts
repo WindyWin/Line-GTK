@@ -52,7 +52,7 @@ export type OutgoingMediaRuntime = {
   refetchMessageData: (
     chatMid: string,
     messageId: string,
-    opts?: { allowNonImage?: boolean },
+    opts?: { allowNonImage?: boolean; allowOlder?: boolean },
   ) => Promise<{ buf: Uint8Array; mime: string } | null>;
   uiMediaPath: (id: string, path: string) => Promise<string | null>;
   isPreviewOrThumbImage: (path: string) => Promise<boolean>;
@@ -782,10 +782,10 @@ export function createOutgoingMedia(runtime: OutgoingMediaRuntime) {
 
       // Reuse local full media when already cached.
       const localCandidates = [
+        fullDest(messageId, "gif"),
         fullDest(messageId, "jpg"),
         fullDest(messageId, "png"),
         fullDest(messageId, "webp"),
-        fullDest(messageId, "gif"),
         mediaDest(messageId, "mp4"),
         mediaDest(messageId, "webm"),
         mediaDest(messageId, "m4a"),
@@ -811,9 +811,11 @@ export function createOutgoingMedia(runtime: OutgoingMediaRuntime) {
           if (hintCt === "VIDEO" && !await cachedVideo(hit)) continue;
           if (hintCt === "IMAGE") {
             // Skip polluted preview files that were cached into mediaDest.
-            if (await isPreviewOrThumbImage(hit)) continue;
+            if (!await existingImage(hit) || await isPreviewOrThumbImage(hit)) {
+              continue;
+            }
           }
-          if (st.size >= 256) {
+          if (hintCt === "IMAGE" || st.size >= 256) {
             ok(id, {
               path: hit,
               fileName: fileName || hit.split("/").pop() || messageId,
@@ -828,6 +830,7 @@ export function createOutgoingMedia(runtime: OutgoingMediaRuntime) {
 
       const got = await refetchMessageData(chatMid, messageId, {
         allowNonImage: true,
+        allowOlder: hintCt === "IMAGE",
       });
       if (!got || got.buf.length < 32) {
         fail(id, "download_failed");

@@ -457,3 +457,88 @@ Deno.test("older pages get only the kept copies inside their time window; the ne
     await Deno.remove(dir, { recursive: true });
   }
 });
+
+const PHOTO = new Uint8Array([0xff, 0xd8, 0xff, ...new Array(64).fill(9)]);
+const photo = (id = "100"): Json => ({
+  ...message(id),
+  contentType: "IMAGE",
+  text: "[Image]",
+});
+
+async function photoFixture(dir: string) {
+  const source = `${dir}/downloaded.jpg`;
+  await Deno.writeFile(source, PHOTO);
+  let downloaded: string | null = source;
+  const keep = createRetainedUnsent({
+    dataDir: dir,
+    enabled: () => true,
+    selfMid: () => "u-self",
+    cacheKey: KEY,
+    normType: (value: unknown) => String(value ?? "NONE").toUpperCase(),
+    peekDisk: () => Promise.resolve(undefined),
+    peekPhoto: () => Promise.resolve(downloaded),
+  });
+  return {
+    keep,
+    source,
+    missing: () => downloaded = null,
+    master: `${dir}/retained-unsent-photos-u-self/u-peer-100.bin`,
+  };
+}
+
+Deno.test("a downloaded photo is kept encrypted and shown after the cache loses it", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const f = await photoFixture(dir);
+    f.keep.observe("u-peer", [photo()]);
+    const kept = (await f.keep.capture("u-self", "u-peer", "100"))!;
+    assertEquals(kept.unsentRetained, true);
+    assertEquals(kept.imagePath, kept.filePath);
+    assert(String(kept.imagePath).endsWith(".full.jpg"));
+    assert(!Buffer.from(await Deno.readFile(f.master)).includes(PHOTO));
+
+    await Deno.remove(f.source);
+    await f.keep.wipeViews();
+    assert(!await exists(String(kept.imagePath)));
+    const [shown] = await f.keep.merge("u-self", "u-peer", [], true);
+    assertEquals(await Deno.readFile(String(shown.imagePath)), PHOTO);
+
+    await f.keep.clearAccount("u-self");
+    assert(!await exists(f.master));
+    assert(!await exists(String(shown.imagePath)));
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("a photo that was never downloaded is not kept", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const f = await photoFixture(dir);
+    f.missing();
+    f.keep.observe("u-peer", [photo()]);
+    assertEquals(
+      await f.keep.capture("u-self", "u-peer", "100"),
+      undefined,
+    );
+    assertEquals(await f.keep.has("u-self", "u-peer", "100"), false);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("clearing the media cache removes kept photos and leaves kept text", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const f = await photoFixture(dir);
+    f.keep.observe("u-peer", [photo(), message("101", 101)]);
+    await f.keep.capture("u-self", "u-peer", "100");
+    await f.keep.capture("u-self", "u-peer", "101");
+    await f.keep.clearPhotos();
+    assert(!await exists(f.master));
+    const shown = await f.keep.merge("u-self", "u-peer", [], true);
+    assertEquals(shown.map((m) => m.id), ["101"]);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});

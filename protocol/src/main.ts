@@ -580,6 +580,10 @@ const retainedUnsent = createRetainedUnsent({
   selfMid: () => authDead ? "" : myMid(),
   cacheKey,
   normType,
+  peekPhoto: async (id) =>
+    await existingFullImage(id) ?? await existingImage(thumbDest(id)) ??
+      await existingImage(mediaDest(id)) ??
+      await existingImage(mediaDest(id, "png")),
   peekDisk: async (account, chat, id) => {
     try {
       const raw = await readMessageFile(msgDiskDir, chat, cacheKey);
@@ -594,6 +598,10 @@ const retainedUnsent = createRetainedUnsent({
     }
   },
 });
+
+await retainedUnsent.wipeViews().catch((error) =>
+  console.error("[retained-unsent]", error)
+);
 
 const unsends = createUnsendService({
   getClient: () => authDead ? null : client,
@@ -1159,41 +1167,60 @@ async function e2eeFileName(
 async function refetchMessageData(
   chatMid: string,
   messageId: string,
-  opts: { allowNonImage?: boolean } = {},
+  opts: { allowNonImage?: boolean; allowOlder?: boolean } = {},
 ): Promise<{ buf: Uint8Array; mime: string } | null> {
-  if (!client) return null;
+  const active = client;
+  if (!active) return null;
+  const generation = workGen;
+  const current = () => client === active && workGen === generation;
   let cursor = boxCursor.get(chatMid);
   if (!cursor) {
     try {
-      const boxes = await client.base.talk.getMessageBoxes({
+      const boxes = await active.base.talk.getMessageBoxes({
         messageBoxListRequest: {},
       });
+      if (!current()) return null;
       for (const box of boxes.messageBoxes ?? []) {
         storeBoxCursor(String(box.id ?? ""), box.lastDeliveredMessageId);
       }
       cursor = boxCursor.get(chatMid);
     } catch {
-      return null;
+      if (!opts.allowOlder) return null;
     }
   }
-  if (!cursor) return null;
+  if (!current() || (!cursor && !opts.allowOlder)) return null;
   try {
-    const messages = await client.base.talk.getPreviousMessagesV2WithRequest({
-      request: {
-        messageBoxId: chatMid,
-        endMessageId: {
-          messageId: cursor.messageId,
-          deliveredTime: cursor.deliveredTime,
+    const messages = cursor
+      ? await active.base.talk.getPreviousMessagesV2WithRequest({
+        request: {
+          messageBoxId: chatMid,
+          endMessageId: {
+            messageId: cursor.messageId,
+            deliveredTime: cursor.deliveredTime,
+          },
+          messagesCount: 100,
         },
-        messagesCount: 100,
-      },
-    });
+      })
+      : [];
+    if (!current()) return null;
     const raw = messages.find((m) => String(m.id) === messageId);
-    if (!raw) return null;
-    const tm = await fromRawTalkSafe(raw);
+    let tm: TalkMessage;
+    if (raw) {
+      tm = await fromRawTalkSafe(raw);
+    } else if (opts.allowOlder) {
+      // A clicked image can precede the latest page by hundreds of messages.
+      const matchesId = (message: Json) => String(message.id) === messageId;
+      const message = msgCache.get(chatMid)?.messages.find(matchesId) ??
+        (await sharedSeedMessages(chatMid)).find(matchesId);
+      if (!message || !current()) return null;
+      tm = await resolveSharedTalk(chatMid, { message });
+    } else {
+      return null;
+    }
+    if (!current()) return null;
     const blob = await tm.getData(false);
     const buf = new Uint8Array(await blob.arrayBuffer());
-    if (!opts.allowNonImage && !isImageBytes(buf)) return null;
+    if (!current() || (!opts.allowNonImage && !isImageBytes(buf))) return null;
     return { buf, mime: blob.type || "application/octet-stream" };
   } catch (e) {
     console.error("[refetchMessageData]", messageId, e);
@@ -2607,7 +2634,7 @@ async function handle(req: Json) {
           throw new Error("keep_received_unsent_invalid");
         }
         keepReceivedUnsent = params.enabled;
-        if (!keepReceivedUnsent) retainedUnsent.forget();
+        if (!keepReceivedUnsent) await retainedUnsent.forget();
         ok(id, { enabled: keepReceivedUnsent });
         break;
       case "clear_retained_unsent":
@@ -3225,7 +3252,10 @@ async function handle(req: Json) {
             }
           } catch { /* ignore */ }
         };
-        if (kind === "media" || kind === "all") await wipe(mediaDir);
+        if (kind === "media" || kind === "all") {
+          await wipe(mediaDir);
+          await retainedUnsent.clearPhotos();
+        }
         if (kind === "stickers" || kind === "all") await wipe(stickerDir);
         if (kind === "avatars" || kind === "all") {
           await clearAvatars(() => wipe(avatarDir));

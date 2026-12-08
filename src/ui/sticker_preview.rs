@@ -10,6 +10,20 @@ struct Preview {
     size: i32,
 }
 
+pub(super) fn picture(size: i32) -> gtk::Picture {
+    let title = crate::i18n::t("sticker_preview");
+    let picture = gtk::Picture::builder()
+        .content_fit(gtk::ContentFit::Contain)
+        .can_shrink(true)
+        .alternative_text(&title)
+        .accessible_role(gtk::AccessibleRole::Img)
+        .width_request(size)
+        .height_request(size)
+        .build();
+    picture.update_property(&[gtk::accessible::Property::Label(&title)]);
+    picture
+}
+
 impl HoverPreview {
     pub(super) fn wire(
         &self,
@@ -57,16 +71,7 @@ impl HoverPreview {
                     .height_request(size)
                     .css_classes(["line-sticker-hover-stage"])
                     .build();
-                let picture = gtk::Picture::builder()
-                    .content_fit(gtk::ContentFit::Contain)
-                    .can_shrink(true)
-                    .alternative_text(crate::i18n::t("sticker_preview"))
-                    .accessible_role(gtk::AccessibleRole::Img)
-                    .build();
-                picture.set_size_request(size, size);
-                picture.update_property(&[gtk::accessible::Property::Label(&crate::i18n::t(
-                    "sticker_preview",
-                ))]);
+                let picture = picture(size);
                 stage.append(&picture);
                 content.append(&stage);
                 content.append(

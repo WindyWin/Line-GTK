@@ -20,6 +20,7 @@ mod downloads;
 mod emojis;
 mod events;
 mod friends;
+mod gif_picker;
 mod group_members;
 mod hidden_chats;
 mod history;
@@ -48,6 +49,7 @@ mod resume_sync;
 mod settings;
 mod shared_media;
 mod shell;
+mod shortcuts;
 mod staged_video;
 mod state;
 mod sticker_image_editor;
@@ -164,6 +166,13 @@ fn build_ui(
         .remember_login
         .set_active(config.borrow().startup_auto_login);
     let shell = shell::build_shell_page();
+    let compact_header = libadwaita::Breakpoint::new(libadwaita::BreakpointCondition::new_length(
+        libadwaita::BreakpointConditionLengthType::MaxWidth,
+        840.0,
+        libadwaita::LengthUnit::Px,
+    ));
+    compact_header.add_setter(&shell.read_pause_label, "visible", Some(&false.to_value()));
+    window.add_breakpoint(compact_header);
 
     stack.add_named(&login.page, Some("login"));
     stack.add_named(&shell.page, Some("shell"));
@@ -179,7 +188,6 @@ fn build_ui(
         shell.side_spinner.set_visible(true);
         shell.side_stack.set_visible_child_name("loading");
         shell.msg_stack.set_visible_child_name("idle");
-        shell.profile_label.set_text(&crate::i18n::t("app_name"));
     } else {
         stack.set_visible_child_name("login");
         login.hint.set_text(&crate::i18n::t("starting"));
@@ -215,6 +223,8 @@ fn build_ui(
         composer: shell.composer,
         composer_placeholder: shell.composer_placeholder,
         composer_emoji: shell.composer_emoji,
+        mention_btn: shell.mention_btn,
+        send_content: shell.send_content,
         attachment_preview: shell.attachment_preview,
         composer_drafts: Rc::new(RefCell::new(composer_drafts::Drafts::default())),
         reply_preview: shell.reply_preview,
@@ -241,6 +251,8 @@ fn build_ui(
         side_stack: shell.side_stack,
         side_spinner: shell.side_spinner,
         side_empty: shell.side_empty,
+        side_filtered_empty: shell.side_filtered_empty,
+        clear_chat_filter: shell.clear_chat_filter,
         side_load_label: shell.side_load_label,
         msg_stack: shell.msg_stack,
         msg_spinner: shell.msg_spinner,
@@ -293,15 +305,11 @@ fn build_ui(
         config,
         settings_btn: shell.settings_btn,
         friends_btn: shell.friends_btn,
-        album_btn: shell.album_btn,
         album_ui: Rc::new(RefCell::new(None)),
         message_search_btn: shell.message_search_btn,
         message_search_ui: Rc::new(RefCell::new(None)),
-        group_members_btn: shell.group_members_btn,
         group_member_count: Rc::new(std::cell::Cell::new(None)),
-        shared_media_btn: shell.shared_media_btn,
         poll_create_btn: shell.poll_create_btn,
-        conversation_settings_btn: shell.conversation_settings_btn,
         conversation_menu: shell.conversation_menu,
         shared_media_ui: Rc::new(RefCell::new(None)),
         hidden_chats_ui: Rc::new(RefCell::new(None)),
@@ -320,10 +328,10 @@ fn build_ui(
         sidebar_paned: shell.sidebar_paned,
         side_header: shell.side_header,
         sidebar_compact: Rc::new(RefCell::new(false)),
-        composer_narrow: Rc::new(RefCell::new(false)),
         mic_btn: shell.mic_btn,
         attach_btn: shell.attach_btn,
         sticker_btn: shell.sticker_btn,
+        gif_btn: shell.gif_btn,
         sticker_popover: shell.sticker_popover,
         sticker_suggest: Rc::new(RefCell::new(sticker_suggest::State::new())),
         sticker_dialogs: Rc::new(RefCell::new(Vec::new())),
@@ -377,13 +385,6 @@ fn build_ui(
 
     read_pause::wire(&state);
     read_position::wire(&state);
-    albums::wire(&state);
-    {
-        let s = state.clone();
-        state
-            .shared_media_btn
-            .connect_clicked(move |_| shared_media::open(&s));
-    }
     message_search::wire(&state);
     poll_create::wire(&state);
     chat_filter::wire(&state);
@@ -391,11 +392,11 @@ fn build_ui(
     contact_blocks::wire(&state);
     pinned_chats::wire(&state);
     conversation_settings::wire(&state);
+    shortcuts::wire(&state);
     apply_ui_language(&state);
     apply_ui_motion(&state);
     wire_sidebar(&state);
     user_profile::wire_header(&state, &state.chat_header);
-    wire_composer_narrow(&state);
     wire_actions(&state);
     replies::wire(&state);
     sticker_suggest::wire(&state);
@@ -451,6 +452,7 @@ fn register_app_icons(repo_root: &std::path::Path) {
     if let Some(display) = gtk::gdk::Display::default() {
         let theme = gtk::IconTheme::for_display(&display);
         theme.add_search_path(&icon_root);
+        theme.add_search_path(icon_root.join("conversation"));
         // Some environments also probe size folders directly under the search path.
         for size in ["48x48", "64x64", "128x128", "256x256"] {
             theme.add_search_path(icon_root.join("hicolor").join(size).join("apps"));
@@ -836,8 +838,6 @@ fn wire_notification_actions(state: &AppState) {
     });
     state.app.add_action(&repair);
 }
-/// Composer switches to icon-only send below this conversation width.
-const COMPOSER_NARROW_PX: i32 = 420;
 const AVATAR_CHAT_PX: i32 = 48;
 const AVATAR_COMPACT_PX: i32 = 36;
 
@@ -900,7 +900,6 @@ fn wire_sidebar(state: &AppState) {
             if pos != s.sidebar_paned.position() {
                 s.sidebar_paned.set_position(pos);
             }
-            apply_composer_narrow(&s);
         });
 }
 
@@ -914,42 +913,6 @@ fn clamp_sidebar_position(state: &AppState, desired: i32) -> i32 {
         SIDEBAR_MAX_PX
     };
     desired.clamp(SIDEBAR_MIN_PX, max_for_chat.max(SIDEBAR_MIN_PX))
-}
-
-fn wire_composer_narrow(state: &AppState) {
-    let s = state.clone();
-    state
-        .conversation
-        .connect_notify_local(Some("width"), move |_, _| {
-            apply_composer_narrow(&s);
-        });
-    apply_composer_narrow(state);
-}
-
-fn apply_composer_narrow(state: &AppState) {
-    let width = state.conversation.width();
-    if width <= 1 {
-        return;
-    }
-    let narrow = width < COMPOSER_NARROW_PX;
-    let was = *state.composer_narrow.borrow();
-    if was == narrow {
-        return;
-    }
-    *state.composer_narrow.borrow_mut() = narrow;
-    if narrow {
-        state.composer_row.add_css_class("line-composer-narrow");
-        state.send_btn.set_label("");
-        state.send_btn.set_icon_name("mail-send-symbolic");
-        state
-            .send_btn
-            .set_tooltip_text(Some(&crate::i18n::t("send")));
-    } else {
-        state.composer_row.remove_css_class("line-composer-narrow");
-        state.send_btn.set_icon_name("");
-        state.send_btn.set_label(&crate::i18n::t("send"));
-        state.send_btn.set_tooltip_text(None);
-    }
 }
 
 fn apply_sidebar_compact(state: &AppState, width: i32) {
@@ -980,6 +943,7 @@ fn apply_sidebar_compact(state: &AppState, width: i32) {
         state.side_title.set_visible(!compact);
         state.side_header.set_visible(!compact);
         state.compact_search_btn.set_visible(compact);
+        chat_filter::update_clear_button(state);
     }
     set_chat_rows_compact(state, compact);
 }
@@ -1308,80 +1272,34 @@ fn apply_ui_language(state: &AppState) {
     sticker_suggest::apply_language(state);
     composer_drafts::refresh(state);
     chat_events::refresh(state);
-    state
-        .composer
-        .update_property(&[gtk::accessible::Property::Label(&crate::i18n::t(
-            "type_message",
-        ))]);
     chat_filter::apply_language(state);
-    state
-        .message_search_btn
-        .set_tooltip_text(Some(&crate::i18n::t("message_search")));
-    state.album_btn.set_label(&crate::i18n::t("albums"));
-    state
-        .shared_media_btn
-        .set_label(&crate::i18n::t("shared_media"));
-    state
-        .poll_create_btn
-        .set_label(&crate::i18n::t("poll_create"));
-    state
-        .conversation_settings_btn
-        .set_label(&crate::i18n::t("conversation_settings"));
+    message_search::localize_header(state);
     conversation_settings::localize_header(state);
-    state
-        .conversation_menu
-        .set_tooltip_text(Some(&crate::i18n::t("conversation_settings")));
-    state
-        .album_btn
-        .set_tooltip_text(Some(&crate::i18n::t("albums")));
     state.side_title.set_text(&crate::i18n::t("chats"));
     state
         .composer_placeholder
         .set_label(&crate::i18n::t("type_message"));
-    state
-        .composer_emoji
-        .set_tooltip_text(Some(&crate::i18n::t("insert_emoji")));
-    if *state.composer_narrow.borrow() {
-        state.send_btn.set_label("");
-        state.send_btn.set_icon_name("mail-send-symbolic");
-        state
-            .send_btn
-            .set_tooltip_text(Some(&crate::i18n::t("send")));
-    } else {
-        state.send_btn.set_icon_name("");
-        state.send_btn.set_label(&crate::i18n::t("send"));
-        state.send_btn.set_tooltip_text(None);
+    state.send_content.set_label(&crate::i18n::t("send"));
+    for (button, key) in [
+        (&state.mention_btn, "mention_member"),
+        (&state.mic_btn, "voice_message"),
+        (&state.record_cancel_btn, "voice_cancel"),
+        (&state.record_send_btn, "voice_send"),
+    ] {
+        let label = crate::i18n::t(key);
+        button.set_tooltip_text(Some(&label));
+        button.update_property(&[gtk::accessible::Property::Label(&label)]);
     }
-    state
-        .settings_btn
-        .set_tooltip_text(Some(&crate::i18n::t("settings")));
     state
         .friends_btn
         .set_tooltip_text(Some(&crate::i18n::t("friends")));
-    state
-        .mic_btn
-        .set_tooltip_text(Some(&crate::i18n::t("voice_message")));
-    state
-        .record_cancel_btn
-        .set_tooltip_text(Some(&crate::i18n::t("voice_cancel")));
-    state
-        .record_send_btn
-        .set_tooltip_text(Some(&crate::i18n::t("voice_send")));
-    state
-        .attach_btn
-        .set_tooltip_text(Some(&crate::i18n::t("attach_file")));
-    state
-        .sticker_btn
-        .set_tooltip_text(Some(&crate::i18n::t("stickers")));
     state
         .search_entry
         .set_placeholder_text(Some(&crate::i18n::t("search")));
     state
         .compact_search_entry
         .set_placeholder_text(Some(&crate::i18n::t("search")));
-    state
-        .compact_search_btn
-        .set_tooltip_text(Some(&crate::i18n::t("search")));
+    shortcuts::localize(state);
     state
         .side_load_label
         .set_text(&crate::i18n::t("loading_chats"));
@@ -1540,40 +1458,6 @@ fn wire_actions(state: &AppState) {
     state.composer.add_controller(paste);
 
     wire_drop_attachments(state);
-
-    // Esc in composer / chat dismisses the "New" separator.
-    let s = state.clone();
-    let esc = gtk::EventControllerKey::new();
-    esc.connect_key_pressed(move |_, key, _, _| {
-        if key == gdk::Key::Escape {
-            if sticker_suggest::dismiss(&s) {
-                return glib::Propagation::Stop;
-            }
-            composer_drafts::cancel(&s);
-            replies::cancel(&s);
-            dismiss_new_marker(&s);
-            return glib::Propagation::Stop;
-        }
-        glib::Propagation::Proceed
-    });
-    state.composer.add_controller(esc);
-
-    let s = state.clone();
-    let esc_win = gtk::EventControllerKey::new();
-    esc_win.set_propagation_phase(gtk::PropagationPhase::Bubble);
-    esc_win.connect_key_pressed(move |_, key, _, _| {
-        if key == gdk::Key::Escape && state_chat_open(&s) {
-            if sticker_suggest::dismiss(&s) {
-                return glib::Propagation::Stop;
-            }
-            composer_drafts::cancel(&s);
-            replies::cancel(&s);
-            dismiss_new_marker(&s);
-            return glib::Propagation::Stop;
-        }
-        glib::Propagation::Proceed
-    });
-    state.window.add_controller(esc_win);
 
     let s = state.clone();
     state.jump_banner_btn.connect_clicked(move |_| {
@@ -1812,6 +1696,10 @@ fn wire_actions(state: &AppState) {
     state.sticker_btn.connect_clicked(move |_| {
         open_sticker_picker(&s);
     });
+    let s = state.clone();
+    state.gif_btn.connect_clicked(move |_| {
+        gif_picker::open(&s);
+    });
     // Drop decoded sticker thumbs when the picker closes.
     {
         let pop = state.sticker_popover.clone();
@@ -1929,6 +1817,9 @@ fn prepare_chat_header(state: &AppState, chat: &ChatInfo) {
     // Also select when user opens a chat manually.
     select_sidebar_chat(state, Some(chat.mid.as_str()));
     state.current_chat.borrow_mut().replace(chat.mid.clone());
+    state
+        .mention_btn
+        .set_visible(mentions::supports_mentions(&chat.mid));
     read_position::open(state, chat);
     composer_drafts::sync(state);
     read_pause::refresh_once_button(state);
@@ -1950,9 +1841,6 @@ fn prepare_chat_header(state: &AppState, chat: &ChatInfo) {
         crate::i18n::t("conversation")
     };
     state.chat_subtitle.set_text(&subtitle);
-    state
-        .status
-        .set_text(&crate::i18n::tf("chat_prefix", &[("name", &chat.name)]));
     // Voice calls are 1:1 user chats only (bots/groups unsupported).
     refresh_call_controls(state);
     contact_blocks::refresh_controls(state);
@@ -1960,7 +1848,6 @@ fn prepare_chat_header(state: &AppState, chat: &ChatInfo) {
     state.mute_btn.set_sensitive(can_mute);
     update_mute_btn(state, chat.muted);
     state.media_queue.borrow_mut().clear();
-    state.shared_media_btn.set_sensitive(true);
     state.poll_create_btn.set_sensitive(true);
 }
 

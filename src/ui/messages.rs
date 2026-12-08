@@ -206,7 +206,7 @@ pub(super) fn recover_message(state: &AppState, account: &str, msg: &MessageInfo
 
 /// Swap the rows of a shown message for ones built from `msg`.
 pub(super) fn replace_shown_message(state: &AppState, msg: &MessageInfo) -> bool {
-    let last_day = state.last_msg_day.borrow().clone();
+    let last_day = *state.last_msg_day.borrow();
     let last_incoming = state.last_incoming_id.borrow().clone();
     let ready_path = state.media_ready_paths.borrow().get(&msg.id).cloned();
     let replaced = state.message_list.replace_message(
@@ -220,9 +220,7 @@ pub(super) fn replace_shown_message(state: &AppState, msg: &MessageInfo) -> bool
         },
         || {
             // The day separator in front of the message stays where it is.
-            if msg.created_time > 0 {
-                *state.last_msg_day.borrow_mut() = Some(day_key(msg.created_time));
-            }
+            *state.last_msg_day.borrow_mut() = day_key(msg.created_time);
             append_message_rows(state, msg, false);
         },
     );
@@ -384,17 +382,26 @@ pub(super) fn append_message(state: &AppState, msg: &MessageInfo, live: bool) {
     state.message_list.set_owner(None);
 }
 
-pub(super) fn day_separator_row(created_time: i64) -> gtk::Box {
+pub(super) fn day_separator_row(day: chrono::NaiveDate) -> gtk::Box {
     let sep_row = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
         .css_classes(["line-message-row", "line-day-sep-row"])
         .build();
     let sep = gtk::Label::builder()
-        .label(format_day_separator(created_time))
-        .halign(gtk::Align::Center)
+        .label(format_message_date(day))
         .css_classes(["line-day-sep"])
         .build();
+    let rule = || {
+        gtk::Box::builder()
+            .hexpand(true)
+            .valign(gtk::Align::Center)
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .css_classes(["line-day-sep-rule"])
+            .build()
+    };
+    sep_row.append(&rule());
     sep_row.append(&sep);
+    sep_row.append(&rule());
     sep_row
 }
 
@@ -441,14 +448,11 @@ fn append_message_rows(state: &AppState, msg: &MessageInfo, live: bool) {
         .insert(msg.id.clone(), msg.clone());
     let list = &state.message_list;
 
-    // Date separator like mobile LINE (Today / Yesterday / Fri, Jul 24).
-    if msg.created_time > 0 {
-        let day = day_key(msg.created_time);
-        let need_sep = state.last_msg_day.borrow().as_deref() != Some(day.as_str());
-        if need_sep {
-            *state.last_msg_day.borrow_mut() = Some(day);
-            list.append(&day_separator_row(msg.created_time));
-        }
+    if let Some(day) = day_key(msg.created_time)
+        && *state.last_msg_day.borrow() != Some(day)
+    {
+        *state.last_msg_day.borrow_mut() = Some(day);
+        list.append(&day_separator_row(day));
     }
 
     if let Some(event) = &msg.chat_event {
@@ -609,8 +613,7 @@ fn append_message_rows(state: &AppState, msg: &MessageInfo, live: bool) {
     if has_image {
         if let Some(path) = msg.image_path.as_deref() {
             let pic = make_media_picture_placeholder(is_sticker);
-            let animate = state.config.borrow().animations
-                && (is_sticker || path.to_ascii_lowercase().ends_with(".gif"));
+            let animate = state.config.borrow().animations && (is_sticker || is_image);
             attach_texture_async_anim(
                 pic.clone(),
                 path.to_string(),
@@ -668,118 +671,78 @@ fn append_message_rows(state: &AppState, msg: &MessageInfo, live: bool) {
             .insert(msg.id.clone(), msg.created_time);
     }
 
-    let time_txt = format_msg_time(msg.created_time);
-    // リアクションは吹き出しの外に置く。画像の差し替えで子要素が入れ替わるため。
-    let bubble_column = gtk::Box::builder()
+    let align = bubble.halign();
+    let column = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(0)
-        .halign(bubble.halign())
+        .spacing(2)
+        .hexpand(true)
         .build();
-    bubble_column.append(&bubble);
-    bubble_column.append(&reactions::strip(state, msg, &bubble));
-    let bubble = bubble_column;
-
-    if msg.mine {
-        let col = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(2)
-            .halign(gtk::Align::End)
-            .hexpand(true)
-            .build();
-        if let Some(reply) = replies::button(msg) {
-            let content = gtk::Box::builder()
-                .orientation(gtk::Orientation::Horizontal)
-                .spacing(6)
-                .halign(gtk::Align::End)
-                .build();
-            let actions = gtk::Box::builder()
-                .valign(gtk::Align::Center)
-                .css_classes(["line-message-actions"])
-                .build();
-            actions.append(&reply);
-            content.append(&actions);
-            content.append(&bubble);
-            col.append(&content);
-        } else {
-            col.append(&bubble);
-        }
-
-        let tracks_receipt = !msg.content_type.eq_ignore_ascii_case("CALL");
-        if tracks_receipt && !msg.id.is_empty() {
-            col.append(&read_details::metadata(state, msg));
-        } else {
-            col.append(
-                &gtk::Label::builder()
-                    .label(&time_txt)
-                    .halign(gtk::Align::End)
-                    .css_classes(["line-msg-status"])
-                    .build(),
-            );
-        }
-        outer.append(&gtk::Box::builder().hexpand(true).build());
-        outer.append(&col);
-    } else {
-        // Incoming: bubble + time on the right (mobile style).
-        let incoming = if message_senders::is_group(state) {
-            let column = gtk::Box::builder()
-                .orientation(gtk::Orientation::Vertical)
-                .spacing(3)
-                .hexpand(true)
-                .build();
-            let name = message_senders::name(state, &msg.from);
-            let sender = gtk::Label::builder()
-                .label(&name)
-                .tooltip_text(&name)
-                .xalign(0.0)
-                .halign(gtk::Align::Start)
-                .ellipsize(gtk::pango::EllipsizeMode::End)
-                .max_width_chars(36)
-                .css_classes(["line-message-sender"])
-                .build();
-            message_senders::register(state, &msg.from, &sender);
-            if mentions::is_user_mid(&msg.from) {
-                user_profile::wire_link(state, &sender, &msg.from);
-                sender.add_css_class("line-message-sender-link");
-                outer.append(&user_profile::row_avatar(state, &msg.from));
-            }
-            column.append(&sender);
-            let content = gtk::Box::builder().spacing(8).hexpand(true).build();
-            column.append(&content);
-            outer.append(&column);
-            content
-        } else {
-            outer.clone()
-        };
-        let time = gtk::Label::builder()
-            .label(&time_txt)
-            .valign(gtk::Align::End)
-            .css_classes(["line-msg-time"])
-            .build();
-        incoming.append(&bubble);
-        let metadata = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(4)
-            .valign(gtk::Align::End)
-            .build();
-        let actions = gtk::Box::builder()
+    if !msg.mine && message_senders::is_group(state) {
+        let name = message_senders::name(state, &msg.from);
+        let sender = gtk::Label::builder()
+            .label(&name)
+            .tooltip_text(&name)
+            .xalign(0.0)
             .halign(gtk::Align::Start)
-            .css_classes(["line-message-actions"])
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .max_width_chars(36)
+            .margin_bottom(1)
+            .css_classes(["line-message-sender"])
             .build();
-        if let Some(reply) = replies::button(msg) {
-            actions.append(&reply);
+        message_senders::register(state, &msg.from, &sender);
+        if mentions::is_user_mid(&msg.from) {
+            user_profile::wire_link(state, &sender, &msg.from);
+            sender.add_css_class("line-message-sender-link");
+            outer.append(&user_profile::row_avatar(state, &msg.from));
         }
-        if let Some(react) = reactions::button(msg) {
-            actions.append(&react);
-        }
-        if actions.first_child().is_some() {
-            metadata.append(&actions);
-        }
-        time.set_halign(gtk::Align::Start);
-        metadata.append(&time);
-        incoming.append(&metadata);
-        incoming.append(&gtk::Box::builder().hexpand(true).build());
+        column.append(&sender);
     }
 
+    let content = gtk::Box::builder().halign(align).spacing(6).build();
+    let actions = gtk::Box::builder()
+        .valign(gtk::Align::Center)
+        .css_classes(["line-message-actions"])
+        .build();
+    if let Some(reply) = replies::button(msg) {
+        actions.append(&reply);
+    }
+    if let Some(react) = reactions::button(msg) {
+        actions.append(&react);
+    }
+    content.append(&bubble);
+    if actions.first_child().is_some() {
+        if msg.mine {
+            content.prepend(&actions);
+        } else {
+            content.append(&actions);
+        }
+    }
+    column.append(&content);
+
+    // Keep metadata outside the bubble so media updates can replace its children.
+    let footer = gtk::Box::builder().halign(align).spacing(8).build();
+    footer.append(&reactions::strip(state, msg, &bubble));
+    let tracks_receipt = msg.mine && !msg.content_type.eq_ignore_ascii_case("CALL");
+    if tracks_receipt && !msg.id.is_empty() {
+        footer.append(&read_details::metadata(state, msg));
+    } else {
+        let time = format_msg_time(msg.created_time);
+        footer.append(
+            &gtk::Label::builder()
+                .label(&time)
+                .visible(!time.is_empty())
+                .tooltip_text(
+                    format_message_stamp(msg.created_time)
+                        .as_deref()
+                        .unwrap_or_default(),
+                )
+                .valign(gtk::Align::Center)
+                .css_classes(["line-msg-time"])
+                .build(),
+        );
+    }
+    column.append(&footer);
+    outer.append(&column);
     row.append(&outer);
     if msg.unsent_retained {
         // Added after the bubble exists, so its reply and reaction buttons can be hidden.
@@ -826,57 +789,37 @@ pub(super) fn format_outgoing_status(read_count: usize, group: bool, created_ms:
     }
 }
 
-pub(super) fn day_key(ts_ms: i64) -> String {
-    let secs = if ts_ms > 1_000_000_000_000 {
-        ts_ms / 1000
-    } else {
-        ts_ms
-    };
-    chrono::DateTime::from_timestamp(secs, 0)
-        .map(|d| {
-            d.with_timezone(&chrono::Local)
-                .format("%Y-%m-%d")
-                .to_string()
-        })
-        .unwrap_or_default()
+pub(super) fn day_key(timestamp: i64) -> Option<chrono::NaiveDate> {
+    local_message_time(timestamp).map(|time| time.date_naive())
 }
 
-pub(super) fn format_day_separator(ts_ms: i64) -> String {
-    let secs = if ts_ms > 1_000_000_000_000 {
-        ts_ms / 1000
-    } else {
-        ts_ms
-    };
-    let Some(dt) = chrono::DateTime::from_timestamp(secs, 0) else {
-        return String::new();
-    };
-    let local = dt.with_timezone(&chrono::Local);
-    let today = chrono::Local::now().date_naive();
-    let day = local.date_naive();
-    if day == today {
-        crate::i18n::t("day_today")
-    } else if day == today - chrono::Duration::days(1) {
-        crate::i18n::t("day_yesterday")
-    } else {
-        local.format(&crate::i18n::t("date_format")).to_string()
+fn local_message_time(timestamp: i64) -> Option<chrono::DateTime<chrono::Local>> {
+    if timestamp <= 0 {
+        return None;
     }
+    // Cached messages may still use seconds.
+    let time = if timestamp > 1_000_000_000_000 {
+        chrono::DateTime::from_timestamp_millis(timestamp)
+    } else {
+        chrono::DateTime::from_timestamp_secs(timestamp)
+    };
+    time.map(|time| time.with_timezone(&chrono::Local))
 }
 
-pub(super) fn format_msg_time(ts_ms: i64) -> String {
-    if ts_ms <= 0 {
-        return String::new();
-    }
-    let secs = if ts_ms > 1_000_000_000_000 {
-        ts_ms / 1000
-    } else {
-        ts_ms
-    };
-    chrono::DateTime::from_timestamp(secs, 0)
-        .map(|d| {
-            d.with_timezone(&chrono::Local)
-                .format(&crate::i18n::t("time_format"))
-                .to_string()
-        })
+fn format_message_date(day: chrono::NaiveDate) -> String {
+    day.format(&crate::i18n::t("date_format")).to_string()
+}
+
+pub(super) fn format_message_stamp(timestamp: i64) -> Option<String> {
+    let time = local_message_time(timestamp)?;
+    let date = format_message_date(time.date_naive());
+    let clock = crate::i18n::t("time_format");
+    Some(format!("{date} · {}", time.format(&clock)))
+}
+
+pub(super) fn format_msg_time(timestamp: i64) -> String {
+    local_message_time(timestamp)
+        .map(|time| time.format(&crate::i18n::t("time_format")).to_string())
         .unwrap_or_default()
 }
 
@@ -1703,6 +1646,9 @@ pub(super) fn set_side_state(state: &AppState, name: &str, empty_text: Option<&s
 }
 
 pub(super) fn set_msg_state(state: &AppState, name: &str, empty_text: Option<&str>) {
+    if name == "idle" {
+        state.mention_btn.set_visible(false);
+    }
     if let Some(text) = empty_text {
         state.msg_empty.set_text(text);
     }
@@ -2009,7 +1955,10 @@ mod localization_tests {
             .single()
             .unwrap()
             .timestamp_millis();
-        assert_eq!(format_day_separator(timestamp), "2020年1月2日");
+        assert_eq!(
+            format_message_stamp(timestamp).as_deref(),
+            Some("2020年1月2日 · 13:05")
+        );
         assert_eq!(format_msg_time(timestamp), "13:05");
         assert_eq!(
             format_outgoing_status(0, false, timestamp),
@@ -2021,5 +1970,17 @@ mod localization_tests {
         assert_eq!(localize_preview("自分: 写真"), "You: Photo");
         assert_eq!(localize_preview("相手: スタンプ"), "They: Sticker");
         assert_eq!(format_msg_time(timestamp), "1:05 PM");
+        assert_eq!(
+            format_message_stamp(timestamp).as_deref(),
+            Some("Thu, Jan 2, 2020 · 1:05 PM")
+        );
+        assert_eq!(
+            format_message_stamp(timestamp / 1000),
+            format_message_stamp(timestamp)
+        );
+        for invalid in [0, -1, i64::MAX] {
+            assert_eq!(day_key(invalid), None);
+            assert_eq!(format_message_stamp(invalid), None);
+        }
     }
 }

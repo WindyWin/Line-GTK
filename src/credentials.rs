@@ -106,6 +106,62 @@ fn perform(action: Action) -> Result<Option<Credentials>, StoreError> {
     }
 }
 
+/// The user's own API key for a GIF/meme provider.
+pub enum KeyAction {
+    Load,
+    Save(String),
+    Clear,
+}
+
+/// KLIPY puts the key in the URL path, so only URL-safe characters pass.
+pub fn valid_api_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 256
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Blocking: call from a worker thread. Keys live only in the Secret Service.
+pub fn api_key(provider: &str, action: KeyAction) -> Result<Option<String>, StoreError> {
+    let mut command = Command::new("secret-tool");
+    let input = match &action {
+        KeyAction::Load => {
+            command.arg("lookup");
+            None
+        }
+        KeyAction::Clear => {
+            command.arg("clear");
+            None
+        }
+        KeyAction::Save(key) => {
+            if !valid_api_key(key) {
+                return Err(StoreError::Invalid);
+            }
+            command.args(["store", "--label=LINE GTK GIF API key"]);
+            Some(key.clone().into_bytes())
+        }
+    };
+    command.args([
+        "application",
+        "dev.linegtk.LineGtk",
+        "purpose",
+        "gif-api-key",
+        "provider",
+        provider,
+    ]);
+    let (success, output) = execute(command, input, Duration::from_secs(45))?;
+    match action {
+        // lookup exits 1 when nothing is stored.
+        KeyAction::Load => Ok(String::from_utf8(output)
+            .ok()
+            .map(|text| text.trim().to_string())
+            .filter(|key| success && valid_api_key(key))),
+        _ if success => Ok(None),
+        _ => Err(StoreError::Failed),
+    }
+}
+
 /// Key for the encrypted message cache, created on first use and kept in the
 /// Secret Service. `None` when no keystore is usable; the sidecar then stores
 /// plaintext as before instead of blocking startup.
@@ -217,6 +273,13 @@ mod tests {
         assert_ne!(a, random_cache_key().unwrap());
         assert!(!valid_cache_key("short"));
         assert!(!valid_cache_key(&"g".repeat(64)));
+    }
+    #[test]
+    fn api_keys_must_be_safe_inside_a_url_path() {
+        assert!(valid_api_key("Ab3_-xyz"));
+        for key in ["", "a/b", "a b", "a?b", "../x", &"a".repeat(257)] {
+            assert!(!valid_api_key(key), "{key}");
+        }
     }
     #[test]
     fn secret_is_only_transferred_over_stdin() {

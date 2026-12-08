@@ -9,6 +9,8 @@ pub struct ShellWidgets {
     pub composer: gtk::TextView,
     pub composer_placeholder: gtk::Label,
     pub composer_emoji: gtk::Button,
+    pub mention_btn: gtk::Button,
+    pub send_content: libadwaita::ButtonContent,
     pub attachment_preview: gtk::Box,
     pub reply_preview: gtk::Revealer,
     pub reply_title: gtk::Label,
@@ -43,6 +45,8 @@ pub struct ShellWidgets {
     pub side_stack: gtk::Stack,
     pub side_spinner: gtk::Spinner,
     pub side_empty: gtk::Label,
+    pub side_filtered_empty: gtk::Label,
+    pub clear_chat_filter: gtk::Button,
     pub side_load_label: gtk::Label,
     pub msg_stack: gtk::Stack,
     pub msg_spinner: gtk::Spinner,
@@ -51,12 +55,8 @@ pub struct ShellWidgets {
     pub msg_idle: gtk::Label,
     pub settings_btn: gtk::Button,
     pub friends_btn: gtk::Button,
-    pub album_btn: gtk::Button,
     pub message_search_btn: gtk::Button,
-    pub group_members_btn: gtk::Button,
-    pub shared_media_btn: gtk::Button,
     pub poll_create_btn: gtk::Button,
-    pub conversation_settings_btn: gtk::Button,
     pub conversation_menu: gtk::MenuButton,
     pub side_title: gtk::Label,
     pub search_entry: gtk::SearchEntry,
@@ -69,6 +69,7 @@ pub struct ShellWidgets {
     pub mic_btn: gtk::Button,
     pub attach_btn: gtk::Button,
     pub sticker_btn: gtk::Button,
+    pub gif_btn: gtk::Button,
     pub call_btn: gtk::Button,
     pub mute_btn: gtk::Button,
     pub jump_banner: gtk::Revealer,
@@ -133,9 +134,9 @@ pub fn build_shell_page() -> ShellWidgets {
         .css_classes(["line-title-avatar"])
         .build();
     let profile_label = gtk::Label::builder()
-        .label("LINE GTK")
         .css_classes(["heading", "line-title-name"])
         .ellipsize(gtk::pango::EllipsizeMode::End)
+        .max_width_chars(24)
         .build();
     let profile_title = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
@@ -149,9 +150,13 @@ pub fn build_shell_page() -> ShellWidgets {
     header.set_title_widget(Some(&profile_title));
 
     let status = gtk::Label::builder()
-        .label("…")
-        .css_classes(["dim-label", "caption"])
+        .css_classes(["line-secondary-text", "caption"])
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .max_width_chars(24)
         .margin_end(10)
+        .build();
+    status
+        .bind_property("label", &status, "tooltip-text")
         .build();
     header.pack_end(&status);
 
@@ -226,6 +231,7 @@ pub fn build_shell_page() -> ShellWidgets {
     let compact_search_entry = gtk::SearchEntry::builder()
         .placeholder_text("Search")
         .width_request(200)
+        .css_classes(["line-search"])
         .build();
     let compact_search_popover = gtk::Popover::builder()
         .autohide(true)
@@ -260,7 +266,7 @@ pub fn build_shell_page() -> ShellWidgets {
         .margin_bottom(8)
         .build();
     let filter_content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let filter_icon = gtk::Image::from_icon_name("view-filter-symbolic");
+    let filter_icon = gtk::Image::from_icon_name("view-list-symbolic");
     filter_icon.set_accessible_role(gtk::AccessibleRole::Presentation);
     filter_content.append(&filter_icon);
     let chat_filter_label = gtk::Label::builder()
@@ -289,6 +295,7 @@ pub fn build_shell_page() -> ShellWidgets {
     let side_stack = gtk::Stack::builder()
         .vexpand(true)
         .hexpand(true)
+        .hhomogeneous(false)
         .transition_type(gtk::StackTransitionType::Crossfade)
         .transition_duration(160)
         .build();
@@ -315,20 +322,42 @@ pub fn build_shell_page() -> ShellWidgets {
     side_load_spin.set_size_request(28, 28);
     let side_load_label = gtk::Label::builder()
         .label(crate::i18n::t("loading_chats"))
-        .css_classes(["dim-label"])
+        .css_classes(["line-secondary-text"])
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .justify(gtk::Justification::Center)
         .build();
     side_loading.append(&side_load_spin);
     side_loading.append(&side_load_label);
 
     let side_empty = gtk::Label::builder()
         .label(crate::i18n::t("no_chats"))
-        .css_classes(["dim-label", "title-4"])
+        .css_classes(["line-secondary-text", "title-4"])
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
         .justify(gtk::Justification::Center)
         .build();
+    let filtered_empty = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .valign(gtk::Align::Center)
+        .spacing(10)
+        .margin_start(6)
+        .margin_end(6)
+        .build();
+    let side_filtered_empty = gtk::Label::builder()
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .justify(gtk::Justification::Center)
+        .css_classes(["line-secondary-text"])
+        .build();
+    filtered_empty.append(&side_filtered_empty);
+    let clear_chat_filter = gtk::Button::builder().halign(gtk::Align::Center).build();
+    filtered_empty.append(&clear_chat_filter);
 
     side_stack.add_named(&side_loading, Some("loading"));
     side_stack.add_named(&chat_scroll, Some("list"));
     side_stack.add_named(&side_empty, Some("empty"));
+    side_stack.add_named(&filtered_empty, Some("filtered-empty"));
     side_stack.set_visible_child_name("loading");
 
     sidebar.append(&side_header);
@@ -349,10 +378,6 @@ pub fn build_shell_page() -> ShellWidgets {
     let chat_bar = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(8)
-        .margin_start(16)
-        .margin_end(16)
-        .margin_top(12)
-        .margin_bottom(12)
         .css_classes(["line-chat-bar"])
         .build();
     let title_col = gtk::Box::builder()
@@ -368,7 +393,8 @@ pub fn build_shell_page() -> ShellWidgets {
     let chat_subtitle = gtk::Label::builder()
         .label(crate::i18n::t("pick_chat"))
         .xalign(0.0)
-        .css_classes(["dim-label", "caption"])
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .css_classes(["line-secondary-text", "caption"])
         .build();
     // Small sign that the chat is refreshing; the conversation stays usable.
     let sync_spinner = gtk::Spinner::builder()
@@ -392,11 +418,11 @@ pub fn build_shell_page() -> ShellWidgets {
     let chat_header = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(10)
+        .hexpand(true)
         .css_classes(["line-chat-header"])
         .build();
     chat_header.append(&chat_avatar_frame);
     chat_header.append(&title_col);
-    let chat_bar_spacer = gtk::Box::builder().hexpand(true).build();
     let call_btn = gtk::Button::builder()
         .icon_name("call-start-symbolic")
         .tooltip_text("Voice call")
@@ -411,11 +437,10 @@ pub fn build_shell_page() -> ShellWidgets {
         .sensitive(false)
         .build();
     chat_bar.append(&chat_header);
-    chat_bar.append(&chat_bar_spacer);
     let read_once_btn = gtk::Button::builder()
-        .label(crate::i18n::t("mark_read_once"))
+        .icon_name("mail-mark-read-symbolic")
         .tooltip_text(crate::i18n::t("mark_read_once_tooltip"))
-        .css_classes(["flat"])
+        .css_classes(["flat", "circular"])
         .visible(false)
         .build();
     chat_bar.append(&read_once_btn);
@@ -426,59 +451,16 @@ pub fn build_shell_page() -> ShellWidgets {
         .visible(false)
         .build();
     chat_bar.append(&last_read_btn);
-    let album_btn = gtk::Button::builder()
-        .icon_name("folder-pictures-symbolic")
-        .label(crate::i18n::t("albums"))
-        .tooltip_text(crate::i18n::t("albums"))
-        .css_classes(["flat"])
-        .build();
-    chat_bar.append(&album_btn);
     let message_search_btn = gtk::Button::builder()
         .icon_name("system-search-symbolic")
-        .tooltip_text(crate::i18n::t("message_search"))
+        .action_name("win.search-messages")
         .css_classes(["flat", "circular"])
         .build();
     chat_bar.append(&message_search_btn);
-    let group_members_btn = gtk::Button::builder()
-        .label(crate::i18n::t("group_members"))
-        .action_name("win.current-group-members")
-        .css_classes(["flat"])
-        .visible(false)
-        .build();
-    chat_bar.append(&group_members_btn);
-    let shared_media_btn = gtk::Button::builder()
-        .label(crate::i18n::t("shared_media"))
-        .sensitive(false)
-        .css_classes(["flat"])
-        .build();
     let conversation_menu = gtk::MenuButton::builder()
         .icon_name("view-more-symbolic")
-        .tooltip_text(crate::i18n::t("conversation_settings"))
-        .css_classes(["flat"])
+        .css_classes(["flat", "circular"])
         .build();
-    let poll_create_btn = gtk::Button::builder()
-        .label(crate::i18n::t("poll_create"))
-        .sensitive(false)
-        .css_classes(["flat"])
-        .build();
-    let menu_items = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    menu_items.append(&shared_media_btn);
-    menu_items.append(&poll_create_btn);
-    let menu = gtk::Popover::new();
-    let conversation_settings_btn = gtk::Button::builder()
-        .label(crate::i18n::t("conversation_settings"))
-        .action_name("win.current-conversation-settings")
-        .css_classes(["flat"])
-        .build();
-    menu_items.prepend(&conversation_settings_btn);
-    menu.set_child(Some(&menu_items));
-    let popover = menu.clone();
-    conversation_settings_btn.connect_clicked(move |_| popover.popdown());
-    conversation_menu.set_popover(Some(&menu));
-    for button in [&shared_media_btn, &poll_create_btn] {
-        let popover = menu.clone();
-        button.connect_clicked(move |_| popover.popdown());
-    }
     chat_bar.append(&conversation_menu);
     chat_bar.append(&mute_btn);
     chat_bar.append(&call_btn);
@@ -509,7 +491,7 @@ pub fn build_shell_page() -> ShellWidgets {
     msg_spinner.set_size_request(32, 32);
     let msg_load_label = gtk::Label::builder()
         .label(crate::i18n::t("loading_messages"))
-        .css_classes(["dim-label"])
+        .css_classes(["line-secondary-text"])
         .build();
     msg_loading.append(&msg_spinner);
     msg_loading.append(&msg_load_label);
@@ -560,22 +542,23 @@ pub fn build_shell_page() -> ShellWidgets {
     jump_banner.set_child(Some(&jump_banner_btn));
 
     let composer_row = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(6)
-        .valign(gtk::Align::Center)
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(4)
         .css_classes(["line-composer"])
         .build();
     let composer = gtk::TextView::builder()
         .wrap_mode(gtk::WrapMode::WordChar)
         .accepts_tab(false)
-        .top_margin(7)
-        .bottom_margin(7)
+        .top_margin(8)
+        .bottom_margin(8)
+        .left_margin(8)
+        .right_margin(8)
         .hexpand(true)
         .css_classes(["line-composer-text"])
         .build();
     let composer_scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
-        .min_content_height(34)
+        .min_content_height(42)
         .max_content_height(160)
         .propagate_natural_height(true)
         .hexpand(true)
@@ -585,9 +568,13 @@ pub fn build_shell_page() -> ShellWidgets {
         .label(crate::i18n::t("type_message"))
         .halign(gtk::Align::Start)
         .valign(gtk::Align::Start)
-        .margin_top(7)
+        .margin_top(8)
+        .margin_start(8)
+        .margin_end(8)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
         .can_target(false)
-        .css_classes(["dim-label"])
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .css_classes(["line-secondary-text"])
         .build();
     let composer_overlay = gtk::Overlay::new();
     composer_overlay.set_child(Some(&composer_scroll));
@@ -596,12 +583,7 @@ pub fn build_shell_page() -> ShellWidgets {
     composer.buffer().connect_changed(move |buffer| {
         placeholder.set_visible(buffer.char_count() == 0);
     });
-    let composer_emoji = gtk::Button::builder()
-        .icon_name("face-smile-symbolic")
-        .tooltip_text(crate::i18n::t("insert_emoji"))
-        .valign(gtk::Align::Center)
-        .css_classes(["flat", "circular"])
-        .build();
+    let composer_emoji = composer_icon("line-composer-emoji-symbolic");
     let weak = composer.downgrade();
     composer_emoji.connect_clicked(move |_| {
         if let Some(composer) = weak.upgrade() {
@@ -609,48 +591,45 @@ pub fn build_shell_page() -> ShellWidgets {
             composer.emit_insert_emoji();
         }
     });
-    let composer_field = gtk::Box::builder()
-        .hexpand(true)
+    let attach_btn = composer_icon("line-composer-attachment-symbolic");
+    let poll_create_btn = composer_icon("line-composer-poll-symbolic");
+    poll_create_btn.set_sensitive(false);
+    let mention_btn = composer_icon("line-composer-mention-symbolic");
+    mention_btn.set_visible(false);
+    let sticker_btn = composer_icon("line-composer-sticker-symbolic");
+    let gif_btn = gtk::Button::builder()
+        .label("GIF")
         .valign(gtk::Align::Center)
-        .css_classes(["entry", "line-composer-entry"])
+        .css_classes(["flat", "line-composer-icon"])
         .build();
-    composer_field.append(&composer_overlay);
-    composer_field.append(&composer_emoji);
-    let attach_btn = gtk::Button::builder()
-        .icon_name("mail-attachment-symbolic")
-        .tooltip_text("Attach file")
-        .valign(gtk::Align::Center)
-        .css_classes(["flat", "circular", "line-composer-icon"])
-        .build();
-    let sticker_btn = gtk::Button::builder()
-        .icon_name("face-smile-symbolic")
-        .tooltip_text("Stickers")
-        .valign(gtk::Align::Center)
-        .css_classes(["flat", "circular", "line-composer-icon"])
-        .build();
-    let mic_btn = gtk::Button::builder()
-        .icon_name("audio-input-microphone-symbolic")
-        .tooltip_text("Voice message")
-        .valign(gtk::Align::Center)
-        .css_classes(["flat", "circular", "line-composer-icon"])
+    let mic_btn = composer_icon("line-composer-voice-symbolic");
+    let send_content = libadwaita::ButtonContent::builder()
+        .icon_name("line-composer-send-symbolic")
         .build();
     let send_btn = gtk::Button::builder()
-        .label(crate::i18n::t("send"))
+        .child(&send_content)
         .valign(gtk::Align::Center)
         .css_classes(["suggested-action", "pill", "line-send-btn"])
         .build();
-    composer_row.append(&attach_btn);
-    composer_row.append(&sticker_btn);
-    composer_row.append(&mic_btn);
-    composer_row.append(&composer_field);
-    composer_row.append(&send_btn);
+    let composer_actions = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    composer_actions.append(&attach_btn);
+    composer_actions.append(&poll_create_btn);
+    composer_actions.append(&mention_btn);
+    composer_actions.append(&composer_emoji);
+    composer_actions.append(&sticker_btn);
+    composer_actions.append(&gif_btn);
+    composer_actions.append(&mic_btn);
+    composer_actions.append(&gtk::Box::builder().hexpand(true).build());
+    composer_actions.append(&send_btn);
+    composer_row.append(&composer_overlay);
+    composer_row.append(&composer_actions);
 
     // Recording overlay: cancel | live wave | timer | send (replaces composer; no toast)
     let record_bar = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(10)
         .valign(gtk::Align::Center)
-        .css_classes(["line-composer", "line-record-bar"])
+        .css_classes(["line-record-bar"])
         .build();
     let record_cancel_btn = gtk::Button::builder()
         .icon_name("user-trash-symbolic")
@@ -671,7 +650,6 @@ pub fn build_shell_page() -> ShellWidgets {
     let record_wave = gtk::DrawingArea::builder()
         .hexpand(true)
         .hexpand_set(true)
-        .content_width(240)
         .content_height(28)
         .valign(gtk::Align::Center)
         .css_classes(["line-record-wave"])
@@ -683,7 +661,7 @@ pub fn build_shell_page() -> ShellWidgets {
         .width_chars(5)
         .build();
     let record_send_btn = gtk::Button::builder()
-        .icon_name("mail-send-symbolic")
+        .icon_name("line-composer-send-symbolic")
         .tooltip_text("Send voice message")
         .valign(gtk::Align::Center)
         .css_classes(["suggested-action", "circular", "line-record-send"])
@@ -699,11 +677,10 @@ pub fn build_shell_page() -> ShellWidgets {
         .transition_duration(120)
         .vhomogeneous(false)
         .hhomogeneous(true)
-        .margin_start(10)
-        .margin_end(10)
-        .margin_top(4)
-        .margin_bottom(6)
-        .css_classes(["line-composer-stack"])
+        .margin_start(12)
+        .margin_end(12)
+        .margin_top(6)
+        .margin_bottom(12)
         .build();
     composer_stack.add_named(&composer_row, Some("compose"));
     composer_stack.add_named(&record_bar, Some("record"));
@@ -814,7 +791,7 @@ pub fn build_shell_page() -> ShellWidgets {
         .resize_start_child(false)
         .shrink_start_child(false)
         .resize_end_child(true)
-        .shrink_end_child(true)
+        .shrink_end_child(false)
         .css_classes(["line-sidebar-paned"])
         .build();
     sidebar_paned.set_start_child(Some(&sidebar));
@@ -835,6 +812,8 @@ pub fn build_shell_page() -> ShellWidgets {
         composer,
         composer_placeholder,
         composer_emoji,
+        mention_btn,
+        send_content,
         attachment_preview,
         reply_preview,
         reply_title,
@@ -867,6 +846,8 @@ pub fn build_shell_page() -> ShellWidgets {
         side_stack,
         side_spinner,
         side_empty,
+        side_filtered_empty,
+        clear_chat_filter,
         side_load_label,
         msg_stack,
         msg_spinner,
@@ -875,12 +856,8 @@ pub fn build_shell_page() -> ShellWidgets {
         msg_idle,
         settings_btn,
         friends_btn,
-        album_btn,
         message_search_btn,
-        group_members_btn,
-        shared_media_btn,
         poll_create_btn,
-        conversation_settings_btn,
         conversation_menu,
         side_title,
         search_entry,
@@ -893,6 +870,7 @@ pub fn build_shell_page() -> ShellWidgets {
         mic_btn,
         attach_btn,
         sticker_btn,
+        gif_btn,
         call_btn,
         mute_btn,
         jump_banner,
@@ -903,6 +881,14 @@ pub fn build_shell_page() -> ShellWidgets {
         sidebar_paned,
         side_header,
     }
+}
+
+fn composer_icon(icon: &str) -> gtk::Button {
+    gtk::Button::builder()
+        .icon_name(icon)
+        .valign(gtk::Align::Center)
+        .css_classes(["flat", "circular", "line-composer-icon"])
+        .build()
 }
 
 pub fn load_css() {
@@ -918,7 +904,6 @@ pub fn load_css() {
 .line-reply-excerpt { font-size: 0.9em; }
 .line-reply-preview { border-left: 3px solid @accent_bg_color; padding: 10px 12px; background: alpha(@accent_bg_color, 0.08); border-radius: 10px; }
 .line-reply-cancel { min-width: 32px; min-height: 32px; padding: 0; }
-.line-message-actions { border-radius: 999px; background: alpha(@card_bg_color, 0.65); border: 1px solid alpha(@borders, 0.45); padding: 2px; }
 .line-message-row .line-message-actions { opacity: 0; transition: opacity 120ms ease-in-out; }
 .line-message-row:hover .line-message-actions,
 .line-message-row:focus-within .line-message-actions { opacity: 1; }
@@ -926,11 +911,12 @@ pub fn load_css() {
 .line-message-action:hover, .line-message-action:focus-visible { color: @accent_color; background: alpha(@accent_bg_color, 0.12); }
 .line-album-photo { border-radius: 12px; padding: 4px; }
 .line-emoji-text, .line-emoji-text text { background: transparent; color: inherit; padding: 0; }
-.line-reaction-strip { margin: 0; }
-.line-reaction-chip { min-height: 24px; padding: 0 4px; border-radius: 6px; background: transparent; border: none; box-shadow: none; font-size: 0.85em; }
-.line-reaction-chip:hover { background: alpha(@accent_bg_color, 0.12); }
+.line-reaction-strip flowboxchild { padding: 0; }
+.line-reaction-chip { min-height: 24px; padding: 0 6px; border-radius: 999px; background: alpha(@window_fg_color, 0.07); border: none; box-shadow: none; font-size: 0.85em; }
+.line-reaction-chip:hover { background: alpha(@window_fg_color, 0.14); }
 .line-reaction-count { font-weight: 600; }
 .line-reaction-chip.line-reaction-mine { background: alpha(@accent_bg_color, 0.18); }
+.line-reaction-chip.line-reaction-mine:hover { background: alpha(@accent_bg_color, 0.28); }
 .line-reaction-details { min-width: 24px; min-height: 24px; padding: 0; border: none; box-shadow: none; }
 .line-reaction-tab { min-width: 36px; min-height: 36px; padding: 2px; border-radius: 8px; border-bottom: 2px solid transparent; }
 .line-reaction-tab.line-reaction-selected { background: alpha(@accent_bg_color, 0.16); border-bottom-color: @accent_bg_color; }
@@ -940,6 +926,11 @@ pub fn load_css() {
 
         .line-shell {
             background: @window_bg_color;
+        }
+        .line-secondary-text,
+        .line-search text placeholder {
+            color: mix(@window_fg_color, @window_bg_color, 0.22);
+            opacity: 1;
         }
         .line-app-brand {
             margin-start: 4px;
@@ -993,17 +984,32 @@ pub fn load_css() {
         }
 
         .line-conversation {
-            background:
-              linear-gradient(
+            background: linear-gradient(
                 180deg,
-                alpha(@accent_bg_color, 0.05) 0%,
-                transparent 120px
-              ),
-              @window_bg_color;
+                mix(@window_bg_color, @accent_bg_color, 0.08),
+                @window_bg_color 240px
+            );
+            color: @window_fg_color;
         }
         .line-chat-bar {
-            background: transparent;
-            border-bottom: 1px solid alpha(@borders, 0.35);
+            background: @headerbar_bg_color;
+            color: @headerbar_fg_color;
+            border-bottom: 1px solid @borders;
+            padding: 8px 12px;
+        }
+        .line-message-search entry.search { min-height: 40px; }
+        .line-conversation-menu-item {
+            border-radius: 6px;
+            min-height: 32px;
+            padding: 0 8px;
+            font-weight: normal;
+        }
+        .line-search-meta, .line-conversation-menu-shortcut {
+            color: alpha(@window_fg_color, 0.80);
+        }
+        .line-search-footer {
+            border-top: 1px solid @borders;
+            padding-top: 10px;
         }
         .line-chat-header-link {
             border-radius: 12px;
@@ -1371,30 +1377,30 @@ pub fn load_css() {
             background: transparent;
         }
         .line-msg-list { background: transparent; }
-        .line-msg-list row, .line-message-row {
+        .line-msg-list row {
             background: transparent;
-            margin: 2px 4px;
             padding: 0;
+        }
+        .line-message-row {
+            margin: 3px 12px;
         }
         .line-bubble {
             border-radius: 16px;
-            padding: 8px 12px;
-            box-shadow: 0 1px 2px alpha(@window_fg_color, 0.08);
-            max-width: min(480px, 72%);
+            padding: 9px 12px;
         }
         .line-bubble-in {
-            background: alpha(@card_bg_color, 0.97);
-            border: 1px solid alpha(@borders, 0.42);
+            background: @card_bg_color;
+            color: @card_fg_color;
+            border: 1px solid @borders;
         }
         .line-bubble-out {
-            background: alpha(@accent_bg_color, 0.42);
-            border: 1px solid alpha(@accent_bg_color, 0.18);
+            background: mix(@window_bg_color, @accent_bg_color, 0.19);
+            color: @window_fg_color;
+            border: 1px solid alpha(@accent_bg_color, 0.28);
         }
-        .line-bubble-text { font-size: 0.98em; }
-        .line-msg-status {
-            font-size: 0.78em;
-            opacity: 0.65;
-            margin-top: 1px;
+        .line-msg-status, .line-msg-time {
+            font-size: 0.85em;
+            color: mix(@window_bg_color, @window_fg_color, 0.76);
         }
         .line-msg-status-read {
             opacity: 1;
@@ -1425,23 +1431,21 @@ pub fn load_css() {
             min-width: 32px;
             min-height: 32px;
         }
-        .line-msg-time {
-            font-size: 0.70em;
-            opacity: 0.55;
-            margin-bottom: 4px;
-            margin-left: 4px;
-            margin-right: 4px;
-        }
         .line-day-sep-row {
-            margin-top: 12px;
-            margin-bottom: 8px;
+            margin: 14px 16px 10px;
         }
         .line-day-sep {
-            font-size: 0.78em;
-            opacity: 0.7;
-            padding: 4px 12px;
+            font-size: 0.86em;
+            font-weight: 650;
+            padding: 4px 10px;
             border-radius: 999px;
-            background: alpha(@borders, 0.35);
+            color: @card_fg_color;
+            background: @card_bg_color;
+            border: 1px solid @borders;
+        }
+        .line-day-sep-rule {
+            min-height: 1px;
+            background: @borders;
         }
         .line-new-sep-row {
             margin-top: 12px;
@@ -1506,50 +1510,26 @@ pub fn load_css() {
             border-radius: 12px;
         }
         .line-composer {
-            background: alpha(@window_bg_color, 0.94);
-            border-top: 1px solid alpha(@borders, 0.4);
-            padding: 0;
-            min-height: 0;
-        }
-        .line-composer-stack {
-            min-height: 0;
+            background: @card_bg_color;
+            color: @card_fg_color;
+            border: 1px solid @borders;
+            border-radius: 16px;
+            padding: 4px 8px 8px;
         }
         .line-composer-icon {
-            min-width: 34px;
-            min-height: 34px;
+            min-width: 40px;
+            min-height: 40px;
             padding: 0;
-        }
-        .line-composer-entry {
-            border-radius: 18px;
-            min-height: 34px;
-            padding-top: 0;
-            padding-bottom: 0;
-            padding-left: 12px;
-            padding-right: 12px;
         }
         .line-composer-text, .line-composer-text text {
             background: transparent;
         }
-        .line-composer-entry:focus-within {
-            outline: 2px solid @accent_color;
-            outline-offset: -2px;
+        .line-composer:focus-within {
+            border-color: @accent_color;
         }
         .line-send-btn {
-            min-height: 34px;
+            min-height: 40px;
             padding: 0 14px;
-        }
-        .line-composer-narrow {
-            spacing: 4px;
-        }
-        .line-composer-narrow .line-send-btn {
-            min-width: 34px;
-            min-height: 32px;
-            padding: 0 6px;
-        }
-        .line-composer-narrow .line-composer-entry {
-            min-height: 32px;
-            padding-left: 10px;
-            padding-right: 10px;
         }
         .line-sticker-popover {
             padding: 0;
