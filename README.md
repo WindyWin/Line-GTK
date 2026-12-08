@@ -67,7 +67,7 @@ Everything checked below is implemented in the current Line-GTK feature set. The
 
 Press **F1** or choose **Keyboard Shortcuts** from the conversation menu to see the full list. Use **Ctrl+K** to search chats and **Enter** to open the first match. **Alt+Up/Down** switches between visible chats, **Ctrl+L** focuses the message composer, and **Alt+End** jumps to the latest messages.
 
-Press **Esc** to dismiss the open poll, sticker picker, or other conversation panel and return to the chat.
+Press **Esc** to dismiss the open poll, GIF browser, sticker picker, or other conversation panel and return to the chat.
 
 ### Not yet available
 
@@ -148,6 +148,12 @@ Animated creators’ packs download their APNG artwork, with static fallback whe
 Saved image packs and originals persist outside the clearable sticker cache. Thumbnails, review previews, and send derivatives remain cache data. **Restore previous image packs** explicitly adopts the older shared library into the current account and migrates saved image settings. See [the implementation plan and validation notes](docs/custom-sticker-library-plan.md).
 
 The composer emoji button inserts Unicode emoji as text at the cursor, using the system emoji font (`noto-fonts-emoji` on Arch). Received LINE emoji display as still images inline, with up to four background downloads into the media cache. If an image is unavailable, its alternative text remains; quotes and chat previews also show alternative text. Sending owned LINE emoji and animated LINE emoji playback are not supported.
+
+### GIF and meme search
+
+The **GIF** button beside the sticker button searches KLIPY (GIFs and memes) or GIPHY (GIFs and stickers) with your own API key. More results load as you scroll. A provider cannot be used until you save a key; **Get a key** opens its key page ([KLIPY](https://partner.klipy.com/api-keys), [GIPHY](https://developers.giphy.com/dashboard/?create=true)). Keys are kept in the Secret Service, never in a settings file. Choosing a result adds it to the message as an attachment; nothing is sent until you press Send.
+
+Search words and your IP address go to the provider you search. New keys are usually limited to about 100 requests per hour. Both providers' terms forbid keeping copies of their media without permission, while sending it through LINE requires downloading and uploading the file, so a provider may revoke your key. **Google Images** only opens your browser: copy an image there and paste it into the message box.
 
 ### Groups, notifications, and recovery
 

@@ -47,6 +47,9 @@ const CHAT: &[Binding] = &[
     ("open-stickers", "stickers", "<Control><Shift>s", |s| {
         click(&s.sticker_btn)
     }),
+    ("open-gifs", "gif_button", "<Control><Shift>g", |s| {
+        click(&s.gif_btn)
+    }),
     ("open-emoji", "insert_emoji", "<Control>period", |s| {
         click(&s.composer_emoji)
     }),
@@ -258,6 +261,7 @@ pub(super) fn localize(state: &AppState) {
         (&state.attach_btn, "attach_file", "attach-file"),
         (&state.poll_create_btn, "poll_create", "open-poll"),
         (&state.sticker_btn, "stickers", "open-stickers"),
+        (&state.gif_btn, "gif_button", "open-gifs"),
         (&state.composer_emoji, "insert_emoji", "open-emoji"),
     ] {
         label_shortcut(state, button, label, action);
@@ -405,6 +409,15 @@ mod tests {
         assert!(poll.is_mapped());
         press_escape(&poll);
         assert!(!poll.is_mapped());
+
+        activate("win.open-gifs");
+        settle();
+        assert_eq!(
+            state.window.visible_dialog().unwrap().title(),
+            crate::i18n::t("gif_title")
+        );
+        press_escape(&state.window);
+        assert!(state.window.visible_dialog().is_none());
 
         activate("win.open-stickers");
         settle();

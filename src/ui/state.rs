@@ -155,6 +155,7 @@ pub(super) struct AppState {
     pub mic_btn: gtk::Button,
     pub attach_btn: gtk::Button,
     pub sticker_btn: gtk::Button,
+    pub gif_btn: gtk::Button,
     pub sticker_popover: gtk::Popover,
     pub sticker_suggest: Rc<RefCell<super::sticker_suggest::State>>,
     pub sticker_dialogs: Rc<RefCell<Vec<glib::WeakRef<libadwaita::Dialog>>>>,

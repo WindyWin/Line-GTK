@@ -20,6 +20,7 @@ mod downloads;
 mod emojis;
 mod events;
 mod friends;
+mod gif_picker;
 mod group_members;
 mod hidden_chats;
 mod history;
@@ -330,6 +331,7 @@ fn build_ui(
         mic_btn: shell.mic_btn,
         attach_btn: shell.attach_btn,
         sticker_btn: shell.sticker_btn,
+        gif_btn: shell.gif_btn,
         sticker_popover: shell.sticker_popover,
         sticker_suggest: Rc::new(RefCell::new(sticker_suggest::State::new())),
         sticker_dialogs: Rc::new(RefCell::new(Vec::new())),
@@ -1693,6 +1695,10 @@ fn wire_actions(state: &AppState) {
     let s = state.clone();
     state.sticker_btn.connect_clicked(move |_| {
         open_sticker_picker(&s);
+    });
+    let s = state.clone();
+    state.gif_btn.connect_clicked(move |_| {
+        gif_picker::open(&s);
     });
     // Drop decoded sticker thumbs when the picker closes.
     {

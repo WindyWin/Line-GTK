@@ -69,6 +69,7 @@ pub struct ShellWidgets {
     pub mic_btn: gtk::Button,
     pub attach_btn: gtk::Button,
     pub sticker_btn: gtk::Button,
+    pub gif_btn: gtk::Button,
     pub call_btn: gtk::Button,
     pub mute_btn: gtk::Button,
     pub jump_banner: gtk::Revealer,
@@ -596,6 +597,11 @@ pub fn build_shell_page() -> ShellWidgets {
     let mention_btn = composer_icon("line-composer-mention-symbolic");
     mention_btn.set_visible(false);
     let sticker_btn = composer_icon("line-composer-sticker-symbolic");
+    let gif_btn = gtk::Button::builder()
+        .label("GIF")
+        .valign(gtk::Align::Center)
+        .css_classes(["flat", "line-composer-icon"])
+        .build();
     let mic_btn = composer_icon("line-composer-voice-symbolic");
     let send_content = libadwaita::ButtonContent::builder()
         .icon_name("line-composer-send-symbolic")
@@ -611,6 +617,7 @@ pub fn build_shell_page() -> ShellWidgets {
     composer_actions.append(&mention_btn);
     composer_actions.append(&composer_emoji);
     composer_actions.append(&sticker_btn);
+    composer_actions.append(&gif_btn);
     composer_actions.append(&mic_btn);
     composer_actions.append(&gtk::Box::builder().hexpand(true).build());
     composer_actions.append(&send_btn);
@@ -863,6 +870,7 @@ pub fn build_shell_page() -> ShellWidgets {
         mic_btn,
         attach_btn,
         sticker_btn,
+        gif_btn,
         call_btn,
         mute_btn,
         jump_banner,
