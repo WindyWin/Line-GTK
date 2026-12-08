@@ -968,6 +968,7 @@ pub fn load_css() {
             border-bottom: 1px solid @borders;
             padding: 8px 12px;
         }
+        .line-message-search entry.search { min-height: 40px; }
         .line-conversation-menu-item {
             border-radius: 6px;
             min-height: 32px;
@@ -976,6 +977,10 @@ pub fn load_css() {
         }
         .line-search-meta, .line-conversation-menu-shortcut {
             color: alpha(@window_fg_color, 0.80);
+        }
+        .line-search-footer {
+            border-top: 1px solid @borders;
+            padding-top: 10px;
         }
         .line-chat-header-link {
             border-radius: 12px;
