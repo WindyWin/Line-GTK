@@ -31,11 +31,20 @@ export function sealCache(
   key: Buffer | null,
   aad: string,
 ): Uint8Array {
-  if (!key) return Buffer.from(text, "utf8");
+  return sealBytes(Buffer.from(text, "utf8"), key, aad);
+}
+
+/** `sealCache` for binary content, such as a photo. */
+export function sealBytes(
+  data: Uint8Array,
+  key: Buffer | null,
+  aad: string,
+): Uint8Array {
+  if (!key) return data;
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(Buffer.from(aad));
-  const body = Buffer.concat([cipher.update(text, "utf8"), cipher.final()]);
+  const body = Buffer.concat([cipher.update(data), cipher.final()]);
   return Buffer.concat([MAGIC, iv, body, cipher.getAuthTag()]);
 }
 
@@ -45,7 +54,15 @@ export function openCache(
   key: Buffer | null,
   aad: string,
 ): string {
-  if (!isEncrypted(data)) return Buffer.from(data).toString("utf8");
+  return Buffer.from(openBytes(data, key, aad)).toString("utf8");
+}
+
+export function openBytes(
+  data: Uint8Array,
+  key: Buffer | null,
+  aad: string,
+): Uint8Array {
+  if (!isEncrypted(data)) return data;
   if (!key) throw new Error("cache_key_missing");
   const buffer = Buffer.from(data);
   const iv = buffer.subarray(MAGIC.length, MAGIC.length + IV_BYTES);
@@ -57,7 +74,5 @@ export function openCache(
   const decipher = createDecipheriv("aes-256-gcm", key, iv);
   decipher.setAAD(Buffer.from(aad));
   decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(body), decipher.final()]).toString(
-    "utf8",
-  );
+  return Buffer.concat([decipher.update(body), decipher.final()]);
 }

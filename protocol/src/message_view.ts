@@ -268,7 +268,10 @@ export function createMessageView(runtime: MessageViewRuntime) {
   async function forUiMessages(messages: Json[]): Promise<Json[]> {
     const prepared = withReplyPreviews(messages.map(normalizeChatEvent));
     return await Promise.all(prepared.map(async (m) => {
-      if (m.decryptionFailed === true) return { ...m, needsMedia: false };
+      // A kept unsent copy already names its own files; never look up others.
+      if (m.decryptionFailed === true || m.unsentRetained === true) {
+        return { ...m, needsMedia: false };
+      }
       const callHistory = callHistoryOf(m);
       if (callHistory) {
         return { ...m, contentType: "CALL", callHistory, needsMedia: false };
@@ -328,7 +331,7 @@ export function createMessageView(runtime: MessageViewRuntime) {
         ...(fullImage ? { filePath: fullImage } : {}),
         imagePath,
         audioPath,
-        needsMedia: m.unsentRetained === true ? false : needsMedia,
+        needsMedia,
       };
     }));
   }

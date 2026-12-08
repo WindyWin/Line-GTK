@@ -9,8 +9,8 @@ pub(super) fn eligible(message: &MessageInfo) -> bool {
             .contains(&message.content_type.to_ascii_uppercase().as_str())
 }
 
-/// A received text message the sender unsent, kept for the account that kept it.
-/// Other accounts, and any other kind of message, never count as kept.
+/// A received text or photo message the sender unsent, kept for the account that
+/// kept it. Other accounts, and any other kind of message, never count as kept.
 pub(super) fn is_kept(message: &MessageInfo, account: &str) -> bool {
     message.unsent_retained
         && !message.mine
@@ -20,7 +20,11 @@ pub(super) fn is_kept(message: &MessageInfo, account: &str) -> bool {
         && message.chat_event.is_none()
         && !message.decryption_failed
         && message.id.parse::<u128>().is_ok_and(|id| id > 0)
-        && ["NONE", "TEXT"].contains(&message.content_type.to_ascii_uppercase().as_str())
+        && match message.content_type.to_ascii_uppercase().as_str() {
+            "NONE" | "TEXT" => true,
+            "IMAGE" => message.image_path.is_some(),
+            _ => false,
+        }
 }
 
 pub(super) fn masked(state: &AppState, message: &MessageInfo) -> MessageInfo {
@@ -149,6 +153,10 @@ pub(super) fn apply(
             .reply_messages
             .borrow_mut()
             .insert(id.into(), copy.clone());
+        // A kept photo is redrawn from its own file, not the ordinary cache.
+        state.media_slots.borrow_mut().remove(id);
+        state.media_msgs.borrow_mut().remove(id);
+        state.media_ready_paths.borrow_mut().remove(id);
         messages::replace_shown_message(state, &copy);
         refresh_after_unsend(state, id);
         return;
@@ -276,7 +284,7 @@ mod tests {
     }
 
     #[test]
-    fn kept_copies_show_only_for_the_account_that_kept_them_and_only_as_text() {
+    fn kept_copies_show_only_for_the_account_that_kept_them_as_text_or_photo() {
         let message: MessageInfo = serde_json::from_value(serde_json::json!({
             "id": "42",
             "from": "u-peer",
@@ -296,7 +304,12 @@ mod tests {
         assert!(!is_kept(&message, ""));
         let mut photo = message.clone();
         photo.content_type = "IMAGE".into();
-        assert!(!is_kept(&photo, "u-self"), "media is never kept");
+        assert!(!is_kept(&photo, "u-self"), "a photo needs its kept file");
+        photo.image_path = Some("/kept.full.jpg".into());
+        assert!(is_kept(&photo, "u-self"));
+        assert!(!is_kept(&photo, "u-other"));
+        photo.content_type = "VIDEO".into();
+        assert!(!is_kept(&photo, "u-self"), "other media is never kept");
         let mut own = message.clone();
         own.mine = true;
         assert!(!is_kept(&own, "u-self"), "own unsends are never kept");

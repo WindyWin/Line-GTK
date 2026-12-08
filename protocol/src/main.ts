@@ -580,6 +580,10 @@ const retainedUnsent = createRetainedUnsent({
   selfMid: () => authDead ? "" : myMid(),
   cacheKey,
   normType,
+  peekPhoto: async (id) =>
+    await existingFullImage(id) ?? await existingImage(thumbDest(id)) ??
+      await existingImage(mediaDest(id)) ??
+      await existingImage(mediaDest(id, "png")),
   peekDisk: async (account, chat, id) => {
     try {
       const raw = await readMessageFile(msgDiskDir, chat, cacheKey);
@@ -594,6 +598,10 @@ const retainedUnsent = createRetainedUnsent({
     }
   },
 });
+
+await retainedUnsent.wipeViews().catch((error) =>
+  console.error("[retained-unsent]", error)
+);
 
 const unsends = createUnsendService({
   getClient: () => authDead ? null : client,
@@ -2626,7 +2634,7 @@ async function handle(req: Json) {
           throw new Error("keep_received_unsent_invalid");
         }
         keepReceivedUnsent = params.enabled;
-        if (!keepReceivedUnsent) retainedUnsent.forget();
+        if (!keepReceivedUnsent) await retainedUnsent.forget();
         ok(id, { enabled: keepReceivedUnsent });
         break;
       case "clear_retained_unsent":
@@ -3244,7 +3252,10 @@ async function handle(req: Json) {
             }
           } catch { /* ignore */ }
         };
-        if (kind === "media" || kind === "all") await wipe(mediaDir);
+        if (kind === "media" || kind === "all") {
+          await wipe(mediaDir);
+          await retainedUnsent.clearPhotos();
+        }
         if (kind === "stickers" || kind === "all") await wipe(stickerDir);
         if (kind === "avatars" || kind === "all") {
           await clearAvatars(() => wipe(avatarDir));

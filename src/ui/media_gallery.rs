@@ -195,10 +195,17 @@ fn arrow_button(icon: &str, label_key: &str) -> gtk::Button {
 
 impl Gallery {
     fn is_unsent(&self, state: &AppState, index: usize) -> bool {
-        state.unsent_ids.borrow().contains(&(
-            self.account.clone().unwrap_or_default(),
-            self.items[index].id().into(),
-        ))
+        let account = self.account.clone().unwrap_or_default();
+        // A kept photo is unsent but still viewable by the account that kept it.
+        if let Item::Chat(message) = &self.items[index]
+            && unsend::is_kept(message, &account)
+        {
+            return false;
+        }
+        state
+            .unsent_ids
+            .borrow()
+            .contains(&(account, self.items[index].id().into()))
     }
 
     fn neighbor(&self, state: &AppState, forward: bool) -> Option<usize> {

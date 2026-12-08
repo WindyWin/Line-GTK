@@ -119,7 +119,7 @@
   "send_on_enter_subtitle": "Khi tắt, Enter xuống dòng và Ctrl+Enter để gửi. Shift+Enter luôn xuống dòng.",
   "send_on_enter_save_failed": "Không thể lưu phím gửi: {error}",
   "keep_received_unsent": "Giữ tin nhắn người khác đã thu hồi",
-  "keep_received_unsent_subtitle": "Chỉ giữ nội dung chữ của tin nhắn người khác gửi cho bạn, chỉ trên máy này và chỉ với tin nhắn nhận được sau khi bật. Tin nhắn bạn tự thu hồi vẫn bị xóa. Tắt tính năng sẽ ngừng giữ tin nhắn mới ngay.",
+  "keep_received_unsent_subtitle": "Chỉ giữ nội dung chữ và ảnh của tin nhắn người khác gửi cho bạn, chỉ trên máy này và chỉ với tin nhắn nhận được sau khi bật. Tin nhắn bạn tự thu hồi vẫn bị xóa. Tắt tính năng sẽ ngừng giữ tin nhắn mới ngay.",
   "message_unsent_retained": "Người gửi đã thu hồi",
   "keep_received_unsent_off_title": "Xóa các tin nhắn đã giữ?",
   "keep_received_unsent_off_body": "Đã tắt việc giữ tin nhắn. Bạn có muốn xóa luôn các tin nhắn đã giữ trên máy này của tài khoản hiện tại không?",
