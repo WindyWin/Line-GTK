@@ -1105,8 +1105,8 @@ fn apply_older(state: &AppState, messages: Vec<MessageInfo>, has_more: bool) {
     begin_model_change(state);
     let oldest = state.message_list.edge_owner(true, |_| true);
     let old_first_row = state.message_list.edge_row(true);
-    let junction_day = oldest.as_ref().map(|owner| day_key(owner.created));
-    let new_last_day = fresh.last().map(|m| day_key(m.created_time));
+    let junction_day = oldest.as_ref().and_then(|owner| day_key(owner.created));
+    let new_last_day = fresh.iter().rev().find_map(|m| day_key(m.created_time));
 
     // The newest row of this page and the oldest row on screen share a day, so
     // the day label already on screen would be repeated.
@@ -1118,7 +1118,7 @@ fn apply_older(state: &AppState, messages: Vec<MessageInfo>, has_more: bool) {
         state.message_list.remove(row);
     }
 
-    let previous_day = state.last_msg_day.borrow().clone();
+    let previous_day = *state.last_msg_day.borrow();
     let previous_incoming = state.last_incoming_id.borrow().clone();
     *state.last_msg_day.borrow_mut() = None;
     state.message_list.begin_prepend();
@@ -1135,8 +1135,10 @@ fn apply_older(state: &AppState, messages: Vec<MessageInfo>, has_more: bool) {
         if !trimmed.ids.is_empty() {
             cleanup(state, &trimmed);
             state.history.borrow_mut().has_more_newer = true;
-            let newest = state.message_list.edge_owner(false, |_| true);
-            *state.last_msg_day.borrow_mut() = newest.map(|owner| day_key(owner.created));
+            let newest = state
+                .message_list
+                .edge_owner(false, |owner| day_key(owner.created).is_some());
+            *state.last_msg_day.borrow_mut() = newest.and_then(|owner| day_key(owner.created));
         }
     }
     restore_sentinels(state);
@@ -1187,14 +1189,15 @@ fn ensure_top_separator(state: &AppState) {
         .message_list
         .edge_row(true)
         .is_some_and(|row| row.has_css_class("line-day-sep-row"))
-        || first.created <= 0
     {
         return;
     }
-    let created = first.created;
+    let Some(day) = day_key(first.created) else {
+        return;
+    };
     state.message_list.begin_prepend();
     state.message_list.set_owner(Some(first));
-    state.message_list.append(&day_separator_row(created));
+    state.message_list.append(&day_separator_row(day));
     state.message_list.set_owner(None);
     state.message_list.end_prepend();
 }
@@ -1284,7 +1287,7 @@ fn settle_after_model_change(state: &AppState) {
 
 #[cfg(test)]
 #[path = "history_test.rs"]
-mod integration_tests;
+pub(super) mod integration_tests;
 
 #[cfg(test)]
 #[path = "history_scroll_test.rs"]

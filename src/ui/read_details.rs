@@ -106,6 +106,7 @@ pub(super) fn metadata(state: &AppState, message: &MessageInfo) -> gtk::Box {
     let row = gtk::Box::builder()
         .spacing(6)
         .halign(gtk::Align::End)
+        .valign(gtk::Align::Center)
         .build();
     let status = gtk::Label::builder()
         .css_classes(["line-msg-status"])
@@ -190,6 +191,9 @@ pub(super) fn update(state: &AppState, slot: &mut Slot, id: &str, created_time: 
     } else {
         text
     });
+    let tooltip = format_message_stamp(created_time)
+        .map(|stamp| format!("{stamp}\n{tooltip}"))
+        .unwrap_or(tooltip);
     slot.status.set_tooltip_text(Some(&tooltip));
     let account = state.self_mid.borrow().clone().unwrap_or_default();
     let chat = state.current_chat.borrow().clone().unwrap_or_default();

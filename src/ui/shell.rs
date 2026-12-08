@@ -1433,15 +1433,20 @@ pub fn load_css() {
             margin-right: 4px;
         }
         .line-day-sep-row {
-            margin-top: 12px;
-            margin-bottom: 8px;
+            margin: 14px 16px 10px;
         }
         .line-day-sep {
-            font-size: 0.78em;
-            opacity: 0.7;
-            padding: 4px 12px;
+            font-size: 0.86em;
+            font-weight: 650;
+            padding: 4px 10px;
             border-radius: 999px;
-            background: alpha(@borders, 0.35);
+            color: @card_fg_color;
+            background: @card_bg_color;
+            border: 1px solid @borders;
+        }
+        .line-day-sep-rule {
+            min-height: 1px;
+            background: @borders;
         }
         .line-new-sep-row {
             margin-top: 12px;

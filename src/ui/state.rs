@@ -96,7 +96,7 @@ pub(super) struct AppState {
     pub receipt_slots: Rc<RefCell<HashMap<String, super::read_details::Slot>>>,
     pub reader_avatars: Rc<RefCell<HashMap<String, gtk::gdk::Texture>>>,
     pub msg_created: Rc<RefCell<HashMap<String, i64>>>,
-    pub last_msg_day: Rc<RefCell<Option<String>>>,
+    pub last_msg_day: Rc<RefCell<Option<chrono::NaiveDate>>>,
     pub seen_msg_ids: Rc<RefCell<HashSet<String>>>,
     pub last_incoming_id: Rc<RefCell<Option<String>>>,
     pub peer_reads: Rc<RefCell<crate::read_receipts::ReadReceipts>>,

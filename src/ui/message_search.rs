@@ -353,10 +353,9 @@ pub(super) fn response(
             .wrap(true)
             .css_classes(["dim-label", "caption"])
             .label(format!(
-                "{} · {} {}",
+                "{} · {}",
                 sender,
-                messages::format_day_separator(message.created_time),
-                messages::format_msg_time(message.created_time)
+                messages::format_message_stamp(message.created_time).unwrap_or_default()
             ))
             .build();
         let snippet = if message.text.is_empty() {

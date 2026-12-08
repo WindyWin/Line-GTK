@@ -206,7 +206,7 @@ pub(super) fn recover_message(state: &AppState, account: &str, msg: &MessageInfo
 
 /// Swap the rows of a shown message for ones built from `msg`.
 pub(super) fn replace_shown_message(state: &AppState, msg: &MessageInfo) -> bool {
-    let last_day = state.last_msg_day.borrow().clone();
+    let last_day = *state.last_msg_day.borrow();
     let last_incoming = state.last_incoming_id.borrow().clone();
     let ready_path = state.media_ready_paths.borrow().get(&msg.id).cloned();
     let replaced = state.message_list.replace_message(
@@ -220,9 +220,7 @@ pub(super) fn replace_shown_message(state: &AppState, msg: &MessageInfo) -> bool
         },
         || {
             // The day separator in front of the message stays where it is.
-            if msg.created_time > 0 {
-                *state.last_msg_day.borrow_mut() = Some(day_key(msg.created_time));
-            }
+            *state.last_msg_day.borrow_mut() = day_key(msg.created_time);
             append_message_rows(state, msg, false);
         },
     );
@@ -384,17 +382,26 @@ pub(super) fn append_message(state: &AppState, msg: &MessageInfo, live: bool) {
     state.message_list.set_owner(None);
 }
 
-pub(super) fn day_separator_row(created_time: i64) -> gtk::Box {
+pub(super) fn day_separator_row(day: chrono::NaiveDate) -> gtk::Box {
     let sep_row = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
         .css_classes(["line-message-row", "line-day-sep-row"])
         .build();
     let sep = gtk::Label::builder()
-        .label(format_day_separator(created_time))
-        .halign(gtk::Align::Center)
+        .label(format_message_date(day))
         .css_classes(["line-day-sep"])
         .build();
+    let rule = || {
+        gtk::Box::builder()
+            .hexpand(true)
+            .valign(gtk::Align::Center)
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .css_classes(["line-day-sep-rule"])
+            .build()
+    };
+    sep_row.append(&rule());
     sep_row.append(&sep);
+    sep_row.append(&rule());
     sep_row
 }
 
@@ -441,14 +448,11 @@ fn append_message_rows(state: &AppState, msg: &MessageInfo, live: bool) {
         .insert(msg.id.clone(), msg.clone());
     let list = &state.message_list;
 
-    // Date separator like mobile LINE (Today / Yesterday / Fri, Jul 24).
-    if msg.created_time > 0 {
-        let day = day_key(msg.created_time);
-        let need_sep = state.last_msg_day.borrow().as_deref() != Some(day.as_str());
-        if need_sep {
-            *state.last_msg_day.borrow_mut() = Some(day);
-            list.append(&day_separator_row(msg.created_time));
-        }
+    if let Some(day) = day_key(msg.created_time)
+        && *state.last_msg_day.borrow() != Some(day)
+    {
+        *state.last_msg_day.borrow_mut() = Some(day);
+        list.append(&day_separator_row(day));
     }
 
     if let Some(event) = &msg.chat_event {
@@ -825,57 +829,37 @@ pub(super) fn format_outgoing_status(read_count: usize, group: bool, created_ms:
     }
 }
 
-pub(super) fn day_key(ts_ms: i64) -> String {
-    let secs = if ts_ms > 1_000_000_000_000 {
-        ts_ms / 1000
-    } else {
-        ts_ms
-    };
-    chrono::DateTime::from_timestamp(secs, 0)
-        .map(|d| {
-            d.with_timezone(&chrono::Local)
-                .format("%Y-%m-%d")
-                .to_string()
-        })
-        .unwrap_or_default()
+pub(super) fn day_key(timestamp: i64) -> Option<chrono::NaiveDate> {
+    local_message_time(timestamp).map(|time| time.date_naive())
 }
 
-pub(super) fn format_day_separator(ts_ms: i64) -> String {
-    let secs = if ts_ms > 1_000_000_000_000 {
-        ts_ms / 1000
-    } else {
-        ts_ms
-    };
-    let Some(dt) = chrono::DateTime::from_timestamp(secs, 0) else {
-        return String::new();
-    };
-    let local = dt.with_timezone(&chrono::Local);
-    let today = chrono::Local::now().date_naive();
-    let day = local.date_naive();
-    if day == today {
-        crate::i18n::t("day_today")
-    } else if day == today - chrono::Duration::days(1) {
-        crate::i18n::t("day_yesterday")
-    } else {
-        local.format(&crate::i18n::t("date_format")).to_string()
+fn local_message_time(timestamp: i64) -> Option<chrono::DateTime<chrono::Local>> {
+    if timestamp <= 0 {
+        return None;
     }
+    // Cached messages may still use seconds.
+    let time = if timestamp > 1_000_000_000_000 {
+        chrono::DateTime::from_timestamp_millis(timestamp)
+    } else {
+        chrono::DateTime::from_timestamp_secs(timestamp)
+    };
+    time.map(|time| time.with_timezone(&chrono::Local))
 }
 
-pub(super) fn format_msg_time(ts_ms: i64) -> String {
-    if ts_ms <= 0 {
-        return String::new();
-    }
-    let secs = if ts_ms > 1_000_000_000_000 {
-        ts_ms / 1000
-    } else {
-        ts_ms
-    };
-    chrono::DateTime::from_timestamp(secs, 0)
-        .map(|d| {
-            d.with_timezone(&chrono::Local)
-                .format(&crate::i18n::t("time_format"))
-                .to_string()
-        })
+fn format_message_date(day: chrono::NaiveDate) -> String {
+    day.format(&crate::i18n::t("date_format")).to_string()
+}
+
+pub(super) fn format_message_stamp(timestamp: i64) -> Option<String> {
+    let time = local_message_time(timestamp)?;
+    let date = format_message_date(time.date_naive());
+    let clock = crate::i18n::t("time_format");
+    Some(format!("{date} · {}", time.format(&clock)))
+}
+
+pub(super) fn format_msg_time(timestamp: i64) -> String {
+    local_message_time(timestamp)
+        .map(|time| time.format(&crate::i18n::t("time_format")).to_string())
         .unwrap_or_default()
 }
 
@@ -2008,7 +1992,10 @@ mod localization_tests {
             .single()
             .unwrap()
             .timestamp_millis();
-        assert_eq!(format_day_separator(timestamp), "2020年1月2日");
+        assert_eq!(
+            format_message_stamp(timestamp).as_deref(),
+            Some("2020年1月2日 · 13:05")
+        );
         assert_eq!(format_msg_time(timestamp), "13:05");
         assert_eq!(
             format_outgoing_status(0, false, timestamp),
@@ -2020,5 +2007,17 @@ mod localization_tests {
         assert_eq!(localize_preview("自分: 写真"), "You: Photo");
         assert_eq!(localize_preview("相手: スタンプ"), "They: Sticker");
         assert_eq!(format_msg_time(timestamp), "1:05 PM");
+        assert_eq!(
+            format_message_stamp(timestamp).as_deref(),
+            Some("Thu, Jan 2, 2020 · 1:05 PM")
+        );
+        assert_eq!(
+            format_message_stamp(timestamp / 1000),
+            format_message_stamp(timestamp)
+        );
+        for invalid in [0, -1, i64::MAX] {
+            assert_eq!(day_key(invalid), None);
+            assert_eq!(format_message_stamp(invalid), None);
+        }
     }
 }

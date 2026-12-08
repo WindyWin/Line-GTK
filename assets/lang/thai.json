@@ -596,7 +596,7 @@
   "tray_mute_for_minutes": "ปิดเสียง {n} นาที",
   "tray_mute_for_hours": "ปิดเสียง {n} ชั่วโมง",
   "tray_quit": "ออก",
-  "date_format": "%a, %b %-d",
+  "date_format": "%d/%m/%Y",
   "time_format": "%-I:%M %p",
   "mention_all": "สมาชิกทุกคน",
   "mention_members": "สมาชิกกลุ่ม",

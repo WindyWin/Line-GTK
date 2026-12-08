@@ -596,7 +596,7 @@
   "tray_mute_for_minutes": "Mute for {n} minutes",
   "tray_mute_for_hours": "Mute for {n} h",
   "tray_quit": "Quit",
-  "date_format": "%a, %b %-d",
+  "date_format": "%a, %b %-d, %Y",
   "time_format": "%-I:%M %p",
   "albums": "Albums",
   "album_back": "Back to albums",
