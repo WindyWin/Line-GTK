@@ -45,6 +45,8 @@ pub struct ShellWidgets {
     pub side_stack: gtk::Stack,
     pub side_spinner: gtk::Spinner,
     pub side_empty: gtk::Label,
+    pub side_filtered_empty: gtk::Label,
+    pub clear_chat_filter: gtk::Button,
     pub side_load_label: gtk::Label,
     pub msg_stack: gtk::Stack,
     pub msg_spinner: gtk::Spinner,
@@ -334,10 +336,27 @@ pub fn build_shell_page() -> ShellWidgets {
         .wrap_mode(gtk::pango::WrapMode::WordChar)
         .justify(gtk::Justification::Center)
         .build();
+    let filtered_empty = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .valign(gtk::Align::Center)
+        .spacing(10)
+        .margin_start(6)
+        .margin_end(6)
+        .build();
+    let side_filtered_empty = gtk::Label::builder()
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .justify(gtk::Justification::Center)
+        .css_classes(["line-secondary-text"])
+        .build();
+    filtered_empty.append(&side_filtered_empty);
+    let clear_chat_filter = gtk::Button::builder().halign(gtk::Align::Center).build();
+    filtered_empty.append(&clear_chat_filter);
 
     side_stack.add_named(&side_loading, Some("loading"));
     side_stack.add_named(&chat_scroll, Some("list"));
     side_stack.add_named(&side_empty, Some("empty"));
+    side_stack.add_named(&filtered_empty, Some("filtered-empty"));
     side_stack.set_visible_child_name("loading");
 
     sidebar.append(&side_header);
@@ -820,6 +839,8 @@ pub fn build_shell_page() -> ShellWidgets {
         side_stack,
         side_spinner,
         side_empty,
+        side_filtered_empty,
+        clear_chat_filter,
         side_load_label,
         msg_stack,
         msg_spinner,

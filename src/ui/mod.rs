@@ -250,6 +250,8 @@ fn build_ui(
         side_stack: shell.side_stack,
         side_spinner: shell.side_spinner,
         side_empty: shell.side_empty,
+        side_filtered_empty: shell.side_filtered_empty,
+        clear_chat_filter: shell.clear_chat_filter,
         side_load_label: shell.side_load_label,
         msg_stack: shell.msg_stack,
         msg_spinner: shell.msg_spinner,
@@ -939,6 +941,7 @@ fn apply_sidebar_compact(state: &AppState, width: i32) {
         state.side_title.set_visible(!compact);
         state.side_header.set_visible(!compact);
         state.compact_search_btn.set_visible(compact);
+        chat_filter::update_clear_button(state);
     }
     set_chat_rows_compact(state, compact);
 }

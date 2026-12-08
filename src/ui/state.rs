@@ -74,6 +74,8 @@ pub(super) struct AppState {
     pub side_stack: gtk::Stack,
     pub side_spinner: gtk::Spinner,
     pub side_empty: gtk::Label,
+    pub side_filtered_empty: gtk::Label,
+    pub clear_chat_filter: gtk::Button,
     pub side_load_label: gtk::Label,
     pub msg_stack: gtk::Stack,
     pub msg_spinner: gtk::Spinner,

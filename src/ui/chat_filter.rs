@@ -74,9 +74,36 @@ pub(super) fn wire(state: &AppState) {
         refresh(&s);
     });
     state.window.add_action(&action);
+
+    let s = state.clone();
+    state.clear_chat_filter.connect_clicked(move |_| {
+        let compact = *s.sidebar_compact.borrow();
+        let searching = !s.chat_query.borrow().is_empty();
+        if searching {
+            s.search_entry.set_text("");
+            set_query(&s, "");
+            if compact {
+                s.compact_search_btn.grab_focus();
+            } else {
+                s.search_entry.grab_focus();
+            }
+        } else {
+            let _ = WidgetExt::activate_action(
+                &s.window,
+                "win.chat-category",
+                Some(&"all".to_variant()),
+            );
+            if compact {
+                s.compact_filter_btn.grab_focus();
+            } else {
+                s.chat_filter_btn.grab_focus();
+            }
+        }
+    });
 }
 
 pub(super) fn apply_language(state: &AppState) {
+    update_clear_button(state);
     let menu = gio::Menu::new();
     for (category, id, key) in ChatCategory::ITEMS {
         let label = crate::i18n::t(key);
@@ -98,6 +125,31 @@ pub(super) fn apply_language(state: &AppState) {
     }
     state.chat_filter_btn.set_menu_model(Some(&menu));
     state.compact_filter_btn.set_menu_model(Some(&menu));
+}
+
+pub(super) fn update_clear_button(state: &AppState) {
+    let compact = *state.sidebar_compact.borrow();
+    state
+        .side_filtered_empty
+        .set_text(&crate::i18n::t(if compact {
+            "chat_filter_empty_compact"
+        } else {
+            "chat_filter_empty"
+        }));
+    let searching = !state.chat_query.borrow().is_empty();
+    let label = crate::i18n::t(if searching {
+        "chat_filter_clear_search"
+    } else {
+        "chat_filter_show_all"
+    });
+    let button = &state.clear_chat_filter;
+    if compact {
+        button.set_icon_name("edit-clear-symbolic");
+    } else {
+        button.set_label(&label);
+    }
+    button.set_tooltip_text(Some(&label));
+    button.update_property(&[gtk::accessible::Property::Label(&label)]);
 }
 
 pub(super) fn set_query(state: &AppState, query: &str) {
@@ -140,8 +192,11 @@ pub(super) fn refresh(state: &AppState) {
         state.chat_list.select_row(Some(&row));
     }
     if !chats.is_empty() {
-        if visible == 0 {
-            set_side_state(state, "empty", Some(&crate::i18n::t("chat_filter_empty")));
+        if visible == 0 && (!query.is_empty() || category != ChatCategory::All) {
+            update_clear_button(state);
+            set_side_state(state, "filtered-empty", None);
+        } else if visible == 0 {
+            set_side_state(state, "empty", Some(&crate::i18n::t("no_chats")));
         } else {
             set_side_state(state, "list", None);
         }
@@ -151,6 +206,85 @@ pub(super) fn refresh(state: &AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a desktop display and isolated XDG directories"]
+    fn fixture_empty_filters_offer_contextual_recovery() {
+        use crate::ui::history::integration_tests::{fixture_state, screenshot, settle};
+
+        let (state, root) = fixture_state("chat-filter-recovery");
+        state.current_chat.replace(None);
+        state.config.borrow_mut().language = "en".into();
+        apply_ui_language(&state);
+        state.stack.set_visible_child_name("shell");
+        let chat = serde_json::from_value(serde_json::json!({
+            "mid": "c-weekend", "name": "Weekend plans", "kind": "group",
+        }))
+        .unwrap();
+        apply_chats(&state, vec![chat], false);
+        state.window.present();
+        settle();
+
+        state.search_entry.set_text("missing");
+        settle();
+        assert_eq!(
+            state.side_stack.visible_child_name().as_deref(),
+            Some("filtered-empty")
+        );
+        assert_eq!(
+            state.clear_chat_filter.label().as_deref(),
+            Some("Clear search")
+        );
+        settle();
+        screenshot(&state.window, &root.join("filtered-empty.png"));
+        state.clear_chat_filter.emit_clicked();
+        assert!(state.search_entry.text().is_empty());
+        assert!(state.compact_search_entry.text().is_empty());
+        assert_eq!(
+            state.side_stack.visible_child_name().as_deref(),
+            Some("list")
+        );
+
+        state.sidebar_paned.set_position(80);
+        settle();
+        assert!(*state.sidebar_compact.borrow());
+        WidgetExt::activate_action(
+            &state.window,
+            "win.chat-category",
+            Some(&"friends".to_variant()),
+        )
+        .unwrap();
+        settle();
+        assert_eq!(
+            state.side_stack.visible_child_name().as_deref(),
+            Some("filtered-empty")
+        );
+        assert_eq!(
+            state.clear_chat_filter.tooltip_text().as_deref(),
+            Some("Show all chats")
+        );
+        assert_eq!(
+            state.clear_chat_filter.icon_name().as_deref(),
+            Some("edit-clear-symbolic")
+        );
+        screenshot(&state.window, &root.join("filtered-empty-compact.png"));
+        state.clear_chat_filter.emit_clicked();
+        assert!(*state.chat_category.borrow() == ChatCategory::All);
+        assert_eq!(
+            state.side_stack.visible_child_name().as_deref(),
+            Some("list")
+        );
+
+        apply_chats(&state, Vec::new(), false);
+        settle();
+        assert_eq!(
+            state.side_stack.visible_child_name().as_deref(),
+            Some("empty")
+        );
+        assert!(!state.clear_chat_filter.is_mapped());
+        let _ = state.sidecar.request("fixture_exit", None);
+        state.window.destroy();
+    }
 
     #[test]
     #[ignore = "requires a GTK display; run with --ignored --test-threads=1"]
