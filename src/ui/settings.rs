@@ -1,8 +1,7 @@
 mod storage;
 
-use crate::config::{
-    AppConfig, ChatPreference, STICKER_PREVIEW_SIZES, apply_animations, apply_font, apply_theme,
-};
+use super::theme::{apply_animations, apply_font, apply_theme};
+use crate::config::{AppConfig, ChatPreference, STICKER_PREVIEW_SIZES};
 use crate::i18n;
 use crate::sidecar::Sidecar;
 use gtk::gio;

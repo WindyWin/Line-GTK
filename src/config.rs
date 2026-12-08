@@ -1,6 +1,4 @@
-use gtk::CssProvider;
 use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -65,7 +63,9 @@ pub struct AppConfig {
     /// While typing, suggest owned stickers whose keywords match the text.
     /// A suggestion is sent only when it is clicked. On by default.
     pub sticker_suggestions: bool,
-    pub theme: String,    // system | dark | light
+    pub theme: String, // system | dark | light
+    /// Independent from appearance mode; unknown IDs fall back at runtime.
+    pub theme_set_id: String,
     pub language: String, // vi | en | th | ja
     pub font_scale: f64,  // UI scale 0.60 .. 1.40 (1.0 = 100%)
     /// Any installed font family name, e.g. "Noto Sans", "Inter", "Sarasa Gothic"
@@ -148,6 +148,7 @@ impl Default for AppConfig {
             sticker_preview_size: DEFAULT_STICKER_PREVIEW_SIZE,
             sticker_suggestions: true,
             theme: "system".into(),
+            theme_set_id: crate::theme::DEFAULT_THEME_ID.into(),
             language: "vi".into(),
             font_scale: 1.0,
             font_family: default_font_family("vi").into(),
@@ -868,6 +869,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn theme_foundation_preserves_legacy_appearance_and_unknown_sets() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            AppConfig::path(dir.path()),
+            r#"{"theme":"dark","language":"ja","font_family":"Inter","font_scale":1.25,"animations":false}"#,
+        )
+        .unwrap();
+        let mut config = AppConfig::load(dir.path());
+        assert_eq!(config.theme_set_id, crate::theme::DEFAULT_THEME_ID);
+        assert_eq!(config.theme, "dark");
+        assert_eq!(config.font_family, "Inter");
+        assert_eq!(config.font_scale, 1.25);
+        assert!(!config.animations);
+        config.theme_set_id = "personal-unavailable".into();
+        config.save_atomic(dir.path()).unwrap();
+        let restored = AppConfig::load(dir.path());
+        assert_eq!(restored.theme_set_id, "personal-unavailable");
+        assert_eq!(restored.theme, "dark");
+        assert_eq!(restored.language, "ja");
+        assert_eq!(restored.font_family, "Inter");
+        assert_eq!(restored.font_scale, 1.25);
+        assert!(!restored.animations);
+        assert_eq!(crate::theme::resolve(&restored.theme_set_id).id, "default");
+    }
+
+    #[test]
     fn japanese_font_follows_language_and_preserves_custom_fonts() {
         let mut cfg = AppConfig::default();
         cfg.set_language("ja");
@@ -1202,128 +1229,4 @@ mod tests {
         }
         fs::remove_dir_all(dir).expect("remove test directory");
     }
-}
-
-pub fn apply_theme(theme: &str) {
-    let mgr = libadwaita::StyleManager::default();
-    let scheme = match theme {
-        "dark" => libadwaita::ColorScheme::ForceDark,
-        "light" => libadwaita::ColorScheme::ForceLight,
-        _ => libadwaita::ColorScheme::Default,
-    };
-    mgr.set_color_scheme(scheme);
-}
-
-pub fn apply_font(family: &str, scale: f64) {
-    let scale = scale.clamp(0.60, 1.40);
-    let family = family.trim();
-    let size = 11.0 * scale;
-    let css = if family.is_empty() {
-        format!(
-            ".line-shell, .line-shell label, .line-shell entry, .line-shell textview, .line-shell textview text {{ font-size: {size}pt; }}"
-        )
-    } else {
-        let escaped = family.replace('\\', "\\\\").replace('"', "\\\"");
-        format!(
-            ".line-shell, .line-shell label, .line-shell entry, .line-shell textview, .line-shell textview text {{ font-family: \"{escaped}\", \"Noto Sans\", sans-serif; font-size: {size}pt; }}"
-        )
-    };
-    FONT_PROVIDER.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if slot.is_none() {
-            let provider = CssProvider::new();
-            if let Some(display) = gtk::gdk::Display::default() {
-                gtk::style_context_add_provider_for_display(
-                    &display,
-                    &provider,
-                    gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 10,
-                );
-            }
-            *slot = Some(provider);
-        }
-        let provider = slot.as_ref().expect("font provider");
-        provider.load_from_string(&css);
-    });
-}
-
-thread_local! {
-    static FONT_PROVIDER: RefCell<Option<CssProvider>> = const { RefCell::new(None) };
-    static MOTION_PROVIDER: RefCell<Option<CssProvider>> = const { RefCell::new(None) };
-}
-
-const MOTION_CSS: &str = r#"
-@keyframes line-msg-in {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-@keyframes line-chat-bump {
-  0%   { background-color: alpha(@accent_bg_color, 0.0); }
-  35%  { background-color: alpha(@accent_bg_color, 0.22); }
-  100% { background-color: alpha(@accent_bg_color, 0.0); }
-}
-@keyframes line-badge-pop {
-  0%   { opacity: 0.4; }
-  100% { opacity: 1; }
-}
-@keyframes line-fade-in {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-
-.line-anim .line-msg-enter {
-  animation: line-msg-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.line-anim .line-chat-bump {
-  animation: line-chat-bump 320ms ease-out;
-}
-.line-anim .line-unread {
-  animation: line-badge-pop 180ms ease-out;
-}
-.line-anim .line-chat-list row {
-  transition: background-color 140ms ease;
-}
-.line-anim .line-friend-list row {
-  transition: background-color 140ms ease;
-}
-.line-anim button.circular,
-.line-anim button.pill,
-.line-anim button.flat {
-  transition: opacity 120ms ease, background-color 120ms ease;
-}
-.line-anim .line-composer-entry {
-  transition: box-shadow 160ms ease, background-color 160ms ease;
-}
-.line-anim .line-jump-banner {
-  transition: opacity 160ms ease;
-}
-.line-anim .line-bubble {
-  transition: background-color 120ms ease;
-}
-.line-anim .line-day-sep {
-  animation: line-fade-in 200ms ease-out;
-}
-"#;
-
-/// Load or clear motion CSS (keyframes / transitions). Widget transitions are applied separately.
-pub fn apply_animations(enabled: bool) {
-    MOTION_PROVIDER.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if slot.is_none() {
-            let provider = CssProvider::new();
-            if let Some(display) = gtk::gdk::Display::default() {
-                gtk::style_context_add_provider_for_display(
-                    &display,
-                    &provider,
-                    gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 25,
-                );
-            }
-            *slot = Some(provider);
-        }
-        let provider = slot.as_ref().expect("motion provider");
-        if enabled {
-            provider.load_from_string(MOTION_CSS);
-        } else {
-            provider.load_from_string("/* animations disabled */");
-        }
-    });
 }

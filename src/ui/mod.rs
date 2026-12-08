@@ -56,13 +56,14 @@ mod sticker_image_editor;
 mod sticker_library;
 mod sticker_preview;
 mod sticker_suggest;
+pub(crate) mod theme;
 mod unread_sync;
 mod unsend;
 mod user_profile;
 mod video;
 mod virtual_list;
 
-use crate::config::{AppConfig, apply_animations, apply_font, apply_theme};
+use crate::config::AppConfig;
 use crate::protocol::{ChatInfo, FlexAction, MessageInfo, Profile, ProtocolEvent};
 use crate::sidecar::Sidecar;
 use anyhow::Result;
@@ -85,6 +86,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
+use theme::{apply_animations, apply_theme};
 
 pub fn run(repo_root: PathBuf, data_dir: PathBuf, background: bool) -> Result<()> {
     let app = Application::builder()
@@ -138,9 +140,7 @@ fn build_ui(
     shell::load_css();
     register_app_icons(&repo_root);
     let config = Rc::new(RefCell::new(AppConfig::load(&data_dir)));
-    apply_theme(&config.borrow().theme);
-    apply_font(&config.borrow().font_family, config.borrow().font_scale);
-    apply_animations(config.borrow().animations);
+    theme::apply(&config.borrow());
 
     let sidecar = Rc::new(Sidecar::spawn(&repo_root, &data_dir)?);
     crate::i18n::set_lang(&repo_root, &config.borrow().language);

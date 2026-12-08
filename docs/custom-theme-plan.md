@@ -1,6 +1,6 @@
 # Custom theme sets: implementation plan
 
-Status: proposed, based on the current working tree reviewed on 2026-12-08. No theme implementation is included in this change.
+Status: foundation implemented in the isolated `feat/custom-theme-foundation` worktree on 2026-12-08; later milestones remain proposed. See [theme-foundation.md](theme-foundation.md) for scope, inventory, and validation.
 
 Build customization step by step, ending with named, reusable sets containing colors, backgrounds, fonts, and interface icons. Each milestone below should be independently reviewable.
 
@@ -52,12 +52,12 @@ Persist `theme_set_id` separately from the existing `theme` mode. Use versioned 
 
 ### 1. Theme foundation, preserving the current appearance
 
-- [ ] Inventory CSS roles and icon call sites, including login, settings, popovers, media viewers, and call windows.
-- [ ] Extract the inline CSS and introduce the theme runtime with one built-in set.
-- [ ] Introduce typed models, schema versioning, defaults, and deterministic resolution.
-- [ ] Define provider ordering and reuse; connect effective dark/high-contrast changes once.
-- [ ] Add persistence migration without resetting existing mode, family, scale, or animation settings.
-- [ ] Add regression fixtures and baseline screenshots for the current light/dark UI.
+- [x] Inventory CSS roles and icon call sites, including login, settings, popovers, media viewers, and call windows.
+- [x] Extract the inline CSS and introduce the theme runtime with one built-in set.
+- [x] Introduce typed models, schema versioning, defaults, and deterministic resolution.
+- [x] Define provider ordering and reuse. The built-in set uses Adwaita's existing dark/high-contrast updates; explicit observers are deferred until custom palette resolution needs them.
+- [x] Add persistence migration without resetting existing mode, family, scale, or animation settings.
+- [x] Add regression fixtures and baseline screenshots for the current light/dark UI.
 
 Done when the extracted default looks the same, old settings load unchanged, and repeated application does not accumulate providers or handlers.
 
@@ -132,4 +132,4 @@ Run the repository-required formatting, Clippy, Rust tests, and Deno checks befo
 
 Recommended first PR: milestone 1 only. Recommended first user-facing customization PR: milestone 2. This makes later backgrounds and icon sets use the same save, preview, reset, and fallback behavior.
 
-Review limits: this plan is based on source inspection of the current working tree, including existing uncommitted changes. No application launch or runtime test was performed for this documentation-only task.
+Review limits: the original plan used source inspection of the working tree, including existing uncommitted changes. Foundation validation now includes isolated GTK fixtures and light/dark screenshot review; details and remaining baseline issues are recorded in [theme-foundation.md](theme-foundation.md). High-contrast desktop behavior and actual minimum-version distributions have not been manually exercised.

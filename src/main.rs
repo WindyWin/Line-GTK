@@ -10,6 +10,7 @@ mod read_receipts;
 mod sidecar;
 mod sticker_anim;
 mod sticker_image;
+mod theme;
 mod tray;
 mod ui;
 

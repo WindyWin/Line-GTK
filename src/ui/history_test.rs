@@ -846,6 +846,18 @@ fn fixture_conversation_dates_and_composer() {
 
     state.composer.set_text("Hi 👋there");
     state.composer.set_position(4);
+    let scroll_before = state.message_scroll.vadjustment().value();
+    let row_before = state.message_rows.borrow()["4"].clone();
+    let mut appearance = state.config.borrow().clone();
+    appearance.theme = "dark".into();
+    for _ in 0..3 {
+        super::super::theme::apply(&appearance);
+    }
+    settle();
+    assert_eq!(state.composer.text(), "Hi 👋there");
+    assert_eq!(state.composer.position(), 4);
+    assert_eq!(state.message_rows.borrow()["4"], row_before);
+    assert!((state.message_scroll.vadjustment().value() - scroll_before).abs() < 1.0);
     state.poll_create_btn.emit_clicked();
     let poll = visible_window(|win| win.title().as_deref() == Some("Create poll"));
     assert!(poll.is_modal());
