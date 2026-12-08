@@ -671,118 +671,78 @@ fn append_message_rows(state: &AppState, msg: &MessageInfo, live: bool) {
             .insert(msg.id.clone(), msg.created_time);
     }
 
-    let time_txt = format_msg_time(msg.created_time);
-    // リアクションは吹き出しの外に置く。画像の差し替えで子要素が入れ替わるため。
-    let bubble_column = gtk::Box::builder()
+    let align = bubble.halign();
+    let column = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(0)
-        .halign(bubble.halign())
+        .spacing(2)
+        .hexpand(true)
         .build();
-    bubble_column.append(&bubble);
-    bubble_column.append(&reactions::strip(state, msg, &bubble));
-    let bubble = bubble_column;
-
-    if msg.mine {
-        let col = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(2)
-            .halign(gtk::Align::End)
-            .hexpand(true)
-            .build();
-        if let Some(reply) = replies::button(msg) {
-            let content = gtk::Box::builder()
-                .orientation(gtk::Orientation::Horizontal)
-                .spacing(6)
-                .halign(gtk::Align::End)
-                .build();
-            let actions = gtk::Box::builder()
-                .valign(gtk::Align::Center)
-                .css_classes(["line-message-actions"])
-                .build();
-            actions.append(&reply);
-            content.append(&actions);
-            content.append(&bubble);
-            col.append(&content);
-        } else {
-            col.append(&bubble);
-        }
-
-        let tracks_receipt = !msg.content_type.eq_ignore_ascii_case("CALL");
-        if tracks_receipt && !msg.id.is_empty() {
-            col.append(&read_details::metadata(state, msg));
-        } else {
-            col.append(
-                &gtk::Label::builder()
-                    .label(&time_txt)
-                    .halign(gtk::Align::End)
-                    .css_classes(["line-msg-status"])
-                    .build(),
-            );
-        }
-        outer.append(&gtk::Box::builder().hexpand(true).build());
-        outer.append(&col);
-    } else {
-        // Incoming: bubble + time on the right (mobile style).
-        let incoming = if message_senders::is_group(state) {
-            let column = gtk::Box::builder()
-                .orientation(gtk::Orientation::Vertical)
-                .spacing(3)
-                .hexpand(true)
-                .build();
-            let name = message_senders::name(state, &msg.from);
-            let sender = gtk::Label::builder()
-                .label(&name)
-                .tooltip_text(&name)
-                .xalign(0.0)
-                .halign(gtk::Align::Start)
-                .ellipsize(gtk::pango::EllipsizeMode::End)
-                .max_width_chars(36)
-                .css_classes(["line-message-sender"])
-                .build();
-            message_senders::register(state, &msg.from, &sender);
-            if mentions::is_user_mid(&msg.from) {
-                user_profile::wire_link(state, &sender, &msg.from);
-                sender.add_css_class("line-message-sender-link");
-                outer.append(&user_profile::row_avatar(state, &msg.from));
-            }
-            column.append(&sender);
-            let content = gtk::Box::builder().spacing(8).hexpand(true).build();
-            column.append(&content);
-            outer.append(&column);
-            content
-        } else {
-            outer.clone()
-        };
-        let time = gtk::Label::builder()
-            .label(&time_txt)
-            .valign(gtk::Align::End)
-            .css_classes(["line-msg-time"])
-            .build();
-        incoming.append(&bubble);
-        let metadata = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(4)
-            .valign(gtk::Align::End)
-            .build();
-        let actions = gtk::Box::builder()
+    if !msg.mine && message_senders::is_group(state) {
+        let name = message_senders::name(state, &msg.from);
+        let sender = gtk::Label::builder()
+            .label(&name)
+            .tooltip_text(&name)
+            .xalign(0.0)
             .halign(gtk::Align::Start)
-            .css_classes(["line-message-actions"])
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .max_width_chars(36)
+            .margin_bottom(1)
+            .css_classes(["line-message-sender"])
             .build();
-        if let Some(reply) = replies::button(msg) {
-            actions.append(&reply);
+        message_senders::register(state, &msg.from, &sender);
+        if mentions::is_user_mid(&msg.from) {
+            user_profile::wire_link(state, &sender, &msg.from);
+            sender.add_css_class("line-message-sender-link");
+            outer.append(&user_profile::row_avatar(state, &msg.from));
         }
-        if let Some(react) = reactions::button(msg) {
-            actions.append(&react);
-        }
-        if actions.first_child().is_some() {
-            metadata.append(&actions);
-        }
-        time.set_halign(gtk::Align::Start);
-        metadata.append(&time);
-        incoming.append(&metadata);
-        incoming.append(&gtk::Box::builder().hexpand(true).build());
+        column.append(&sender);
     }
 
+    let content = gtk::Box::builder().halign(align).spacing(6).build();
+    let actions = gtk::Box::builder()
+        .valign(gtk::Align::Center)
+        .css_classes(["line-message-actions"])
+        .build();
+    if let Some(reply) = replies::button(msg) {
+        actions.append(&reply);
+    }
+    if let Some(react) = reactions::button(msg) {
+        actions.append(&react);
+    }
+    content.append(&bubble);
+    if actions.first_child().is_some() {
+        if msg.mine {
+            content.prepend(&actions);
+        } else {
+            content.append(&actions);
+        }
+    }
+    column.append(&content);
+
+    // Keep metadata outside the bubble so media updates can replace its children.
+    let footer = gtk::Box::builder().halign(align).spacing(8).build();
+    footer.append(&reactions::strip(state, msg, &bubble));
+    let tracks_receipt = msg.mine && !msg.content_type.eq_ignore_ascii_case("CALL");
+    if tracks_receipt && !msg.id.is_empty() {
+        footer.append(&read_details::metadata(state, msg));
+    } else {
+        let time = format_msg_time(msg.created_time);
+        footer.append(
+            &gtk::Label::builder()
+                .label(&time)
+                .visible(!time.is_empty())
+                .tooltip_text(
+                    format_message_stamp(msg.created_time)
+                        .as_deref()
+                        .unwrap_or_default(),
+                )
+                .valign(gtk::Align::Center)
+                .css_classes(["line-msg-time"])
+                .build(),
+        );
+    }
+    column.append(&footer);
+    outer.append(&column);
     row.append(&outer);
     if msg.unsent_retained {
         // Added after the bubble exists, so its reply and reaction buttons can be hidden.

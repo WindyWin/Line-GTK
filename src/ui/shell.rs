@@ -918,7 +918,6 @@ pub fn load_css() {
 .line-reply-excerpt { font-size: 0.9em; }
 .line-reply-preview { border-left: 3px solid @accent_bg_color; padding: 10px 12px; background: alpha(@accent_bg_color, 0.08); border-radius: 10px; }
 .line-reply-cancel { min-width: 32px; min-height: 32px; padding: 0; }
-.line-message-actions { border-radius: 999px; background: alpha(@card_bg_color, 0.65); border: 1px solid alpha(@borders, 0.45); padding: 2px; }
 .line-message-row .line-message-actions { opacity: 0; transition: opacity 120ms ease-in-out; }
 .line-message-row:hover .line-message-actions,
 .line-message-row:focus-within .line-message-actions { opacity: 1; }
@@ -926,11 +925,12 @@ pub fn load_css() {
 .line-message-action:hover, .line-message-action:focus-visible { color: @accent_color; background: alpha(@accent_bg_color, 0.12); }
 .line-album-photo { border-radius: 12px; padding: 4px; }
 .line-emoji-text, .line-emoji-text text { background: transparent; color: inherit; padding: 0; }
-.line-reaction-strip { margin: 0; }
-.line-reaction-chip { min-height: 24px; padding: 0 4px; border-radius: 6px; background: transparent; border: none; box-shadow: none; font-size: 0.85em; }
-.line-reaction-chip:hover { background: alpha(@accent_bg_color, 0.12); }
+.line-reaction-strip flowboxchild { padding: 0; }
+.line-reaction-chip { min-height: 24px; padding: 0 6px; border-radius: 999px; background: alpha(@window_fg_color, 0.07); border: none; box-shadow: none; font-size: 0.85em; }
+.line-reaction-chip:hover { background: alpha(@window_fg_color, 0.14); }
 .line-reaction-count { font-weight: 600; }
 .line-reaction-chip.line-reaction-mine { background: alpha(@accent_bg_color, 0.18); }
+.line-reaction-chip.line-reaction-mine:hover { background: alpha(@accent_bg_color, 0.28); }
 .line-reaction-details { min-width: 24px; min-height: 24px; padding: 0; border: none; box-shadow: none; }
 .line-reaction-tab { min-width: 36px; min-height: 36px; padding: 2px; border-radius: 8px; border-bottom: 2px solid transparent; }
 .line-reaction-tab.line-reaction-selected { background: alpha(@accent_bg_color, 0.16); border-bottom-color: @accent_bg_color; }
@@ -1371,30 +1371,30 @@ pub fn load_css() {
             background: transparent;
         }
         .line-msg-list { background: transparent; }
-        .line-msg-list row, .line-message-row {
+        .line-msg-list row {
             background: transparent;
-            margin: 2px 4px;
             padding: 0;
+        }
+        .line-message-row {
+            margin: 3px 12px;
         }
         .line-bubble {
             border-radius: 16px;
-            padding: 8px 12px;
-            box-shadow: 0 1px 2px alpha(@window_fg_color, 0.08);
-            max-width: min(480px, 72%);
+            padding: 9px 12px;
         }
         .line-bubble-in {
-            background: alpha(@card_bg_color, 0.97);
-            border: 1px solid alpha(@borders, 0.42);
+            background: @card_bg_color;
+            color: @card_fg_color;
+            border: 1px solid @borders;
         }
         .line-bubble-out {
-            background: alpha(@accent_bg_color, 0.42);
-            border: 1px solid alpha(@accent_bg_color, 0.18);
+            background: mix(@window_bg_color, @accent_bg_color, 0.19);
+            color: @window_fg_color;
+            border: 1px solid alpha(@accent_bg_color, 0.28);
         }
-        .line-bubble-text { font-size: 0.98em; }
-        .line-msg-status {
-            font-size: 0.78em;
-            opacity: 0.65;
-            margin-top: 1px;
+        .line-msg-status, .line-msg-time {
+            font-size: 0.85em;
+            color: mix(@window_bg_color, @window_fg_color, 0.76);
         }
         .line-msg-status-read {
             opacity: 1;
@@ -1424,13 +1424,6 @@ pub fn load_css() {
         .line-avatar-frame.line-avatar-xs {
             min-width: 32px;
             min-height: 32px;
-        }
-        .line-msg-time {
-            font-size: 0.70em;
-            opacity: 0.55;
-            margin-bottom: 4px;
-            margin-left: 4px;
-            margin-right: 4px;
         }
         .line-day-sep-row {
             margin: 14px 16px 10px;
