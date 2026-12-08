@@ -2,12 +2,16 @@ use super::*;
 use crate::protocol::{StickerItem, StickerPack};
 use serde_json::{Value, json};
 
+mod png_import;
+use png_import::review as png_review;
+
 type Completion = dyn Fn(&AppState, &Value);
 
 pub(super) struct Request {
     scope: composer_drafts::Scope,
     status: glib::WeakRef<gtk::Label>,
     completed: Box<Completion>,
+    failed: Option<Box<dyn Fn()>>,
 }
 
 impl std::fmt::Debug for Request {
@@ -24,6 +28,17 @@ fn request(
     status: &gtk::Label,
     completed: impl Fn(&AppState, &Value) + 'static,
 ) -> Option<u64> {
+    request_with_failure(state, method, params, status, completed, None)
+}
+
+fn request_with_failure(
+    state: &AppState,
+    method: &str,
+    params: Value,
+    status: &gtk::Label,
+    completed: impl Fn(&AppState, &Value) + 'static,
+    failed: Option<Box<dyn Fn()>>,
+) -> Option<u64> {
     match state.sidecar.request(method, Some(params)) {
         Ok(id) => {
             status.set_text(&crate::i18n::t("loading_stickers"));
@@ -33,6 +48,7 @@ fn request(
                     scope: composer_drafts::scope(state),
                     status: status.downgrade(),
                     completed: Box::new(completed),
+                    failed,
                 })),
             );
             Some(id)
@@ -61,6 +77,9 @@ pub(super) fn response(
         status.set_text(&crate::i18n::t(
             error.unwrap_or("sticker_import_unavailable"),
         ));
+        if let Some(failed) = &req.failed {
+            failed();
+        }
         return;
     }
     if let Some(account) = result.get("accountMid").and_then(Value::as_str)
@@ -150,6 +169,16 @@ pub(super) fn close(state: &AppState) {
 }
 
 pub(super) fn open(state: &AppState) {
+    open_picker(state, Rc::new(PickerBrowse::default()));
+}
+
+#[derive(Default)]
+struct PickerBrowse {
+    selected: RefCell<Option<String>>,
+    pages: RefCell<HashMap<String, usize>>,
+}
+
+fn open_picker(state: &AppState, browse: Rc<PickerBrowse>) {
     if state.current_chat.borrow().is_none() {
         toast(state, &crate::i18n::t("select_chat_first"));
         return;
@@ -163,14 +192,23 @@ pub(super) fn open(state: &AppState) {
     content.append(&status);
     state.sticker_popover.set_child(Some(&content));
     state.sticker_popover.popup();
-    request(state, "list_sticker_library", json!({}), &status, fill);
+    request(
+        state,
+        "list_sticker_library",
+        json!({}),
+        &status,
+        move |s, r| {
+            fill_picker(s, r, browse.clone());
+        },
+    );
 }
 
+#[cfg(test)]
 fn fill(state: &AppState, result: &Value) {
-    fill_selected(state, result, None);
+    fill_picker(state, result, Rc::new(PickerBrowse::default()));
 }
 
-fn fill_selected(state: &AppState, result: &Value, selected: Option<String>) {
+fn fill_picker(state: &AppState, result: &Value, browse: Rc<PickerBrowse>) {
     let packs: Rc<Vec<StickerPack>> = Rc::new(
         serde_json::from_value(result.get("packs").cloned().unwrap_or(json!([])))
             .unwrap_or_default(),
@@ -206,102 +244,51 @@ fn fill_selected(state: &AppState, result: &Value, selected: Option<String>) {
             });
         });
     }
-    let selected_id = Rc::new(RefCell::new(selected));
     if packs.is_empty() {
         root.append(&label(&crate::i18n::t("stickers_empty")));
     } else {
-        let tabs = gtk::Stack::builder()
-            .hhomogeneous(false)
-            .vhomogeneous(false)
+        let selector = pack_selector(&packs);
+        let pack_actions = gtk::MenuButton::builder()
+            .icon_name("view-more-symbolic")
+            .css_classes(["flat"])
             .build();
-        for pack in packs.iter() {
-            let page = gtk::Box::new(gtk::Orientation::Vertical, 8);
-            tabs.add_titled(&page, Some(&pack.id), &pack.name);
-        }
-        let switcher = gtk::StackSwitcher::builder().stack(&tabs).build();
-        let mut child = switcher.first_child();
-        for pack in packs.iter() {
-            let Some(tab) = child else {
-                break;
-            };
-            child = tab.next_sibling();
-            tab.set_tooltip_text(Some(&pack.name));
-            if let Some(button) = tab.downcast_ref::<gtk::ToggleButton>() {
-                if let Some(path) = &pack.icon_path {
-                    // Show the pack's thumbnail so packs are recognizable
-                    // at a glance; the name stays as tooltip/accessible label.
-                    let icon = gtk::Picture::builder()
-                        .content_fit(gtk::ContentFit::Contain)
-                        .can_shrink(true)
-                        .build();
-                    icon.set_size_request(36, 36);
-                    icon.set_alternative_text(Some(&pack.name));
-                    let path = path.clone();
-                    icon.connect_map(move |picture| {
-                        attach_texture_async_anim(picture.clone(), path.clone(), 72, false);
-                    });
-                    button.set_child(Some(&icon));
-                    button.update_property(&[gtk::accessible::Property::Label(&pack.name)]);
-                } else if let Some(label) = button.child().and_downcast::<gtk::Label>() {
-                    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                    label.set_width_chars(10);
-                    label.set_max_width_chars(16);
-                }
-            }
-            if pack.image_only {
-                wire_pack_menu(state, &tab, pack, packs.clone());
-            }
-        }
-        let tab_scroll = gtk::ScrolledWindow::builder()
-            // No visible bar: it sat over the tabs/stickers and stole clicks.
-            // Wheel and touch scrolling still work.
-            .hscrollbar_policy(gtk::PolicyType::External)
-            .vscrollbar_policy(gtk::PolicyType::Never)
-            .min_content_width(300)
-            .max_content_width(340)
-            .propagate_natural_width(true)
-            .child(&switcher)
-            .build();
-        root.append(&tab_scroll);
-        root.append(&tabs);
-        let index = selected_id
+        let actions_label = crate::i18n::t("sticker_library_pack_actions");
+        pack_actions.set_tooltip_text(Some(&actions_label));
+        pack_actions.update_property(&[gtk::accessible::Property::Label(&actions_label)]);
+        let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        controls.append(&selector);
+        controls.append(&pack_actions);
+        let panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        root.append(&controls);
+        root.append(&panel);
+
+        let index = browse
+            .selected
             .borrow()
             .as_ref()
-            .and_then(|id| packs.iter().position(|p| &p.id == id))
+            .and_then(|id| packs.iter().position(|pack| &pack.id == id))
             .unwrap_or(0);
-        tabs.set_visible_child_name(&packs[index].id);
-        *selected_id.borrow_mut() = Some(packs[index].id.clone());
-        let panel = tabs.visible_child().unwrap();
-        show_pack(
-            state,
-            panel.downcast_ref::<gtk::Box>().unwrap(),
-            &packs[index],
-        );
+        selector.set_selected(index as u32);
         let s = state.clone();
         let choices = packs.clone();
-        let selected = selected_id.clone();
-        tabs.connect_visible_child_notify(move |tabs| {
-            let Some(id) = tabs.visible_child_name() else {
-                return;
-            };
-            if let Some(pack) = choices.iter().find(|p| p.id == id) {
-                *selected.borrow_mut() = Some(pack.id.clone());
-                // Release hidden galleries and their previews. Only the active
-                // pack loads images or requests native sticker metadata.
-                let mut child = tabs.first_child();
-                while let Some(page) = child {
-                    child = page.next_sibling();
-                    if let Some(panel) = page.downcast_ref::<gtk::Box>() {
-                        clear(panel);
-                    }
+        let selection = browse.clone();
+        let display_pack = move |selector: &gtk::DropDown| {
+            if let Some(pack) = choices.get(selector.selected() as usize) {
+                *selection.selected.borrow_mut() = Some(pack.id.clone());
+                selector.set_tooltip_text(Some(&pack.name));
+                pack_actions.set_visible(pack.image_only);
+                if pack.image_only {
+                    wire_pack_menu(&s, &pack_actions, pack, choices.clone(), &selection);
+                } else {
+                    pack_actions.set_menu_model(None::<&gio::Menu>);
+                    pack_actions
+                        .insert_action_group("sticker-library", None::<&gio::SimpleActionGroup>);
                 }
-                if let Some(page) = tabs.visible_child()
-                    && let Some(panel) = page.downcast_ref::<gtk::Box>()
-                {
-                    show_pack(&s, panel, pack);
-                }
+                show_pack(&s, &panel, pack, &selection);
             }
-        });
+        };
+        display_pack(&selector);
+        selector.connect_selected_notify(display_pack);
     }
     let native_status = label("");
     root.append(&native_status);
@@ -310,13 +297,15 @@ fn fill_selected(state: &AppState, result: &Value, selected: Option<String>) {
         let retry = gtk::Button::with_label(&crate::i18n::t("sticker_library_retry_owned"));
         let s = state.clone();
         let status = native_status.clone();
+        let browse = browse.clone();
         retry.connect_clicked(move |_| {
+            let browse = browse.clone();
             request(
                 &s,
                 "list_stickers",
                 json!({ "refreshOwned": true }),
                 &status,
-                fill,
+                move |s, r| fill_picker(s, r, browse.clone()),
             );
         });
         root.append(&retry);
@@ -328,9 +317,75 @@ fn fill_selected(state: &AppState, result: &Value, selected: Option<String>) {
             "list_stickers",
             json!({}),
             &native_status,
-            move |s, r| fill_selected(s, r, selected_id.borrow().clone()),
+            move |s, r| fill_picker(s, r, browse.clone()),
         );
     }
+}
+
+struct PackChoice {
+    name: String,
+    icon_path: Option<String>,
+}
+
+fn pack_selector(packs: &[StickerPack]) -> gtk::DropDown {
+    let model = gio::ListStore::new::<glib::BoxedAnyObject>();
+    for pack in packs {
+        model.append(&glib::BoxedAnyObject::new(PackChoice {
+            name: pack.name.clone(),
+            icon_path: pack.icon_path.clone(),
+        }));
+    }
+    let name =
+        gtk::ClosureExpression::with_callback(std::iter::empty::<gtk::Expression>(), |values| {
+            let choice = values[0].get::<glib::BoxedAnyObject>().unwrap();
+            choice.borrow::<PackChoice>().name.clone()
+        });
+    let selector = gtk::DropDown::new(Some(model), Some(name));
+    selector.set_hexpand(true);
+    selector.set_enable_search(packs.len() > 1);
+    selector.update_property(&[gtk::accessible::Property::Label(&crate::i18n::t(
+        "sticker_library_pack",
+    ))]);
+    selector.set_factory(Some(&pack_choice_factory()));
+    selector.set_list_factory(Some(&pack_choice_factory()));
+    selector
+}
+
+fn pack_choice_factory() -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_bind(|_, object| {
+        let item = object.downcast_ref::<gtk::ListItem>().unwrap();
+        let data = item.item().and_downcast::<glib::BoxedAnyObject>().unwrap();
+        let choice = data.borrow::<PackChoice>();
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        if let Some(path) = &choice.icon_path {
+            let picture = gtk::Picture::builder()
+                .content_fit(gtk::ContentFit::Contain)
+                .can_shrink(true)
+                .width_request(24)
+                .height_request(24)
+                .accessible_role(gtk::AccessibleRole::Presentation)
+                .build();
+            attach_texture_async_anim(picture.clone(), path.clone(), 48, false);
+            row.append(&picture);
+        }
+        let name = gtk::Label::builder()
+            .label(&choice.name)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .max_width_chars(28)
+            .build();
+        name.set_tooltip_text(Some(&choice.name));
+        row.append(&name);
+        item.set_child(Some(&row));
+    });
+    factory.connect_unbind(|_, object| {
+        object
+            .downcast_ref::<gtk::ListItem>()
+            .unwrap()
+            .set_child(None::<&gtk::Widget>);
+    });
+    factory
 }
 
 fn clear(container: &gtk::Box) {
@@ -339,15 +394,57 @@ fn clear(container: &gtk::Box) {
     }
 }
 
-fn show_pack(state: &AppState, panel: &gtk::Box, pack: &StickerPack) {
+fn show_pack(state: &AppState, panel: &gtk::Box, pack: &StickerPack, browse: &Rc<PickerBrowse>) {
     clear(panel);
-    let status = label("");
-    panel.append(&status);
+    panel.append(&label(&crate::i18n::t(if pack.image_only {
+        "sticker_library_photos"
+    } else {
+        "sticker_library_native"
+    })));
+    let hint = label(&crate::i18n::t("sticker_library_send_hint"));
+    hint.set_max_width_chars(40);
+    hint.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    hint.add_css_class("line-secondary-text");
+    panel.append(&hint);
+    if pack.incomplete && pack.source == "line_store" {
+        let ready = pack
+            .stickers
+            .iter()
+            .filter(|item| item.image_path.is_some())
+            .count();
+        panel.append(&label(&crate::i18n::tf(
+            "sticker_library_images_ready",
+            &[
+                ("ready", &ready.to_string()),
+                ("total", &pack.stickers.len().to_string()),
+            ],
+        )));
+        if let Some(link) = pack.import_pack.clone() {
+            let retry = gtk::Button::with_label(&crate::i18n::t("sticker_library_retry"));
+            retry.set_halign(gtk::Align::Start);
+            let s = state.clone();
+            let scope = composer_drafts::scope(state);
+            let browse = browse.clone();
+            retry.connect_clicked(move |_| {
+                if composer_drafts::scope(&s) == scope {
+                    s.sticker_popover.popdown();
+                    download_dialog(&s, &link, browse.clone());
+                }
+            });
+            panel.append(&retry);
+        }
+    }
     let gallery = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    panel.append(&gallery);
     if pack.lazy {
+        let status = gtk::Label::builder()
+            .xalign(0.0)
+            .wrap(true)
+            .accessible_role(gtk::AccessibleRole::Status)
+            .build();
+        panel.append(&status);
         let weak = gallery.downgrade();
         let original = pack.clone();
+        let browse = browse.clone();
         request(
             state,
             "sticker_owned_pack",
@@ -362,17 +459,13 @@ fn show_pack(state: &AppState, panel: &gtk::Box, pack: &StickerPack) {
                 pack.stickers =
                     serde_json::from_value(r.get("stickers").cloned().unwrap_or(json!([])))
                         .unwrap_or_default();
-                render_page(s, &gallery, Rc::new(pack), 0);
+                show_gallery(s, &gallery, Rc::new(pack), &browse);
             },
         );
     } else {
-        render_page(state, &gallery, Rc::new(pack.clone()), 0);
+        show_gallery(state, &gallery, Rc::new(pack.clone()), browse);
     }
-    panel.prepend(&label(&crate::i18n::t(if pack.image_only {
-        "sticker_library_photos"
-    } else {
-        "sticker_library_native"
-    })));
+    panel.append(&gallery);
 }
 
 fn menu_action(
@@ -524,9 +617,10 @@ fn open_pack_folder(state: &AppState, pack: &StickerPack) {
 
 fn wire_pack_menu(
     state: &AppState,
-    widget: &impl IsA<gtk::Widget>,
+    button: &gtk::MenuButton,
     pack: &StickerPack,
     choices: Rc<Vec<StickerPack>>,
+    browse: &Rc<PickerBrowse>,
 ) {
     let actions = gio::SimpleActionGroup::new();
     let menu = gio::Menu::new();
@@ -565,13 +659,14 @@ fn wire_pack_menu(
     if pack.incomplete
         && let Some(link) = pack.import_pack.clone()
     {
+        let browse = browse.clone();
         menu_action(
             state,
             &actions,
             &menu,
             "retry",
             "sticker_library_retry",
-            move |s| download_dialog(s, &link),
+            move |s| download_dialog(s, &link, browse.clone()),
         );
     }
     let p = pack.clone();
@@ -592,20 +687,59 @@ fn wire_pack_menu(
         "sticker_library_remove_pack",
         move |s| confirm_remove(s, &p, None),
     );
-    widget.insert_action_group("sticker-library", Some(&actions));
-    wire_context_menu(widget, menu);
+    button.insert_action_group("sticker-library", Some(&actions));
+    button.set_menu_model(Some(&menu));
 }
 
-fn wire_image_menu(state: &AppState, button: &gtk::Button, pack: &StickerPack, item: &StickerItem) {
+fn wire_sticker_menu(
+    state: &AppState,
+    button: &gtk::Button,
+    pack: &StickerPack,
+    item: &StickerItem,
+) {
     let actions = gio::SimpleActionGroup::new();
     let menu = gio::Menu::new();
+    if let Some(path) = item.image_path.clone() {
+        let action = gio::SimpleAction::new("preview", None);
+        let weak = button.downgrade();
+        let s = state.clone();
+        let scope = composer_drafts::scope(state);
+        action.connect_activate(move |_, _| {
+            if let Some(button) = weak.upgrade().filter(WidgetExt::is_mapped)
+                && composer_drafts::scope(&s) == scope
+            {
+                preview_sticker(&s, &button, &path);
+            }
+        });
+        actions.add_action(&action);
+        menu.append(
+            Some(&crate::i18n::t("sticker_preview")),
+            Some("sticker-library.preview"),
+        );
+    }
+    if pack.image_only {
+        append_image_actions(state, &actions, &menu, pack, item);
+    }
+    if menu.n_items() > 0 {
+        button.insert_action_group("sticker-library", Some(&actions));
+        wire_context_menu(button, menu);
+    }
+}
+
+fn append_image_actions(
+    state: &AppState,
+    actions: &gio::SimpleActionGroup,
+    menu: &gio::Menu,
+    pack: &StickerPack,
+    item: &StickerItem,
+) {
     if pack.source == "line_store"
         && let Some(path) = item.image_path.clone()
     {
         menu_action(
             state,
-            &actions,
-            &menu,
+            actions,
+            menu,
             "show-folder",
             "file_action_show_folder",
             move |_| media::show_in_folder(&path),
@@ -615,8 +749,8 @@ fn wire_image_menu(state: &AppState, button: &gtk::Button, pack: &StickerPack, i
         let input = source.clone();
         menu_action(
             state,
-            &actions,
-            &menu,
+            actions,
+            menu,
             "optimize",
             "sticker_optimize",
             move |s| optimize_dialog(s, input.clone()),
@@ -624,8 +758,8 @@ fn wire_image_menu(state: &AppState, button: &gtk::Button, pack: &StickerPack, i
         if !source.animated {
             menu_action(
                 state,
-                &actions,
-                &menu,
+                actions,
+                menu,
                 "edit",
                 "sticker_library_edit",
                 move |s| sticker_image_editor::open(s, source.clone()),
@@ -636,14 +770,74 @@ fn wire_image_menu(state: &AppState, button: &gtk::Button, pack: &StickerPack, i
     let id = item.sticker_id.clone();
     menu_action(
         state,
-        &actions,
-        &menu,
+        actions,
+        menu,
         "remove-item",
         "sticker_library_remove_item",
         move |s| confirm_remove(s, &p, Some(id.clone())),
     );
-    button.insert_action_group("sticker-library", Some(&actions));
-    wire_context_menu(button, menu);
+}
+
+fn preview_sticker(state: &AppState, button: &gtk::Button, path: &str) {
+    let mut child = button.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        if let Ok(menu) = widget.downcast::<gtk::PopoverMenu>() {
+            menu.popdown();
+        }
+    }
+    let config = state.config.borrow();
+    let size = if config.sticker_preview_size > 0 {
+        config.sticker_preview_size
+    } else {
+        crate::config::DEFAULT_STICKER_PREVIEW_SIZE
+    };
+    let content = body();
+    let picture = sticker_preview::picture(size);
+    content.append(&picture);
+    attach_texture_async_anim(picture, path.into(), size, config.animations);
+    let done = gtk::Button::with_label(&crate::i18n::t("sticker_library_done"));
+    content.append(&done);
+    let popover = gtk::Popover::builder()
+        .position(gtk::PositionType::Top)
+        .child(&content)
+        .build();
+    popover.set_parent(button);
+    let weak = popover.downgrade();
+    done.connect_clicked(move |_| {
+        if let Some(popover) = weak.upgrade() {
+            popover.popdown();
+        }
+    });
+    let origin = button.downgrade();
+    let picker = state.sticker_popover.downgrade();
+    popover.connect_closed(move |popover| {
+        let popover = popover.clone();
+        let origin = origin.clone();
+        let picker = picker.clone();
+        glib::idle_add_local_once(move || {
+            if popover.parent().is_some() {
+                popover.unparent();
+            }
+            // Wait for the closing popover to release its keyboard grab.
+            if let Some(origin) = origin.upgrade().filter(WidgetExt::is_mapped)
+                && picker.upgrade().is_some_and(|picker| picker.is_mapped())
+            {
+                origin.grab_focus();
+            }
+        });
+    });
+    popover.popup();
+    done.grab_focus();
+}
+
+fn detach_closed_popover(popover: &impl IsA<gtk::Popover>) {
+    let popover = popover.as_ref().clone();
+    glib::idle_add_local_once(move || {
+        if popover.parent().is_some() {
+            popover.unparent();
+        }
+    });
 }
 
 fn wire_context_menu(widget: &impl IsA<gtk::Widget>, menu: gio::Menu) {
@@ -652,10 +846,7 @@ fn wire_context_menu(widget: &impl IsA<gtk::Widget>, menu: gio::Menu) {
         let popover = gtk::PopoverMenu::from_model(Some(&menu));
         popover.set_parent(widget);
         popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-        popover.connect_closed(|popover| {
-            let popover = popover.clone();
-            glib::idle_add_local_once(move || popover.unparent());
-        });
+        popover.connect_closed(detach_closed_popover);
         popover.popup();
         popover.grab_focus();
     });
@@ -696,8 +887,9 @@ fn wire_context_menu(widget: &impl IsA<gtk::Widget>, menu: gio::Menu) {
     widget.add_controller(keys);
 }
 
-fn render_page(state: &AppState, gallery: &gtk::Box, pack: Rc<StickerPack>, page: usize) {
-    clear(gallery);
+const STICKERS_PER_PAGE: usize = 60;
+
+fn sticker_grid(state: &AppState, pack: &StickerPack, page: usize) -> gtk::FlowBox {
     let grid = gtk::FlowBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .min_children_per_line(3)
@@ -707,7 +899,13 @@ fn render_page(state: &AppState, gallery: &gtk::Box, pack: Rc<StickerPack>, page
         .column_spacing(4)
         .build();
     let hover = sticker_preview::HoverPreview::default();
-    for (index, item) in pack.stickers.iter().enumerate().skip(page * 60).take(60) {
+    for (index, item) in pack
+        .stickers
+        .iter()
+        .enumerate()
+        .skip(page * STICKERS_PER_PAGE)
+        .take(STICKERS_PER_PAGE)
+    {
         let cell = gtk::Box::new(gtk::Orientation::Vertical, 2);
         let button = gtk::Button::builder()
             .css_classes(["flat", "line-sticker-cell"])
@@ -766,11 +964,29 @@ fn render_page(state: &AppState, gallery: &gtk::Box, pack: Rc<StickerPack>, page
             if let Some(error) = &item.error {
                 button.set_tooltip_text(Some(&crate::i18n::t(error)));
             }
-            wire_image_menu(state, &button, &pack, item);
         }
+        wire_sticker_menu(state, &button, pack, item);
         cell.prepend(&button);
         grid.append(&cell);
     }
+    grid
+}
+
+fn show_gallery(
+    state: &AppState,
+    gallery: &gtk::Box,
+    pack: Rc<StickerPack>,
+    browse: &Rc<PickerBrowse>,
+) {
+    let last_page = pack.stickers.len().saturating_sub(1) / STICKERS_PER_PAGE;
+    let page = browse
+        .pages
+        .borrow()
+        .get(&pack.id)
+        .copied()
+        .unwrap_or(0)
+        .min(last_page);
+    browse.pages.borrow_mut().insert(pack.id.clone(), page);
     let scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         // Reserve a gutter so the scrollbar never overlays sticker buttons.
@@ -778,40 +994,64 @@ fn render_page(state: &AppState, gallery: &gtk::Box, pack: Rc<StickerPack>, page
         .min_content_height(230)
         .max_content_height(360)
         .propagate_natural_height(true)
-        .child(&grid)
+        .child(&sticker_grid(state, &pack, page))
         .build();
     gallery.append(&scroll);
-    if pack.stickers.len() > 60 {
-        let nav = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let previous = gtk::Button::with_label(&crate::i18n::t("sticker_library_previous"));
-        previous.set_sensitive(page > 0);
-        let next = gtk::Button::with_label(&crate::i18n::t("sticker_library_next"));
-        next.set_sensitive((page + 1) * 60 < pack.stickers.len());
-        let s = state.clone();
-        let weak = gallery.downgrade();
-        let p = pack.clone();
-        previous.connect_clicked(move |_| {
-            if let Some(g) = weak.upgrade() {
-                render_page(&s, &g, p.clone(), page.saturating_sub(1));
-            }
-        });
-        let s = state.clone();
-        let weak = gallery.downgrade();
-        let p = pack.clone();
-        next.connect_clicked(move |_| {
-            if let Some(g) = weak.upgrade() {
-                render_page(&s, &g, p.clone(), page + 1);
-            }
-        });
-        nav.append(&previous);
-        nav.append(&label(&format!(
-            "{} / {}",
-            page + 1,
-            pack.stickers.len().div_ceil(60)
-        )));
-        nav.append(&next);
-        gallery.append(&nav);
+    if last_page == 0 {
+        return;
     }
+    let nav = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let previous = gtk::Button::with_label(&crate::i18n::t("sticker_library_previous"));
+    previous.set_sensitive(page > 0);
+    let next = gtk::Button::with_label(&crate::i18n::t("sticker_library_next"));
+    next.set_sensitive(page < last_page);
+    let indicator = label(&format!("{} / {}", page + 1, last_page + 1));
+    nav.append(&previous);
+    nav.append(&indicator);
+    nav.append(&next);
+    gallery.append(&nav);
+
+    let s = state.clone();
+    let browse = browse.clone();
+    let current = std::cell::Cell::new(page);
+    let weak_scroll = scroll.downgrade();
+    let weak_previous = previous.downgrade();
+    let weak_next = next.downgrade();
+    let weak_indicator = indicator.downgrade();
+    let change_page = Rc::new(move |forward: bool| {
+        let (Some(scroll), Some(previous), Some(next), Some(indicator)) = (
+            weak_scroll.upgrade(),
+            weak_previous.upgrade(),
+            weak_next.upgrade(),
+            weak_indicator.upgrade(),
+        ) else {
+            return;
+        };
+        let page = if forward {
+            (current.get() + 1).min(last_page)
+        } else {
+            current.get().saturating_sub(1)
+        };
+        if current.replace(page) == page {
+            return;
+        }
+        browse.pages.borrow_mut().insert(pack.id.clone(), page);
+        scroll.set_child(Some(&sticker_grid(&s, &pack, page)));
+        scroll.vadjustment().set_value(0.0);
+        indicator.set_text(&format!("{} / {}", page + 1, last_page + 1));
+        previous.set_sensitive(page > 0 || previous.has_focus());
+        next.set_sensitive(page < last_page || next.has_focus());
+        if page == 0 && previous.has_focus() {
+            next.grab_focus();
+        } else if page == last_page && next.has_focus() {
+            previous.grab_focus();
+        }
+        previous.set_sensitive(page > 0);
+        next.set_sensitive(page < last_page);
+    });
+    let change = change_page.clone();
+    previous.connect_clicked(move |_| change(false));
+    next.connect_clicked(move |_| change_page(true));
 }
 
 fn image_source(item: &StickerItem) -> Option<sticker_image_editor::Source> {
@@ -1239,7 +1479,7 @@ fn store_dialog(state: &AppState) {
                     if let Some(d) = weak_dialog.upgrade() {
                         d.close();
                     }
-                    download_dialog(&s, &link);
+                    download_dialog(&s, &link, Rc::new(PickerBrowse::default()));
                 });
             },
         );
@@ -1247,7 +1487,7 @@ fn store_dialog(state: &AppState) {
     dialog.present(Some(&state.window));
 }
 
-fn download_dialog(state: &AppState, link: &str) {
+fn download_dialog(state: &AppState, link: &str, browse: Rc<PickerBrowse>) {
     let (dialog, content) = dialog(state, &crate::i18n::t("sticker_import_download"));
     let status = label("");
     content.append(&status);
@@ -1266,7 +1506,7 @@ fn download_dialog(state: &AppState, link: &str) {
             if r.get("cancelled").and_then(Value::as_bool) == Some(true) {
                 toast(s, &crate::i18n::t("sticker_import_cancelled"));
             }
-            open(s);
+            open_picker(s, browse.clone());
         },
     );
     let s = state.clone();
@@ -1336,248 +1576,6 @@ fn choose_pngs(state: &AppState, packs: Rc<Vec<StickerPack>>, target: Option<Str
             png_review(&s, paths, packs.clone(), target.clone());
         },
     );
-}
-
-fn png_review(
-    state: &AppState,
-    paths: Vec<String>,
-    packs: Rc<Vec<StickerPack>>,
-    target: Option<String>,
-) {
-    let (dialog, content) = dialog(state, &crate::i18n::t("sticker_library_png"));
-    content.append(&label(&crate::i18n::t("sticker_library_copies")));
-    let local: Vec<StickerPack> = packs
-        .iter()
-        .filter(|p| p.source == "local_png")
-        .cloned()
-        .collect();
-    let mut names = vec![crate::i18n::t("sticker_library_new_pack")];
-    names.extend(local.iter().map(|p| p.name.clone()));
-    let names_ref: Vec<&str> = names.iter().map(String::as_str).collect();
-    let select = gtk::DropDown::from_strings(&names_ref);
-    select.update_property(&[gtk::accessible::Property::Label(&crate::i18n::t(
-        "sticker_library_pack",
-    ))]);
-    if let Some(id) = target
-        && let Some(index) = local.iter().position(|p| p.id == id)
-    {
-        select.set_selected(index as u32 + 1);
-    }
-    content.append(&label(&crate::i18n::t("sticker_library_pack")));
-    content.append(&select);
-    let name = gtk::Entry::builder()
-        .placeholder_text(crate::i18n::t("sticker_library_pack_name"))
-        .build();
-    name.update_property(&[gtk::accessible::Property::Label(&crate::i18n::t(
-        "sticker_library_pack_name",
-    ))]);
-    name.set_sensitive(select.selected() == 0);
-    content.append(&name);
-    let weak_name = name.downgrade();
-    select.connect_selected_notify(move |select| {
-        if let Some(name) = weak_name.upgrade() {
-            name.set_sensitive(select.selected() == 0);
-        }
-    });
-    let status = label("");
-    content.append(&status);
-    let rows = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    content.append(&rows);
-    let import = gtk::Button::with_label(&crate::i18n::t("sticker_library_import"));
-    import.add_css_class("suggested-action");
-    import.set_sensitive(false);
-    content.append(&import);
-    let close = gtk::Button::with_label(&crate::i18n::t("sticker_library_done"));
-    content.append(&close);
-    let weak = dialog.downgrade();
-    let s = state.clone();
-    let scope = composer_drafts::scope(state);
-    close.connect_clicked(move |_| {
-        if let Some(d) = weak.upgrade() {
-            d.close();
-        }
-        if composer_drafts::scope(&s) == scope {
-            open(&s);
-        }
-    });
-    let selections: Rc<RefCell<Vec<(String, gtk::CheckButton, String)>>> =
-        Rc::new(RefCell::new(Vec::new()));
-    let chosen = selections.clone();
-    let weak_rows = rows.downgrade();
-    let weak_import = import.downgrade();
-    let originals = paths.clone();
-    request(
-        state,
-        "inspect_sticker_pngs",
-        json!({ "paths": paths }),
-        &status,
-        move |s, r| {
-            let (Some(rows), Some(import)) = (weak_rows.upgrade(), weak_import.upgrade()) else {
-                return;
-            };
-            for file in r
-                .get("files")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
-                let index = file
-                    .get("index")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(u64::MAX) as usize;
-                let Some(path) = originals.get(index) else {
-                    continue;
-                };
-                let valid = file.get("valid").and_then(Value::as_bool) == Some(true);
-                let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-                let file_name = std::path::Path::new(path)
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy();
-                let select = gtk::CheckButton::with_label(&file_name);
-                select.set_active(valid);
-                select.set_sensitive(valid);
-                if valid {
-                    let picture = gtk::Picture::new();
-                    picture.set_size_request(64, 64);
-                    attach_texture_async_anim(
-                        picture.clone(),
-                        file.get("previewPath")
-                            .and_then(Value::as_str)
-                            .unwrap_or(path)
-                            .to_string(),
-                        80,
-                        s.config.borrow().animations,
-                    );
-                    row.append(&picture);
-                }
-                row.append(&select);
-                rows.append(&row);
-                if let Some(error) = file.get("error").and_then(Value::as_str) {
-                    rows.append(&label(&crate::i18n::t(error)));
-                }
-                chosen.borrow_mut().push((
-                    path.clone(),
-                    select,
-                    file.get("digest")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string(),
-                ));
-            }
-            import.set_sensitive(chosen.borrow().iter().any(|(_, b, _)| b.is_active()));
-        },
-    );
-    let s = state.clone();
-    let weak_status = status.downgrade();
-    let pending = Rc::new(std::cell::Cell::new(None));
-    let pending_c = pending.clone();
-    let scope = composer_drafts::scope(state);
-    import.connect_clicked(move |button| {
-        if composer_drafts::scope(&s) != scope {
-            return;
-        }
-        if let Some(id) = pending_c.get()
-            && s.pending.borrow().contains_key(&id)
-        {
-            return;
-        }
-        let Some(status) = weak_status.upgrade() else {
-            return;
-        };
-        let selected: Vec<String> = selections
-            .borrow()
-            .iter()
-            .filter(|(_, b, _)| b.is_active())
-            .map(|(p, _, _)| p.clone())
-            .collect();
-        if selected.is_empty() {
-            return;
-        }
-        let digests: Vec<String> = selections.borrow().iter().filter(|(_, b, _)| b.is_active()).map(|(_, _, digest)| digest.clone()).collect();
-        let target = select
-            .selected()
-            .checked_sub(1)
-            .and_then(|i| local.get(i as usize))
-            .map(|p| p.id.clone());
-        if target.is_none() && name.text().trim().is_empty() {
-            status.set_text(&crate::i18n::t("sticker_pack_name_invalid"));
-            name.grab_focus();
-            return;
-        }
-        let weak_status = status.downgrade();
-        let weak_button = button.downgrade();
-        let chosen = selections.clone();
-        let pending = pending_c.clone();
-        let original_selected = selected.clone();
-        let id = request(
-            &s,
-            "import_sticker_pngs",
-            json!({ "paths": selected, "name": name.text().as_str(), "packId": target, "digests": digests }),
-            &status,
-            move |_, r| {
-                pending.set(None);
-                let errors = r
-                    .get("errors")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                let mut details = crate::i18n::tf(
-                    "sticker_library_imported",
-                    &[(
-                        "count",
-                        &r.get("added")
-                            .and_then(Value::as_u64)
-                            .unwrap_or(0)
-                            .to_string(),
-                    )],
-                );
-                for e in &errors {
-                    if let Some(index) = e.get("index").and_then(Value::as_u64)
-                        && let Some(path) = original_selected.get(index as usize)
-                    {
-                        let file = std::path::Path::new(path)
-                            .file_name()
-                            .unwrap_or_default()
-                            .to_string_lossy();
-                        details.push_str(&format!(
-                            "\n{file}: {}",
-                            crate::i18n::t(
-                                e.get("error")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("sticker_png_unreadable")
-                            )
-                        ));
-                    }
-                }
-                for (path, check, _) in chosen.borrow().iter() {
-                    if let Some(index) = original_selected.iter().position(|p| p == path)
-                        && !errors
-                            .iter()
-                            .any(|e| e.get("index").and_then(Value::as_u64) == Some(index as u64))
-                    {
-                        check.set_active(false);
-                    }
-                }
-                if let Some(status) = weak_status.upgrade() {
-                    status.set_text(&details);
-                }
-                if let Some(button) = weak_button.upgrade() {
-                    button.set_sensitive(!errors.is_empty());
-                }
-            },
-        );
-        pending_c.set(id);
-    });
-    let s = state.clone();
-    dialog.connect_closed(move |_| {
-        if let Some(id) = pending.get() {
-            let _ = s
-                .sidecar
-                .request("cancel_sticker_import", Some(json!({ "requestId": id })));
-        }
-    });
-    dialog.present(Some(&state.window));
 }
 
 fn rename_dialog(state: &AppState, pack: &StickerPack) {

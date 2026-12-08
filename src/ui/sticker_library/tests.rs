@@ -82,6 +82,10 @@ fn button(widget: &impl IsA<gtk::Widget>, text: &str) -> gtk::Button {
 }
 
 fn context_menu(widget: &impl IsA<gtk::Widget>) -> gtk::PopoverMenu {
+    assert!(
+        widget.as_ref().is_mapped(),
+        "sticker is unmapped before Shift+F10"
+    );
     let controllers = widget.observe_controllers();
     let keys = (0..controllers.n_items())
         .filter_map(|i| {
@@ -94,15 +98,47 @@ fn context_menu(widget: &impl IsA<gtk::Widget>) -> gtk::PopoverMenu {
         .unwrap();
     assert!(keys.emit_by_name::<bool>(
         "key-pressed",
-        &[&gdk::Key::Menu, &0u32, &gdk::ModifierType::empty()],
+        &[&gdk::Key::F10, &0u32, &gdk::ModifierType::SHIFT_MASK],
     ));
     settle();
-    let menu = descendants(widget)
+    descendants(widget)
         .into_iter()
-        .find_map(|w| w.downcast::<gtk::PopoverMenu>().ok())
+        .filter_map(|w| w.downcast::<gtk::PopoverMenu>().ok())
+        .find(WidgetExt::is_mapped)
+        .unwrap_or_else(|| {
+            panic!(
+                "no mapped context menu after Shift+F10, sticker mapped: {}",
+                widget.as_ref().is_mapped()
+            )
+        })
+}
+
+fn has_label(widget: &impl IsA<gtk::Widget>, text: &str) -> bool {
+    descendants(widget)
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Label>().ok())
+        .any(|label| label.text() == text && label.is_visible())
+}
+
+fn open_preview(tile: &gtk::Button) -> gtk::Popover {
+    assert!(tile.grab_focus());
+    let menu = context_menu(tile);
+    assert!(has_label(&menu, "Sticker preview"));
+    menu.activate_action("sticker-library.preview", None)
         .unwrap();
-    assert!(menu.is_mapped());
-    menu
+    settle();
+    let preview = descendants(tile)
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Popover>().ok())
+        .find(|preview| preview.is_mapped() && !preview.is::<gtk::PopoverMenu>())
+        .unwrap();
+    assert!(button(&preview, "Done").has_focus());
+    assert!(descendants(&preview).into_iter().any(|widget| {
+        widget
+            .downcast::<gtk::Picture>()
+            .is_ok_and(|picture| picture.paintable().is_some())
+    }));
+    preview
 }
 
 fn screenshot(widget: &impl IsA<gtk::Widget>, path: &std::path::Path) {
@@ -208,6 +244,7 @@ image={image:?}
 animation={animation:?}
 gif={gif:?}
 log=image+".requests"
+imports=0
 for line in sys.stdin:
     r=json.loads(line); m=r['method']; p=r.get('params') or {{}}
     with open(log,'a') as out: out.write(json.dumps(r)+'\n')
@@ -223,7 +260,15 @@ for line in sys.stdin:
     elif m == 'set_sticker_optimization':
         result={{'accountMid':'u-fixture'}}
     elif m == 'import_sticker_pngs':
-        result={{'accountMid':'u-fixture','added':len(p['paths']),'errors':[]}}
+        imports+=1
+        if imports == 1:
+            result={{'accountMid':'u-fixture','added':1,'errors':[{{'index':1,'error':'sticker_png_unreadable'}}],
+                     'packs':[{{'id':'new-local','name':p['name'],'source':'local_png'}}]}}
+        elif imports == 2:
+            print(json.dumps({{'id':r['id'],'ok':False,'error':'sticker_import_unavailable'}}),flush=True)
+            continue
+        else:
+            result={{'accountMid':'u-fixture','added':len(p['paths']),'errors':[]}}
     elif m == 'preview_sticker_pack':
         result={{'accountMid':'u-fixture','packageId':'2','name':'A creator’s sticker pack','count':40,'previews':[image]*4}}
     elif m == 'sticker_owned_pack':
@@ -245,7 +290,6 @@ for line in sys.stdin:
         .build();
     app.register(None::<&gio::Cancellable>).unwrap();
     let state = crate::ui::build_ui(&app, root.clone(), data.clone(), false).unwrap();
-    state.sticker_popover.set_autohide(false);
     *state.self_mid.borrow_mut() = Some("u-fixture".into());
     *state.current_chat.borrow_mut() = Some("c-fixture".into());
     *state.session_ready.borrow_mut() = true;
@@ -255,7 +299,10 @@ for line in sys.stdin:
     let local: Vec<Value> = (0..61).map(|i| json!({ "stickerId": format!("item-{i}"), "packageId": "personal", "imagePath": image.to_string_lossy(), "optionKey": format!("fixture/personal/{i}"), "personal": true })).collect();
     let packs = json!([
         {"id":"personal","name":"My PNGs","source":"local_png","imageOnly":true,"stickers":local},
-        {"id":"store-2","name":"Downloaded creator pack","source":"line_store","imageOnly":true,"sourceUrl":"https://store.line.me/stickershop/product/2/en","importPack":"2","incomplete":true,"stickers":[{"stickerId":"10","packageId":"store-2","imagePath":animation.to_string_lossy(),"optionKey":"fixture/animated/10","animated":true,"optimization":{"maxDimension":128,"fps":10,"colors":32}}]},
+        {"id":"store-2","name":"Downloaded creator pack","source":"line_store","imageOnly":true,"sourceUrl":"https://store.line.me/stickershop/product/2/en","importPack":"2","incomplete":true,"stickers":[
+            {"stickerId":"10","packageId":"store-2","imagePath":animation.to_string_lossy(),"optionKey":"fixture/animated/10","animated":true,"optimization":{"maxDimension":128,"fps":10,"colors":32}},
+            {"stickerId":"11","packageId":"store-2","error":"sticker_import_unavailable"}
+        ]},
         {"id":"7","name":"Frequently used pack","lazy":true,"iconPath":image.to_string_lossy(),"stickers":[]},
         {"id":"2","name":"Owned creator pack","lazy":true,"stickers":[]}
     ]);
@@ -279,9 +326,17 @@ for line in sys.stdin:
         n
     };
     assert_eq!(count(&grid), 60);
+    assert!(has_label(
+        &state.sticker_popover,
+        &crate::i18n::t("sticker_library_send_hint")
+    ));
     screenshot(&state.sticker_popover, &root.join("picker-light.png"));
-    button(&state.sticker_popover, "Next").emit_clicked();
+    let next = button(&state.sticker_popover, "Next");
+    assert!(next.grab_focus());
+    next.emit_clicked();
     settle();
+    let previous = button(&state.sticker_popover, "Previous");
+    assert!(!next.is_sensitive() && previous.has_focus());
     let grid = descendants(&state.sticker_popover)
         .into_iter()
         .find_map(|w| w.downcast::<gtk::FlowBox>().ok())
@@ -301,15 +356,23 @@ for line in sys.stdin:
     );
     menu.popdown();
     settle();
-    let switcher = descendants(&state.sticker_popover)
+    let selector = descendants(&state.sticker_popover)
         .into_iter()
-        .find_map(|w| w.downcast::<gtk::StackSwitcher>().ok())
+        .find_map(|w| w.downcast::<gtk::DropDown>().ok())
         .unwrap();
-    let tab_names: Vec<_> = std::iter::successors(switcher.first_child(), |tab| tab.next_sibling())
-        .map(|tab| tab.tooltip_text().unwrap().to_string())
+    let model = selector.model().unwrap();
+    let pack_names: Vec<_> = (0..model.n_items())
+        .map(|index| {
+            let choice = model
+                .item(index)
+                .and_downcast::<glib::BoxedAnyObject>()
+                .unwrap();
+            choice.borrow::<PackChoice>().name.clone()
+        })
         .collect();
+    assert!(selector.enables_search());
     assert_eq!(
-        tab_names,
+        pack_names,
         [
             "My PNGs",
             "Downloaded creator pack",
@@ -317,14 +380,45 @@ for line in sys.stdin:
             "Owned creator pack",
         ]
     );
-    let tabs = switcher.stack().unwrap();
-    tabs.set_visible_child_name("store-2");
+    selector.emit_activate();
     settle();
-    let tab = descendants(&state.sticker_popover)
+    let search = descendants(&selector)
         .into_iter()
-        .find(|w| w.tooltip_text().as_deref() == Some("Downloaded creator pack"))
+        .filter_map(|w| w.downcast::<gtk::SearchEntry>().ok())
+        .find(WidgetExt::is_mapped)
         .unwrap();
-    let menu = context_menu(&tab);
+    let choices = descendants(&selector)
+        .into_iter()
+        .filter_map(|w| w.downcast::<gtk::ListView>().ok())
+        .find(WidgetExt::is_mapped)
+        .unwrap();
+    let pack_popover = search.ancestor(gtk::Popover::static_type()).unwrap();
+    screenshot(&pack_popover, &root.join("pack-selector-light.png"));
+    search.set_text("Downloaded");
+    settle();
+    assert_eq!(choices.model().unwrap().n_items(), 1);
+    choices.emit_by_name::<()>("activate", &[&0u32]);
+    settle();
+    assert_eq!(selector.selected(), 1);
+    assert!(has_label(&state.sticker_popover, "1 of 2 images available"));
+    assert!(button(&state.sticker_popover, "Retry missing images").is_sensitive());
+    selector.set_selected(0);
+    settle();
+    assert!(has_label(&state.sticker_popover, "2 / 2"));
+    selector.set_selected(1);
+    settle();
+    let pack_menu = descendants(&state.sticker_popover)
+        .into_iter()
+        .find_map(|w| w.downcast::<gtk::MenuButton>().ok())
+        .unwrap();
+    assert!(pack_menu.is_mapped());
+    pack_menu.popup();
+    settle();
+    let menu = pack_menu
+        .popover()
+        .and_downcast::<gtk::PopoverMenu>()
+        .unwrap();
+    assert!(menu.is_mapped());
     let labels: Vec<_> = descendants(&menu)
         .into_iter()
         .filter_map(|w| w.downcast::<gtk::Label>().ok())
@@ -336,9 +430,14 @@ for line in sys.stdin:
     screenshot(&menu, &root.join("pack-context-menu-light.png"));
     menu.popdown();
     settle();
-    let picture = descendants(&tabs.visible_child().unwrap())
+    let picture = descendants(&state.sticker_popover)
         .into_iter()
-        .find_map(|w| w.downcast::<gtk::Picture>().ok())
+        .filter_map(|w| w.downcast::<gtk::Picture>().ok())
+        .find(|picture| {
+            picture
+                .parent()
+                .is_some_and(|w| w.has_css_class("line-sticker-cell"))
+        })
         .unwrap();
     let first = picture.paintable().unwrap();
     let end = Instant::now() + Duration::from_secs(2);
@@ -352,6 +451,17 @@ for line in sys.stdin:
         "grid preview must animate without hovering"
     );
     let send_gif = picture.parent().unwrap().downcast::<gtk::Button>().unwrap();
+    let preview = open_preview(&send_gif);
+    screenshot(&preview, &root.join("sticker-keyboard-preview-light.png"));
+    button(&preview, "Done").emit_clicked();
+    settle();
+    assert!(!preview.is_mapped(), "Done left the preview open");
+    assert!(state.sticker_popover.is_mapped(), "Done closed the picker");
+    assert!(
+        send_gif.has_focus(),
+        "Done did not return focus to the original tile: {:?}",
+        send_gif.root().and_then(|root| root.focus())
+    );
     let menu = context_menu(&send_gif);
     let labels: Vec<_> = descendants(&menu)
         .into_iter()
@@ -365,8 +475,9 @@ for line in sys.stdin:
     menu.popdown();
     settle();
     screenshot(&state.sticker_popover, &root.join("creator-pack-light.png"));
-    tabs.set_visible_child_name("2");
+    selector.set_selected(3);
     settle();
+    assert!(!pack_menu.is_mapped());
     let visible_labels: Vec<String> = descendants(&state.sticker_popover)
         .into_iter()
         .filter_map(|w| w.downcast::<gtk::Label>().ok())
@@ -377,13 +488,27 @@ for line in sys.stdin:
             .iter()
             .any(|text| text == "Sends as LINE stickers"),
         "native picker labels: {visible_labels:?}; selected={}",
-        tabs.visible_child_name().unwrap()
+        selector.selected()
     );
-    tabs.set_visible_child_name("store-2");
-    settle();
-    let picture = descendants(&tabs.visible_child().unwrap())
+    let native = descendants(&state.sticker_popover)
         .into_iter()
-        .find_map(|w| w.downcast::<gtk::Picture>().ok())
+        .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
+        .find(|button| button.has_css_class("line-sticker-cell"))
+        .unwrap();
+    let preview = open_preview(&native);
+    button(&preview, "Done").emit_clicked();
+    settle();
+    assert!(!preview.is_mapped() && native.has_focus());
+    selector.set_selected(1);
+    settle();
+    let picture = descendants(&state.sticker_popover)
+        .into_iter()
+        .filter_map(|w| w.downcast::<gtk::Picture>().ok())
+        .find(|picture| {
+            picture
+                .parent()
+                .is_some_and(|w| w.has_css_class("line-sticker-cell"))
+        })
         .unwrap();
     picture
         .parent()
@@ -420,10 +545,15 @@ for line in sys.stdin:
     screenshot(&d, &root.join("store-preview-light.png"));
     close(&state);
     settle();
+    let second = root.join("second.png");
+    std::fs::copy(&image, &second).unwrap();
     png_review(
         &state,
-        vec![image.to_string_lossy().to_string()],
-        Rc::new(serde_json::from_value(packs).unwrap()),
+        vec![
+            image.to_string_lossy().to_string(),
+            second.to_string_lossy().to_string(),
+        ],
+        Rc::new(serde_json::from_value(packs.clone()).unwrap()),
         None,
     );
     settle();
@@ -434,32 +564,84 @@ for line in sys.stdin:
         .unwrap()
         .upgrade()
         .unwrap();
-    assert!(button(&d, "Import selected").is_sensitive());
-    screenshot(&d, &root.join("png-review-light.png"));
-    libadwaita::StyleManager::default().set_color_scheme(libadwaita::ColorScheme::ForceDark);
-    screenshot(&d, &root.join("png-review-dark.png"));
+    let import = button(&d, "Import selected");
+    assert!(!import.is_sensitive());
+    assert!(has_label(&d, "Enter a pack name of 1–100 characters."));
+    let destination = descendants(&d)
+        .into_iter()
+        .find_map(|widget| widget.downcast::<gtk::DropDown>().ok())
+        .unwrap();
+    let checks: Vec<_> = descendants(&d)
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::CheckButton>().ok())
+        .filter(|check| {
+            check
+                .label()
+                .as_deref()
+                .is_some_and(|label| label.ends_with(".png"))
+        })
+        .collect();
+    assert_eq!(checks.len(), 2);
+    destination.set_selected(1);
+    assert!(import.is_sensitive());
+    for check in &checks {
+        check.set_active(false);
+    }
+    assert!(!import.is_sensitive());
+    for check in &checks {
+        check.set_active(true);
+    }
+    assert!(import.is_sensitive());
+    destination.set_selected(0);
+    assert!(!import.is_sensitive());
     let name = descendants(&d)
         .into_iter()
         .find_map(|w| w.downcast::<gtk::Entry>().ok())
         .unwrap();
-    name.set_text("My imported PNGs");
-    button(&d, "Import selected").emit_clicked();
+    name.set_text(&"x".repeat(101));
+    assert!(!import.is_sensitive());
+    name.set_text("  My imported PNGs  ");
+    assert!(import.is_sensitive());
+    assert!(!has_label(&d, "Enter a pack name of 1–100 characters."));
+    screenshot(&d, &root.join("png-review-light.png"));
+    libadwaita::StyleManager::default().set_color_scheme(libadwaita::ColorScheme::ForceDark);
+    screenshot(&d, &root.join("png-review-dark.png"));
+    import.emit_clicked();
+    assert!(!import.is_sensitive() && !destination.is_sensitive());
     settle();
     assert!(
         descendants(&d)
             .into_iter()
             .filter_map(|w| w.downcast::<gtk::Label>().ok())
-            .any(|l| l.text() == "Added 1 images.")
+            .any(|l| l.text().starts_with("Added 1 images.\nsecond.png:"))
     );
-    assert!(!button(&d, "Import selected").is_sensitive());
+    assert!(!checks[0].is_active() && !checks[0].is_sensitive());
+    assert!(checks[1].is_active() && import.is_sensitive());
+    assert_eq!(destination.selected(), 2);
+    import.emit_clicked();
+    settle();
+    assert!(checks[1].is_active() && import.is_sensitive());
+    assert!(has_label(&d, &crate::i18n::t("sticker_import_unavailable")));
+    import.emit_clicked();
+    settle();
+    assert!(!import.is_sensitive());
     let requests = std::fs::read_to_string(root.join("personal.png.requests")).unwrap();
     let imports: Vec<Value> = requests
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter(|r| r["method"] == "import_sticker_pngs")
         .collect();
-    assert_eq!(imports.len(), 1);
-    assert_eq!(imports[0]["params"]["digests"], json!(["fixture"]));
+    assert_eq!(imports.len(), 3);
+    assert_eq!(imports[0]["params"]["name"], "My imported PNGs");
+    assert_eq!(
+        imports[0]["params"]["digests"],
+        json!(["fixture", "fixture"])
+    );
+    for retry in &imports[1..] {
+        assert_eq!(retry["params"]["packId"], "new-local");
+        assert_eq!(retry["params"]["paths"], json!([second.to_string_lossy()]));
+        assert_eq!(retry["params"]["digests"], json!(["fixture"]));
+    }
     close(&state);
     settle();
     assert!(state.sticker_dialogs.borrow().is_empty());
@@ -542,7 +724,8 @@ for line in sys.stdin:
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
             .any(|r| r["method"] == "send_sticker")
     );
-    tab.activate_action("sticker-library.show-folder", None)
+    pack_menu
+        .activate_action("sticker-library.show-folder", None)
         .unwrap();
     settle();
     let opened_pack = state.sticker_pack_folders.borrow()["store-2"]
@@ -553,6 +736,25 @@ for line in sys.stdin:
         std::fs::read_link(opened_pack.join("0001.gif")).unwrap(),
         gif.canonicalize().unwrap()
     );
+    fill(
+        &state,
+        &json!({"accountMid":"u-fixture","packs":packs,"ownedPackages":2}),
+    );
+    state.sticker_popover.popup();
+    descendants(&state.sticker_popover)
+        .into_iter()
+        .find_map(|widget| widget.downcast::<gtk::DropDown>().ok())
+        .unwrap()
+        .set_selected(1);
+    settle();
+    button(&state.sticker_popover, "Retry missing images").emit_clicked();
+    settle();
+    let requests = std::fs::read_to_string(root.join("personal.png.requests")).unwrap();
+    assert!(requests.lines().any(|line| {
+        serde_json::from_str::<Value>(line).is_ok_and(|request| {
+            request["method"] == "import_sticker_pack" && request["params"]["link"] == "2"
+        })
+    }));
     settle();
     close(&state);
     settle();
