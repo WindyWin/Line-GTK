@@ -31,6 +31,12 @@ export function createMediaCache(runtime: MediaCacheRuntime) {
 
   type AvatarResult = { path: string | null; refreshed: boolean };
 
+  function isGifBytes(buf: Uint8Array): boolean {
+    return buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 &&
+      buf[3] === 0x38 && (buf[4] === 0x37 || buf[4] === 0x39) &&
+      buf[5] === 0x61;
+  }
+
   async function existingFile(path: string): Promise<string | null> {
     try {
       const st = await Deno.stat(path);
@@ -51,7 +57,7 @@ export function createMediaCache(runtime: MediaCacheRuntime) {
       return true;
     }
     // GIF
-    if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return true;
+    if (isGifBytes(buf)) return true;
     // WEBP (RIFF....WEBP)
     if (
       buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 &&
@@ -63,17 +69,25 @@ export function createMediaCache(runtime: MediaCacheRuntime) {
     return false;
   }
 
-  async function isImageFile(path: string): Promise<boolean> {
+  async function readImageHeader(path: string): Promise<Uint8Array | null> {
     try {
-      const file = await Deno.open(path, { read: true });
+      using file = await Deno.open(path, { read: true });
       const buf = new Uint8Array(16);
       const n = await file.read(buf);
-      file.close();
-      if (!n || n < 4) return false;
-      return isImageBytes(buf);
+      return n && n >= 12 ? buf : null;
     } catch {
-      return false;
+      return null;
     }
+  }
+
+  async function isImageFile(path: string): Promise<boolean> {
+    const header = await readImageHeader(path);
+    return header !== null && isImageBytes(header);
+  }
+
+  async function isGifFile(path: string): Promise<boolean> {
+    const header = await readImageHeader(path);
+    return header !== null && isGifBytes(header);
   }
 
   async function existingImage(path: string): Promise<string | null> {
@@ -243,6 +257,8 @@ export function createMediaCache(runtime: MediaCacheRuntime) {
     if (path.includes(".thumb.")) return true;
     // Explicit full originals are trusted even when the photo itself is small.
     if (path.includes(".full.")) return false;
+    // Legacy GIF originals can be smaller than the preview size thresholds.
+    if (await isGifFile(path)) return false;
     try {
       const st = await Deno.stat(path);
       if (st.size < 2_000) return true;
@@ -263,12 +279,12 @@ export function createMediaCache(runtime: MediaCacheRuntime) {
   }
 
   async function existingFullImage(id: string): Promise<string | null> {
-    for (const ext of ["jpg", "jpeg", "png", "webp", "gif"]) {
+    for (const ext of ["gif", "jpg", "jpeg", "png", "webp"]) {
       const preferred = await existingImage(fullDest(id, ext));
       if (preferred) return preferred;
     }
     // Legacy slots may be polluted with OBS preview — filter those out.
-    for (const ext of ["jpg", "jpeg", "png", "webp", "gif"]) {
+    for (const ext of ["gif", "jpg", "jpeg", "png", "webp"]) {
       const p = await existingImage(mediaDest(id, ext));
       if (!p) continue;
       if (await isPreviewOrThumbImage(p)) continue;
@@ -299,13 +315,12 @@ export function createMediaCache(runtime: MediaCacheRuntime) {
     mimeOrExt?: string,
   ): Promise<string | null> {
     if (!isImageBytes(buf)) return null;
-    const ext = (mimeOrExt || "").includes("png") || buf[0] === 0x89
+    const ext = isGifBytes(buf)
+      ? "gif"
+      : (mimeOrExt || "").includes("png") || buf[0] === 0x89
       ? "png"
       : (mimeOrExt || "").includes("webp")
       ? "webp"
-      : (mimeOrExt || "").includes("gif") ||
-          (buf[0] === 0x47 && buf[1] === 0x49)
-      ? "gif"
       : "jpg";
     return await writeImageFile(fullDest(id, ext), buf);
   }
@@ -367,14 +382,17 @@ export function createMediaCache(runtime: MediaCacheRuntime) {
     return null;
   }
 
-  /** Prefer a small thumb for UI; keep original on disk for cache. */
+  /** Use the original GIF for animation and a small preview for still images. */
   async function uiMediaPath(
     id: string,
     original: string | null,
+    cachedThumb?: string | null,
   ): Promise<string | null> {
     if (!original) return null;
-    const thumb = await makeThumb(original, id);
-    return thumb || original;
+    if (!original.includes(".thumb.") && await isGifFile(original)) {
+      return original;
+    }
+    return cachedThumb || await makeThumb(original, id) || original;
   }
 
   async function isValidAudioFile(path: string | null): Promise<boolean> {

@@ -13,7 +13,11 @@ export type MessageViewRuntime = {
   mediaDest: (id: string, ext?: string) => string;
   thumbDest: (id: string) => string;
   isValidAudioFile: (path: string | null) => Promise<boolean>;
-  uiMediaPath: (id: string, path: string) => Promise<string | null>;
+  uiMediaPath: (
+    id: string,
+    path: string,
+    cachedThumb?: string | null,
+  ) => Promise<string | null>;
   stickerDir: string;
 };
 
@@ -273,6 +277,7 @@ export function createMessageView(runtime: MessageViewRuntime) {
       const id = String(m.id ?? "");
       let imagePath: string | null = (m.imagePath as string) || null;
       let audioPath: string | null = (m.audioPath as string) || null;
+      let fullImage: string | null = null;
       let needsMedia = isMediaType(ct) && !imagePath && !audioPath;
 
       if (ct === "STICKER") {
@@ -292,12 +297,14 @@ export function createMessageView(runtime: MessageViewRuntime) {
           }
         }
       } else if (ct === "IMAGE" || ct === "VIDEO") {
-        const cached = await existingImage(thumbDest(id)) ||
-          await existingFullImage(id) ||
+        const thumb = await existingImage(thumbDest(id));
+        if (ct === "IMAGE") fullImage = await existingFullImage(id);
+        const cached = fullImage || thumb ||
+          (ct === "VIDEO" && await existingFullImage(id)) ||
           await existingImage(mediaDest(id)) ||
           await existingImage(mediaDest(id, "png"));
         if (cached) {
-          imagePath = (await uiMediaPath(id, cached)) || cached;
+          imagePath = (await uiMediaPath(id, cached, thumb)) || cached;
           needsMedia = false;
         }
       } else if (ct === "AUDIO") {
@@ -318,6 +325,7 @@ export function createMessageView(runtime: MessageViewRuntime) {
 
       return {
         ...m,
+        ...(fullImage ? { filePath: fullImage } : {}),
         imagePath,
         audioPath,
         needsMedia: m.unsentRetained === true ? false : needsMedia,

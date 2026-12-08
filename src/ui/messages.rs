@@ -609,8 +609,7 @@ fn append_message_rows(state: &AppState, msg: &MessageInfo, live: bool) {
     if has_image {
         if let Some(path) = msg.image_path.as_deref() {
             let pic = make_media_picture_placeholder(is_sticker);
-            let animate = state.config.borrow().animations
-                && (is_sticker || path.to_ascii_lowercase().ends_with(".gif"));
+            let animate = state.config.borrow().animations && (is_sticker || is_image);
             attach_texture_async_anim(
                 pic.clone(),
                 path.to_string(),

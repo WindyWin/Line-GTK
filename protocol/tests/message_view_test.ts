@@ -1,5 +1,89 @@
 import { assertEquals } from "@std/assert";
+import type { Client } from "@evex/linejs";
+import { createMediaCache } from "../src/media_cache.ts";
 import { createMessageView } from "../src/message_view.ts";
+import { createOutgoingMedia } from "../src/outgoing_media.ts";
+
+Deno.test("reopened image history restores GIF originals beside saved thumbnails", async () => {
+  const dir = await Deno.makeTempDir();
+  const gif = Uint8Array.fromBase64(
+    "R0lGODlhCAAIAPAAAP8AAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAFAAAACwAAAAACAAIAAACB4SPqcvtXQAAIfkEABQAAAAsAAAAAAgACACAAAD/AAAAAgeEj6nL7V0AADs=",
+  );
+  const still = Uint8Array.fromBase64(
+    "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAAAA1BMVEUAgACc+aWRAAAAC0lEQVQI12NgQAUAABAAAaHFIcEAAAAASUVORK5CYII=",
+  );
+  const openCache = () =>
+    createMediaCache({
+      getClient: () => null,
+      avatarRefreshMs: () => 0,
+      avatarDir: dir,
+      mediaDir: dir,
+      thumbMax: 320,
+      thumbBytes: 256_000,
+      previewMaxEdge: 512,
+      refetchMessageData: () => Promise.resolve(null),
+    });
+  try {
+    const beforeRestart = openCache();
+    const original = await beforeRestart.writeFullImage("1", gif, "image/png");
+    assertEquals(original, beforeRestart.fullDest("1", "gif"));
+    const legacy = beforeRestart.mediaDest("2");
+    await Deno.writeFile(legacy, gif);
+    const stillOriginal = await beforeRestart.writeFullImage("4", still);
+    for (const id of ["1", "2", "3", "4"]) {
+      await beforeRestart.writeImageFile(beforeRestart.thumbDest(id), still);
+    }
+    const cache = openCache();
+    const view = createMessageView({
+      ...cache,
+      normType: String,
+      stickerDir: dir,
+    });
+    const [normal, older, preview, photo] = await view.forUiMessages(
+      ["1", "2", "3", "4"].map((id) => ({ id, contentType: "IMAGE" })),
+    );
+    assertEquals(normal.imagePath, original);
+    assertEquals(normal.filePath, original);
+    assertEquals(older.imagePath, cache.fullDest("2"));
+    assertEquals(older.filePath, older.imagePath);
+    assertEquals(preview.imagePath, cache.thumbDest("3"));
+    assertEquals(preview.filePath, undefined);
+    assertEquals(photo.imagePath, cache.thumbDest("4"));
+    assertEquals(photo.filePath, stillOriginal);
+
+    const downloads: string[] = [];
+    const requests: Array<{ id: string; allowOlder?: boolean }> = [];
+    const errors: string[] = [];
+    const outgoing = createOutgoingMedia({
+      ...cache,
+      getClient: () => ({}) as Client,
+      mediaDir: dir,
+      normType: String,
+      refetchMessageData: (_chat, id, opts) => {
+        requests.push({ id, allowOlder: opts?.allowOlder });
+        return Promise.resolve({ buf: gif, mime: "image/gif" });
+      },
+      getCachedMessages: () => [normal, older, preview, photo],
+      getBoxCursor: () => undefined,
+      isMineFrom: () => false,
+      invalidateMessages() {},
+      invalidateChats() {},
+      sentMessagePayload: () => ({}),
+      touchChatPreviewFromMessage() {},
+      emitEvent() {},
+      ok: (_id, result) => downloads.push((result as { path: string }).path),
+      fail: (_id, error) => errors.push(error),
+    });
+    await outgoing.downloadMedia(1, "c-chat", "1", "IMAGE");
+    await outgoing.downloadMedia(2, "c-chat", "3", "IMAGE");
+    assertEquals(errors, []);
+    assertEquals(requests, [{ id: "3", allowOlder: true }]);
+    assertEquals(downloads, [original, cache.fullDest("3", "gif")]);
+    assertEquals(await Deno.readFile(downloads[1]), gif);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
 
 Deno.test("日本語のプレビューと実行中の言語切り替え", () => {
   const previous = Deno.env.get("LINE_GTK_LANG");

@@ -95,6 +95,18 @@ pub fn load_scaled(path: &str, max_px: i32, animate: bool) -> Option<AnimFrames>
     with_decode_slot(|| load_scaled_inner(path, max_px, animate))
 }
 
+fn has_gif_header(header: &[u8]) -> bool {
+    header.starts_with(b"GIF87a") || header.starts_with(b"GIF89a")
+}
+
+pub fn is_gif_file(path: &str) -> bool {
+    let mut header = [0; 6];
+    File::open(path)
+        .and_then(|mut file| file.read_exact(&mut header))
+        .is_ok()
+        && has_gif_header(&header)
+}
+
 fn load_scaled_inner(path: &str, max_px: i32, animate: bool) -> Option<AnimFrames> {
     let meta = std::fs::metadata(path).ok()?;
     if meta.len() < 32 {
@@ -102,25 +114,15 @@ fn load_scaled_inner(path: &str, max_px: i32, animate: bool) -> Option<AnimFrame
     }
     // Reject HTML leftovers cached from expired bot preview URLs.
     let mut hdr = [0u8; 16];
-    if let Ok(mut f) = File::open(path) {
-        let _ = f.read(&mut hdr);
-        let is_jpeg = hdr[0] == 0xff && hdr[1] == 0xd8 && hdr[2] == 0xff;
-        let is_png = hdr[0] == 0x89 && hdr[1] == 0x50 && hdr[2] == 0x4e && hdr[3] == 0x47;
-        let is_gif = hdr[0] == 0x47 && hdr[1] == 0x49 && hdr[2] == 0x46;
-        let is_webp = hdr[0] == 0x52
-            && hdr[1] == 0x49
-            && hdr[2] == 0x46
-            && hdr[3] == 0x46
-            && hdr[8] == 0x57
-            && hdr[9] == 0x45
-            && hdr[10] == 0x42
-            && hdr[11] == 0x50;
-        if !(is_jpeg || is_png || is_gif || is_webp) {
-            return None;
-        }
-    }
-    if path.to_ascii_lowercase().ends_with(".gif") {
+    File::open(path).ok()?.read_exact(&mut hdr).ok()?;
+    if has_gif_header(&hdr) {
         return decode_gif(path, max_px, animate);
+    }
+    let is_jpeg = hdr.starts_with(&[0xff, 0xd8, 0xff]);
+    let is_png = hdr.starts_with(b"\x89PNG");
+    let is_webp = hdr.starts_with(b"RIFF") && &hdr[8..12] == b"WEBP";
+    if !(is_jpeg || is_png || is_webp) {
+        return None;
     }
     if is_apng_file(path) {
         return decode_apng(path, max_px, animate);
@@ -450,7 +452,7 @@ mod tests {
     #[test]
     fn gif_preview_keeps_animation_timing_alpha_and_a_still_fallback() {
         let path =
-            std::env::temp_dir().join(format!("linegtk-gif-preview-{}.gif", std::process::id()));
+            std::env::temp_dir().join(format!("linegtk-gif-preview-{}.jpg", std::process::id()));
         let mut encoder = image::codecs::gif::GifEncoder::new(File::create(&path).unwrap());
         encoder
             .set_repeat(image::codecs::gif::Repeat::Infinite)

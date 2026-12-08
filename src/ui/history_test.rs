@@ -230,6 +230,73 @@ fn fixture_image_viewer_context_menu_copies_full_image() {
 
 #[test]
 #[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
+fn fixture_cached_gif_plays_in_the_image_viewer() {
+    let (state, root) = fixture_state("cached-gif");
+    let original = root.join("1.jpg");
+    let thumb = root.join("1.thumb.jpg");
+    let mut encoder =
+        image::codecs::gif::GifEncoder::new(std::fs::File::create(&original).unwrap());
+    encoder
+        .set_repeat(image::codecs::gif::Repeat::Infinite)
+        .unwrap();
+    for color in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+        encoder
+            .encode_frame(image::Frame::from_parts(
+                image::RgbaImage::from_pixel(64, 64, image::Rgba(color)),
+                0,
+                0,
+                image::Delay::from_numer_denom_ms(200, 1),
+            ))
+            .unwrap();
+    }
+    drop(encoder);
+    let preview = Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, false, 8, 16, 16).unwrap();
+    preview.fill(0x00ff00ff);
+    preview.savev(&thumb, "jpeg", &[]).unwrap();
+
+    state.window.present();
+    let mut message = message(1);
+    message.content_type = "IMAGE".into();
+    message.image_path = Some(thumb.to_str().unwrap().into());
+    let sample = |animated| {
+        state.config.borrow_mut().animations = animated;
+        media::request_media_download(&state, &message, "open_viewer");
+        let viewer = visible_window(|window| window.has_css_class("line-media-viewer"));
+        let area = find(viewer.upcast_ref(), &|w| {
+            w.has_css_class("line-media-viewer-image")
+        })
+        .unwrap();
+        let renderer = gtk::gsk::CairoRenderer::new();
+        renderer.realize(None::<&gdk::Surface>).unwrap();
+        let paintable = gtk::WidgetPaintable::new(Some(&area));
+        let mut colors = std::collections::HashSet::new();
+        for _ in 0..4 {
+            settle();
+            let snapshot = gtk::Snapshot::new();
+            paintable.snapshot(&snapshot, area.width() as f64, area.height() as f64);
+            let texture = renderer.render_texture(snapshot.to_node().unwrap(), None);
+            let width = texture.width() as usize;
+            let height = texture.height() as usize;
+            let mut pixels = vec![0; width * height * 4];
+            texture.download(&mut pixels, width * 4);
+            let center = (height / 2 * width + width / 2) * 4;
+            colors.insert(<[u8; 4]>::try_from(&pixels[center..center + 4]).unwrap());
+        }
+        renderer.unrealize();
+        viewer.close();
+        colors
+    };
+    let animated = sample(true);
+    let still = sample(false);
+    assert_eq!(animated.len(), 2);
+    assert_eq!(still.len(), 1);
+    assert!(still.is_subset(&animated));
+    state.window.destroy();
+    let _ = state.sidecar.request("fixture_exit", None);
+}
+
+#[test]
+#[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
 fn fixture_file_preview_navigates_in_chat_order_and_ignores_late_downloads() {
     let (state, root) = fixture_state("file-preview");
     state.stack.set_visible_child_name("shell");
@@ -484,7 +551,7 @@ fn preview_arrow(window: &gtk::Window, icon: &str) -> gtk::Button {
     .unwrap()
 }
 
-pub(super) fn settle() {
+pub(in crate::ui) fn settle() {
     let context = glib::MainContext::default();
     let until = Instant::now() + Duration::from_millis(250);
     while Instant::now() < until {
@@ -550,7 +617,7 @@ fn message(id: u32) -> MessageInfo {
     serde_json::from_value(message_json(id)).unwrap()
 }
 
-pub(super) fn message_json(id: u32) -> serde_json::Value {
+pub(in crate::ui) fn message_json(id: u32) -> serde_json::Value {
     serde_json::json!({
         "id": id.to_string(), "from": "u-friend", "to": "c-fixture",
         "text": format!("Tin nhắn {id}"), "createdTime": 1700000000000_i64 + i64::from(id) * 1000,
@@ -558,18 +625,30 @@ pub(super) fn message_json(id: u32) -> serde_json::Value {
     })
 }
 
-fn screenshot(window: &impl IsA<gtk::Widget>, path: &std::path::Path) {
+pub(in crate::ui) fn screenshot(window: &impl IsA<gtk::Widget>, path: &std::path::Path) {
     let paintable = gtk::WidgetPaintable::new(Some(window));
-    let snapshot = gtk::Snapshot::new();
-    paintable.snapshot(&snapshot, window.width() as f64, window.height() as f64);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let node = loop {
+        let snapshot = gtk::Snapshot::new();
+        paintable.snapshot(&snapshot, window.width() as f64, window.height() as f64);
+        if let Some(node) = snapshot.to_node() {
+            break node;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "widget did not render"
+        );
+        window.queue_draw();
+        settle();
+    };
     let renderer = gtk::gsk::CairoRenderer::new();
     renderer.realize(None::<&gdk::Surface>).unwrap();
-    let texture = renderer.render_texture(snapshot.to_node().unwrap(), None);
+    let texture = renderer.render_texture(node, None);
     texture.save_to_png(path).unwrap();
     renderer.unrealize();
 }
 
-pub(super) fn fixture_state(tag: &str) -> (AppState, std::path::PathBuf) {
+pub(in crate::ui) fn fixture_state(tag: &str) -> (AppState, std::path::PathBuf) {
     use std::os::unix::fs::PermissionsExt;
     libadwaita::init().unwrap();
     let root = std::env::temp_dir().join(format!("linegtk-history-{tag}-{}", std::process::id()));
