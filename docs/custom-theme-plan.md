@@ -1,6 +1,6 @@
 # Custom theme sets: implementation plan
 
-Status: foundation implemented in the isolated `feat/custom-theme-foundation` worktree on 2026-12-08; later milestones remain proposed. See [theme-foundation.md](theme-foundation.md) for scope, inventory, and validation.
+Status: foundation implemented on 2026-12-08; custom colors (milestone 2) implemented and validated in the isolated `feat/custom-theme-colors` worktree on 2026-12-09. Later milestones remain proposed. See [theme-foundation.md](theme-foundation.md) and [theme-colors.md](theme-colors.md) for scope, validation, screenshots, and remaining limits.
 
 Build customization step by step, ending with named, reusable sets containing colors, backgrounds, fonts, and interface icons. Each milestone below should be independently reviewable.
 
@@ -63,14 +63,14 @@ Done when the extracted default looks the same, old settings load unchanged, and
 
 ### 2. Custom colors
 
-- [ ] Replace appearance-related colors with semantic roles, retaining intentional content colors.
-- [ ] Add light/dark palette editing for accent, surfaces, bubble pairs, and text first; keep secondary controls in an advanced section.
-- [ ] Preview sidebar, incoming/outgoing messages, timestamps, links, reply previews, selected rows, and composer together.
-- [ ] Add per-field reset, whole-palette reset, validation, and contrast feedback for text/background pairs.
-- [ ] Preserve visible keyboard focus and non-color status cues. Target at least 4.5:1 for ordinary text; test dimmed text and image overlays separately.
-- [ ] Make Apply report persistence errors and restore the previous appearance if saving fails.
+- [x] Replace appearance-related colors with semantic roles, retaining intentional content colors.
+- [x] Add light/dark palette editing for accent, surfaces, bubble pairs, and text first; keep secondary controls in an advanced section.
+- [x] Preview sidebar, incoming/outgoing messages, timestamps, links, reply previews, selected rows, and composer together.
+- [x] Add per-field reset, whole-palette reset, validation, and contrast feedback for text/background pairs.
+- [x] Preserve visible keyboard focus and non-color status cues. Target at least 4.5:1 for ordinary text; test dimmed text and image overlays separately.
+- [x] Make Apply report persistence errors and restore the previous appearance if saving fails.
 
-Done when switching mode, previewing, canceling, applying, and restarting all produce the expected palette, including already-open windows.
+Implemented: switching mode, previewing, canceling, applying, config reload, and already-open/new windows are covered by isolated GTK fixtures. The editor translates all fields and feedback in four languages and preserves full action/mode labels at 420px. Text contrast and focus targets are advisory; media overlay colors are preserved by scoped selectors, with no new overlay-contrast certification. Validation and desktop/minimum-version limits are recorded in [theme-colors.md](theme-colors.md).
 
 ### 3. Chat background
 

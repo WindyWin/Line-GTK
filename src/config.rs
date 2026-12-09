@@ -913,6 +913,84 @@ mod tests {
     }
 
     #[test]
+    fn damaged_custom_colors_preserve_unrelated_settings_and_valid_fields() {
+        for damaged in [
+            serde_json::Value::Null,
+            serde_json::json!(42),
+            serde_json::json!("broken"),
+            serde_json::json!([]),
+            serde_json::json!({
+                "light": {"accent": "#123456", "text": "url(unsafe)", "border": 42},
+                "dark": {"accent": "#abcdef"},
+            }),
+            serde_json::json!({"light": false, "dark": {"accent": "#abcdef"}}),
+        ] {
+            let value = serde_json::json!({
+                "theme": "dark", "language": "ja", "font_family": "Inter",
+                "font_scale": 1.25, "animations": false, "custom_colors": damaged,
+            });
+            let config: AppConfig = serde_json::from_value(value).unwrap();
+            assert_eq!(config.theme, "dark");
+            assert_eq!(config.language, "ja");
+            assert_eq!(config.font_family, "Inter");
+            assert_eq!(config.font_scale, 1.25);
+            assert!(!config.animations);
+            if damaged.is_object() {
+                assert_eq!(config.custom_colors.dark.accent.unwrap().css(), "#abcdef");
+                assert!(config.custom_colors.light.text.is_none());
+                assert!(config.custom_colors.light.border.is_none());
+                if damaged["light"].is_object() {
+                    assert_eq!(config.custom_colors.light.accent.unwrap().css(), "#123456");
+                } else {
+                    assert!(config.custom_colors.light.is_empty());
+                }
+            } else {
+                assert_eq!(config.custom_colors, crate::theme::CustomColors::default());
+            }
+        }
+    }
+
+    #[test]
+    fn custom_colors_save_only_palettes_and_roll_back_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = AppConfig {
+            theme: "dark".into(),
+            language: "ja".into(),
+            font_family: "Inter".into(),
+            font_scale: 1.25,
+            animations: false,
+            ..AppConfig::default()
+        };
+        let colors = serde_json::from_value(serde_json::json!({
+            "light": {"text": "#123456"}, "dark": {"text": "#abcdef"}
+        }))
+        .unwrap();
+        config.set_custom_colors(dir.path(), colors).unwrap();
+        let loaded = AppConfig::load(dir.path());
+        assert_eq!(loaded.custom_colors, config.custom_colors);
+        assert_eq!(loaded.theme, "dark");
+        assert_eq!(loaded.language, "ja");
+        assert_eq!(loaded.font_family, "Inter");
+        assert_eq!(loaded.font_scale, 1.25);
+        assert!(!loaded.animations);
+        // Block staging after a valid file exists; neither disk nor memory may change.
+        fs::create_dir(dir.path().join(".settings.json.tmp")).unwrap();
+        assert!(
+            config
+                .set_custom_colors(dir.path(), crate::theme::CustomColors::default())
+                .is_err()
+        );
+        assert_eq!(config.custom_colors, loaded.custom_colors);
+        assert_eq!(
+            AppConfig::load(dir.path()).custom_colors,
+            loaded.custom_colors
+        );
+        assert_eq!(config.theme, "dark");
+        assert_eq!(config.font_family, "Inter");
+        assert_eq!(config.font_scale, 1.25);
+    }
+
+    #[test]
     fn japanese_font_follows_language_and_preserves_custom_fonts() {
         let mut cfg = AppConfig::default();
         cfg.set_language("ja");

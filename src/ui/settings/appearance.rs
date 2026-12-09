@@ -48,11 +48,14 @@ pub(in crate::ui) fn build(
         ..Draft::default()
     });
     let controls = libadwaita::PreferencesGroup::builder()
-        .description(i18n::t("colors_live_description"))
+        .description(format!(
+            "{}\n{}",
+            i18n::t("colors_live_description"),
+            i18n::t("colors_variant_hint")
+        ))
         .build();
     let variant = libadwaita::ComboRow::builder()
         .title(i18n::t("colors_edit_variant"))
-        .subtitle(i18n::t("colors_variant_hint"))
         .model(&gtk::StringList::new(&[
             &i18n::t("theme_light"),
             &i18n::t("theme_dark"),
@@ -144,10 +147,13 @@ pub(in crate::ui) fn build(
         .margin_end(18)
         .build();
     error.set_widget_name("colors-error");
-    let buttons = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(8)
-        .halign(gtk::Align::End)
+    let buttons = gtk::FlowBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .min_children_per_line(1)
+        .max_children_per_line(2)
+        .row_spacing(8)
+        .column_spacing(8)
+        .halign(gtk::Align::Fill)
         .margin_start(12)
         .margin_end(12)
         .margin_top(12)
@@ -162,9 +168,17 @@ pub(in crate::ui) fn build(
     preview.set_widget_name("colors-preview");
     apply.set_widget_name("colors-apply");
     apply.add_css_class("suggested-action");
-    for button in [&reset, &cancel, &preview, &apply] {
-        buttons.append(button);
+    reset.set_halign(gtk::Align::Start);
+    buttons.insert(&reset, -1);
+    let commit_actions = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(8)
+        .halign(gtk::Align::End)
+        .build();
+    for button in [&cancel, &preview, &apply] {
+        commit_actions.append(button);
     }
+    buttons.insert(&commit_actions, -1);
     let bottom = gtk::Box::new(gtk::Orientation::Vertical, 0);
     bottom.append(&error);
     bottom.append(&buttons);

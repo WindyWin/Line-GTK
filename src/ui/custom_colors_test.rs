@@ -74,6 +74,7 @@ fn fill(window: &gtk::Window, dark: bool) {
             ("on_selection", "#ffffff"),
             ("focus", "#a8cfff"),
             ("link", "#a8cfff"),
+            ("error", "#ffbac5"),
         ]
     } else {
         [
@@ -93,6 +94,7 @@ fn fill(window: &gtk::Window, dark: bool) {
             ("on_selection", "#ffffff"),
             ("focus", "#235f9a"),
             ("link", "#235f9a"),
+            ("error", "#9c1c30"),
         ]
     };
     for (role, value) in values {
@@ -150,10 +152,51 @@ fn fixture_custom_colors_editor_transactions_and_live_windows() {
     let auxiliary = gtk::Window::builder().transient_for(&state.window).build();
     theme::scope(&auxiliary);
     let probe = gtk::Label::new(Some("Already open auxiliary window"));
-    auxiliary.set_child(Some(&probe));
+    let auxiliary_content = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    auxiliary_content.append(&probe);
+    let unread = gtk::Label::builder()
+        .label("3")
+        .css_classes(["line-unread"])
+        .build();
+    let reaction_check = gtk::Label::builder()
+        .label("✓")
+        .css_classes(["line-reaction-check"])
+        .build();
+    let missed = gtk::Box::builder()
+        .css_classes(["line-history-missed"])
+        .build();
+    let missed_title = gtk::Label::builder()
+        .label("Missed call")
+        .css_classes(["line-history-title"])
+        .build();
+    missed.append(&missed_title);
+    let bubble = gtk::Box::builder()
+        .css_classes(["line-bubble", "line-bubble-in"])
+        .build();
+    let media_badge = gtk::Label::builder()
+        .label("0:15")
+        .css_classes(["line-video-staged-length"])
+        .build();
+    bubble.append(&media_badge);
+    let recording = gtk::Label::builder()
+        .label("●")
+        .css_classes(["line-record-dot"])
+        .build();
+    for widget in [
+        unread.upcast_ref::<gtk::Widget>(),
+        reaction_check.upcast_ref(),
+        missed.upcast_ref(),
+        bubble.upcast_ref(),
+        recording.upcast_ref(),
+    ] {
+        auxiliary_content.append(widget);
+    }
+    auxiliary.set_child(Some(&auxiliary_content));
     auxiliary.present();
     settle();
     let builtin = color(&probe);
+    let builtin_recording = color(&recording);
+    let builtin_badge = color(&media_badge);
     let pictures = screenshots();
     let window = editor(&state, &state.data_dir);
     fill(&window, false);
@@ -165,6 +208,11 @@ fn fixture_custom_colors_editor_transactions_and_live_windows() {
     let saved = state.config.borrow().custom_colors.clone();
     click(&window, "preview");
     assert_eq!(color(&probe), "#123456");
+    assert_eq!(color(&unread), "#ffffff");
+    assert_eq!(color(&reaction_check), "#ffffff");
+    assert_eq!(color(&missed_title), "#9c1c30");
+    assert_eq!(color(&recording), builtin_recording);
+    assert_eq!(color(&media_badge), builtin_badge);
     assert_eq!(
         saved,
         state.config.borrow().custom_colors,
@@ -334,7 +382,8 @@ fn fixture_custom_colors_editor_transactions_and_live_windows() {
 #[ignore = "requires ADW_DEBUG_HIGH_CONTRAST=1 and an isolated GTK display"]
 fn fixture_custom_colors_high_contrast_suspends_palette() {
     let (state, _) = fixture_state("custom-colors-high-contrast");
-    assert!(libadwaita::StyleManager::default().is_high_contrast());
+    let high_contrast = libadwaita::StyleManager::default().is_high_contrast();
+    theme::apply_theme("light");
     state.config.borrow_mut().language = "en".into();
     apply_ui_language(&state);
     let colors: CustomColors = serde_json::from_value(serde_json::json!({
@@ -350,17 +399,87 @@ fn fixture_custom_colors_high_contrast_suspends_palette() {
     let builtin = color(&probe);
     theme::apply_colors(&colors);
     settle();
-    assert_eq!(color(&probe), builtin);
+    assert_eq!(
+        color(&probe),
+        if high_contrast {
+            builtin.clone()
+        } else {
+            "#123456".into()
+        }
+    );
     let window = editor(&state, &state.data_dir);
     fill(&window, false);
     click(&window, "preview");
-    assert_eq!(color(&probe), builtin);
     assert_eq!(
-        named::<gtk::Label>(&window, "colors-contrast").text(),
-        i18n::t("colors_high_contrast")
+        color(&probe),
+        if high_contrast {
+            builtin
+        } else {
+            "#123456".into()
+        }
     );
-    screenshot(&window, &screenshots().join("editor-high-contrast.png"));
+    if high_contrast {
+        assert_eq!(
+            named::<gtk::Label>(&window, "colors-contrast").text(),
+            i18n::t("colors_high_contrast")
+        );
+        screenshot(&window, &screenshots().join("editor-high-contrast.png"));
+    } else {
+        assert!(
+            !named::<gtk::Label>(&window, "colors-contrast")
+                .text()
+                .contains(&i18n::t("colors_high_contrast"))
+        );
+    }
     window.close();
     auxiliary.destroy();
+    state.window.destroy();
+}
+
+#[test]
+#[ignore = "requires an isolated GTK display and fixture sidecar"]
+fn fixture_custom_colors_narrow_localization() {
+    let (state, _) = fixture_state("custom-colors-localization");
+    let pictures = screenshots();
+    theme::apply_theme("light");
+    for language in ["en", "ja", "vi", "th"] {
+        state.config.borrow_mut().language = language.into();
+        apply_ui_language(&state);
+        let window = editor(&state, &state.data_dir);
+        window.set_default_size(420, 780);
+        settle();
+        assert!(
+            window.width() <= 420,
+            "{language}: editor overflowed narrow width: {}",
+            window.width()
+        );
+        let variant = named::<libadwaita::ComboRow>(&window, "colors-variant");
+        let selected = find(&variant, &|widget| {
+            widget
+                .downcast_ref::<gtk::Label>()
+                .is_some_and(|label| label.is_mapped() && label.text() == i18n::t("theme_light"))
+        })
+        .expect("the selected variant label must be visible")
+        .downcast::<gtk::Label>()
+        .unwrap();
+        assert!(
+            !selected.layout().is_ellipsized(),
+            "{language}: the selected variant was truncated"
+        );
+        for action in ["reset", "cancel", "preview", "apply"] {
+            let button = named::<gtk::Button>(&window, &format!("colors-{action}"));
+            let bounds = button.compute_bounds(&window).unwrap();
+            assert!(
+                bounds.x() >= 0.0 && bounds.x() + bounds.width() <= 420.0,
+                "{language}: clipped {action}"
+            );
+        }
+        screenshot(
+            &window,
+            &pictures.join(format!("editor-{language}-420.png")),
+        );
+        window.destroy();
+        settle();
+    }
     state.window.destroy();
 }

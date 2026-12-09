@@ -16,7 +16,7 @@
 .line-theme .line-chat-list row:selected label { color: @line_on_selection; opacity: 1; }
 .line-theme .line-chat-list row:hover { background: alpha(@line_selection, 0.15); }
 .line-theme .line-sidebar-compact .line-chat-list row:selected .line-avatar-frame { box-shadow: 0 0 0 2px @line_focus; }
-.line-theme .suggested-action, .line-theme .line-send-btn, .line-theme .line-new-sep { background: @line_accent; color: @line_on_accent; }
+.line-theme .suggested-action, .line-theme .line-send-btn, .line-theme .line-new-sep-badge, .line-theme .line-unread, .line-theme .line-reaction-check { background: @line_accent; color: @line_on_accent; }
 .line-theme button:not(.line-draw-swatch):hover { background-image: image(alpha(@line_text, 0.07)); }
 .line-theme button:not(.line-draw-swatch):active { background-image: image(alpha(@line_text, 0.14)); }
 .line-theme :focus-visible { outline-color: @line_focus; outline-style: solid; outline-width: 2px; outline-offset: 2px; }
@@ -24,7 +24,9 @@
 .line-theme .line-day-sep { background: @line_window; color: @line_secondary; border-color: @line_border; }
 .line-theme .line-day-sep-rule { background: @line_border; }
 .line-theme link, .line-theme .line-read-pause.line-read-paused, .line-theme .line-msg-status-read { color: @line_link; }
-.line-theme .error { color: @line_error; }
+.line-theme .error, .line-theme .line-history-missed .line-history-icon,
+.line-theme .line-history-missed .line-history-title { color: @line_error; }
+.line-theme .line-history-missed .line-history-icon { background: alpha(@line_error, 0.10); }
 .line-theme .success { color: @line_success; }
 .line-theme .line-bubble-in { background: @line_incoming; color: @line_on_incoming; border-color: @line_border; }
 .line-theme .line-bubble-out { background: @line_outgoing; color: @line_on_outgoing; border-color: @line_border; }
