@@ -4,7 +4,7 @@ fn builtin(role: Role) -> &'static str {
         Role::Accent | Role::Selection => "@accent_bg_color",
         Role::OnAccent | Role::OnSelection => "@accent_fg_color",
         Role::Window | Role::Conversation => "@window_bg_color",
-        Role::Sidebar => "alpha(@window_bg_color, 0.96)",
+        Role::Sidebar => "@window_bg_color",
         Role::Header => "@headerbar_bg_color",
         Role::Incoming => "@card_bg_color",
         Role::Outgoing => "mix(@window_bg_color, @accent_bg_color, 0.19)",

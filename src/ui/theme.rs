@@ -198,12 +198,81 @@ mod tests {
             errors.borrow()
         );
         let mut config = AppConfig::default();
+        for role in crate::theme::Role::ALL {
+            config
+                .custom_colors
+                .light
+                .set(*role, Some(crate::theme::Color::parse("#123456").unwrap()));
+            config
+                .custom_colors
+                .dark
+                .set(*role, Some(crate::theme::Color::parse("#abcdef").unwrap()));
+        }
+        for palette in [
+            None,
+            Some(&config.custom_colors.light),
+            Some(&config.custom_colors.dark),
+        ] {
+            css.load_from_string(&palette::css(palette));
+        }
+        assert!(
+            errors.borrow().is_empty(),
+            "palette CSS diagnostics: {:?}",
+            errors.borrow()
+        );
+        let attrs = gtk::pango::AttrList::new();
+        attrs.insert(gtk::pango::AttrColor::new_foreground(65535, 0, 0));
+        attrs.insert(gtk::pango::AttrInt::new_weight(gtk::pango::Weight::Bold));
+        let label = gtk::Label::new(Some("Inline emoji text"));
+        let tag = gtk::TextTag::builder().foreground("red").build();
+        bind_inline_label(&label, &attrs);
+        bind_inline_label(&label, &attrs);
+        bind_inline_tag(&tag, &label);
+        bind_inline_tag(&tag, &label);
+        assert_eq!(
+            RUNTIME.with_borrow(|runtime| runtime.inline.len()),
+            2,
+            "deduplicate bindings"
+        );
+        {
+            let dead = gtk::Label::new(None);
+            bind_inline_label(&dead, &attrs);
+        }
+        apply(&config);
+        assert_eq!(
+            RUNTIME.with_borrow(|runtime| runtime.inline.len()),
+            2,
+            "prune destroyed widgets"
+        );
+        let active_attrs = label.attributes().unwrap().attributes();
+        assert!(
+            !active_attrs
+                .iter()
+                .any(|attr| attr.type_() == gtk::pango::AttrType::Foreground)
+        );
+        assert!(
+            active_attrs
+                .iter()
+                .any(|attr| attr.type_() == gtk::pango::AttrType::Weight)
+        );
+        assert!(!tag.property::<bool>("foreground-set"));
+        apply_colors(&CustomColors::default());
+        assert!(
+            label
+                .attributes()
+                .unwrap()
+                .attributes()
+                .iter()
+                .any(|attr| attr.type_() == gtk::pango::AttrType::Foreground)
+        );
+        assert!(tag.property::<bool>("foreground-set"));
         apply(&config);
         let first = RUNTIME.with_borrow(|runtime| {
             (
                 runtime.base.clone(),
                 runtime.font.clone(),
                 runtime.motion.clone(),
+                runtime.palette.clone(),
             )
         });
         assert!(first.0.is_some() && first.1.is_some() && first.2.is_some());
@@ -221,6 +290,7 @@ mod tests {
                 assert_eq!(first.0, runtime.base);
                 assert_eq!(first.1, runtime.font);
                 assert_eq!(first.2, runtime.motion);
+                assert_eq!(first.3, runtime.palette);
             });
         }
     }

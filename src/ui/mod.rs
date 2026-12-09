@@ -15,6 +15,8 @@ mod composer_drafts;
 mod composer_media;
 mod contact_blocks;
 mod conversation_settings;
+#[cfg(test)]
+mod custom_colors_test;
 mod diagnostics;
 mod downloads;
 mod emojis;
