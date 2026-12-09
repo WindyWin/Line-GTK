@@ -1,4 +1,4 @@
-//! Theme data independent of GTK. Custom palettes and asset manifests follow later.
+//! Theme data independent of GTK.
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
@@ -96,3 +96,6 @@ mod tests {
         }
     }
 }
+
+mod colors;
+pub use colors::{Color, CustomColors, Palette, Role, deserialize_custom_colors};

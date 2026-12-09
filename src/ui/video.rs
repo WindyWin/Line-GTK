@@ -328,6 +328,7 @@ mod tests {
         let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
         append(&body, path.to_str().unwrap());
         let window = gtk::Window::builder().child(&body).build();
+        crate::ui::theme::scope(&window);
         window.present();
         let stack = body
             .first_child()

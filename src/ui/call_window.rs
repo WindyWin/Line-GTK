@@ -46,6 +46,7 @@ pub fn open_call_window(
         .default_height(560)
         .resizable(false)
         .build();
+    crate::ui::theme::scope(&window);
     window.set_transient_for(Some(parent));
     window.set_modal(false);
 

@@ -38,6 +38,7 @@ pub fn open_friends(parent: &impl IsA<gtk::Window>, deps: FriendsDeps) -> Friend
         .default_height(560)
         .title(i18n::t("friends"))
         .build();
+    crate::ui::theme::scope(&window);
 
     let header = libadwaita::HeaderBar::builder()
         .title_widget(

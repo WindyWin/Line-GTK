@@ -13,6 +13,7 @@ pub fn open(parent: &impl IsA<gtk::Window>, sidecar: Rc<Sidecar>, data_dir: &Pat
         .default_width(640)
         .default_height(640)
         .build();
+    crate::ui::theme::scope(&window);
     let page = libadwaita::PreferencesPage::builder()
         .title(crate::i18n::t("diagnostics"))
         .icon_name("utilities-system-monitor-symbolic")

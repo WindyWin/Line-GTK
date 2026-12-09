@@ -99,6 +99,7 @@ fn open(state: &AppState) {
         .default_width(560)
         .default_height(580)
         .build();
+    crate::ui::theme::scope(&window);
     window.add_css_class("line-message-search");
     let title = libadwaita::WindowTitle::new(
         &crate::i18n::t("message_search"),

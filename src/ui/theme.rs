@@ -1,19 +1,28 @@
 //! Runtime ownership of application styling. No files are needed at launch.
 use crate::config::AppConfig;
-use crate::theme::AppearanceMode;
+use crate::theme::{AppearanceMode, CustomColors};
+use gtk::prelude::*;
+mod inline;
+mod palette;
 use gtk::CssProvider;
+use inline::InlineText;
 use std::cell::RefCell;
 
 const BASE_CSS: &str = include_str!("../../assets/styles/base.css");
 const MOTION_CSS: &str = include_str!("../../assets/styles/motion.css");
-// Preserve existing precedence. Reserve APPLICATION + 5 for custom palette CSS.
+// Explicit provider ordering: base, colors, fonts, motion.
 const BASE_PRIORITY: u32 = gtk::STYLE_PROVIDER_PRIORITY_APPLICATION;
+const PALETTE_PRIORITY: u32 = gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 5;
 const FONT_PRIORITY: u32 = gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 10;
 const MOTION_PRIORITY: u32 = gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 25;
 
 #[derive(Default)]
 struct Runtime {
     base: Option<CssProvider>,
+    palette: Option<CssProvider>,
+    colors: CustomColors,
+    observing: bool,
+    inline: Vec<InlineText>,
     font: Option<CssProvider>,
     motion: Option<CssProvider>,
 }
@@ -47,6 +56,7 @@ pub fn load_base() {
 pub fn apply(config: &AppConfig) {
     let _resolved = crate::theme::resolve(&config.theme_set_id);
     load_base();
+    apply_colors(&config.custom_colors);
     apply_theme(&config.theme);
     apply_font(&config.font_family, config.font_scale);
     apply_animations(config.animations);
@@ -58,9 +68,67 @@ pub fn apply_theme(mode: &str) {
         AppearanceMode::Light => libadwaita::ColorScheme::ForceLight,
         AppearanceMode::System => libadwaita::ColorScheme::Default,
     };
-    // Adwaita named colors already react to effective dark/high-contrast changes.
-    // Custom palette resolution can subscribe here when those palettes exist.
     libadwaita::StyleManager::default().set_color_scheme(scheme);
+}
+
+/// Explicit scope for app-owned windows, excluding native file dialogs.
+pub fn scope(window: &impl IsA<gtk::Window>) {
+    window.as_ref().add_css_class("line-theme");
+}
+
+pub fn apply_colors(colors: &CustomColors) {
+    let observe = RUNTIME.with_borrow_mut(|runtime| {
+        runtime.colors = colors.clone();
+        let observe = !runtime.observing;
+        runtime.observing = true;
+        observe
+    });
+    if observe {
+        // Exactly one runtime subscription covers both effective-mode properties.
+        libadwaita::StyleManager::default().connect_notify_local(None, |_, property| {
+            if matches!(property.name(), "dark" | "high-contrast") {
+                refresh_colors();
+            }
+        });
+    }
+    refresh_colors();
+}
+fn refresh_colors() {
+    let manager = libadwaita::StyleManager::default();
+    RUNTIME.with_borrow_mut(|runtime| {
+        let active = runtime
+            .colors
+            .effective(manager.is_dark(), manager.is_high_contrast());
+        let css = palette::css(active);
+        let custom = active.is_some();
+        if let Some(provider) = provider(&mut runtime.palette, PALETTE_PRIORITY) {
+            provider.load_from_string(&css);
+        }
+        runtime.inline.retain(|binding| binding.refresh(custom));
+    });
+}
+fn custom_active(runtime: &Runtime) -> bool {
+    let manager = libadwaita::StyleManager::default();
+    runtime
+        .colors
+        .effective(manager.is_dark(), manager.is_high_contrast())
+        .is_some()
+}
+pub fn bind_inline_label(label: &gtk::Label, original: &gtk::pango::AttrList) {
+    RUNTIME.with_borrow_mut(|runtime| {
+        runtime.inline.retain(|binding| binding.alive() && !matches!(binding, InlineText::Label(weak, _) if weak.upgrade().as_ref() == Some(label)));
+        let binding = InlineText::Label(label.downgrade(), original.clone());
+        binding.refresh(custom_active(runtime));
+        runtime.inline.push(binding);
+    });
+}
+pub fn bind_inline_tag(tag: &gtk::TextTag, widget: &impl IsA<gtk::Widget>) {
+    RUNTIME.with_borrow_mut(|runtime| {
+        runtime.inline.retain(|binding| binding.alive() && !matches!(binding, InlineText::Tag(weak, _) if weak.upgrade().as_ref() == Some(tag)));
+        let binding = InlineText::Tag(tag.downgrade(), widget.as_ref().downgrade());
+        binding.refresh(custom_active(runtime));
+        runtime.inline.push(binding);
+    });
 }
 
 pub fn apply_font(family: &str, scale: f64) {

@@ -36,6 +36,7 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
         .title(i18n::t("settings"))
         .search_enabled(true)
         .build();
+    crate::ui::theme::scope(&win);
 
     // ---- Appearance ----
     let appearance = libadwaita::PreferencesPage::builder()

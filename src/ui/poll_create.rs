@@ -60,6 +60,7 @@ fn open(state: &AppState) {
         .modal(true)
         .default_width(440)
         .build();
+    crate::ui::theme::scope(&window);
     let root = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(10)

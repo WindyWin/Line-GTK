@@ -847,6 +847,7 @@ fn style_composer(view: &gtk::TextView, spans: &[Mention]) {
             .expect("mention tag")
     });
     tag.set_foreground_rgba(Some(&color(view)));
+    theme::bind_inline_tag(&tag, view);
     tag.set_weight(700);
     tag.set_underline(gtk::pango::Underline::Single);
     buffer.remove_tag(&tag, &buffer.start_iter(), &buffer.end_iter());

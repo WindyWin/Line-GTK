@@ -88,6 +88,7 @@ pub(super) fn open(state: &AppState) {
         .default_width(760)
         .default_height(680)
         .build();
+    crate::ui::theme::scope(&window);
     let title = gtk::Box::new(gtk::Orientation::Vertical, 2);
     title.append(
         &gtk::Label::builder()

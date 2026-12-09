@@ -410,6 +410,7 @@ impl MediaViewer {
             .default_height(def_h)
             .css_classes(["line-media-viewer"])
             .build();
+        crate::ui::theme::scope(&win);
         let root = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .css_classes(["line-media-viewer-root"])

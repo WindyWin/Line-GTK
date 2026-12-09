@@ -586,11 +586,9 @@ fn append_message_rows(state: &AppState, msg: &MessageInfo, live: bool) {
                 .selectable(true)
                 .css_classes(["line-bubble-text"])
                 .build();
-            label.set_attributes(Some(&mentions::attributes(
-                &label,
-                &msg.text,
-                &msg.mentions,
-            )));
+            let attributes = mentions::attributes(&label, &msg.text, &msg.mentions);
+            label.set_attributes(Some(&attributes));
+            theme::bind_inline_label(&label, &attributes);
             let links = link_policy::link_spans(&msg.text);
             mentions::wire_label_click(state, &label, &msg.text, &msg.mentions, &links);
             bubble.append(&label);

@@ -249,6 +249,7 @@ fn open(state: &AppState, mid: &str) {
         .default_width(420)
         .default_height(360)
         .build();
+    crate::ui::theme::scope(&window);
     window.set_titlebar(Some(&libadwaita::HeaderBar::new()));
     let body = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)

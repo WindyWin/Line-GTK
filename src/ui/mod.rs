@@ -152,6 +152,7 @@ fn build_ui(
         .default_width(1180)
         .default_height(760)
         .build();
+    crate::ui::theme::scope(&window);
     window.set_icon_name(Some("line-gtk"));
     window.set_size_request(WINDOW_MIN_W, WINDOW_MIN_H);
 

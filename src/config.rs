@@ -66,6 +66,9 @@ pub struct AppConfig {
     pub theme: String, // system | dark | light
     /// Independent from appearance mode; unknown IDs fall back at runtime.
     pub theme_set_id: String,
+    /// Personal semantic overrides, independent of appearance mode.
+    #[serde(deserialize_with = "crate::theme::deserialize_custom_colors")]
+    pub custom_colors: crate::theme::CustomColors,
     pub language: String, // vi | en | th | ja
     pub font_scale: f64,  // UI scale 0.60 .. 1.40 (1.0 = 100%)
     /// Any installed font family name, e.g. "Noto Sans", "Inter", "Sarasa Gothic"
@@ -149,6 +152,7 @@ impl Default for AppConfig {
             sticker_suggestions: true,
             theme: "system".into(),
             theme_set_id: crate::theme::DEFAULT_THEME_ID.into(),
+            custom_colors: crate::theme::CustomColors::default(),
             language: "vi".into(),
             font_scale: 1.0,
             font_family: default_font_family("vi").into(),
@@ -486,6 +490,20 @@ impl AppConfig {
         if let Err(error) = self.save_atomic(data_dir) {
             tracing::error!(?data_dir, %error, "failed to save settings");
         }
+    }
+
+    /// Commit only colors, retaining preferences changed while the editor was open.
+    pub fn set_custom_colors(
+        &mut self,
+        data_dir: &Path,
+        colors: crate::theme::CustomColors,
+    ) -> std::io::Result<()> {
+        let previous = std::mem::replace(&mut self.custom_colors, colors);
+        if let Err(error) = self.save_atomic(data_dir) {
+            self.custom_colors = previous;
+            return Err(error);
+        }
+        Ok(())
     }
 
     fn save_atomic(&self, data_dir: &Path) -> std::io::Result<()> {
