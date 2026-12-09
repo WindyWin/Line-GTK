@@ -100,6 +100,17 @@ trigger bounded process recovery, and authentication failures request login.
 Repeated errors cannot schedule duplicate recoveries. The recovery budget only
 resets after the restored process has remained alive for 30 seconds.
 
+A system suspend stops the monotonic clock but not the wall clock. The
+receiver watchdog treats a difference of 30 seconds or more as a stall and
+reconnects at once after wake. Messages that arrive while the receiver is
+down can be missed. So a live message is stored with `liveUnverified` unless
+that chat's history was checked against the server since the current receive
+stream started. Stored history with such a message never takes the "already at
+the newest message" shortcut. A server batch joins only through verified
+messages, and when it can't, older history is dropped instead of being joined
+across the gap. The mark is saved to disk, so the gap is still detected after
+a restart.
+
 These measures handle client recovery and packaging. They cannot prevent LINE
 outages, remove account restrictions/rate limits, or guarantee compatibility
 after LINE changes its protocol. Unknown errors remain visible in the log and

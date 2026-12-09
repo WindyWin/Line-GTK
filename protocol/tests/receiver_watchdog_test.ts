@@ -62,3 +62,41 @@ Deno.test("a terminated event consumer is detected even with active heartbeats",
   assertEquals(watchdog.stalled(), true);
   watchdog.stop();
 });
+
+Deno.test("a system suspend counts as a stall as soon as the machine wakes", () => {
+  const transport = receiver();
+  let mono = 0;
+  let wall = 1_000_000;
+  const watchdog = createReceiverWatchdog(
+    transport.client,
+    () => mono,
+    () => wall,
+  );
+  mono += 5_000;
+  wall += 5_000;
+  assertEquals(watchdog.stalled(), false);
+  // The monotonic clock stops while suspended; the wall clock does not.
+  wall += 2 * 60 * 60_000;
+  mono += 5_000;
+  transport.log("[LEGY/PUSH] readByte");
+  assertEquals(watchdog.stalled(), true);
+  watchdog.stop();
+  transport.reader.releaseLock();
+});
+
+Deno.test("a small wall clock correction is not a suspend", () => {
+  const transport = receiver();
+  let mono = 0;
+  let wall = 1_000_000;
+  const watchdog = createReceiverWatchdog(
+    transport.client,
+    () => mono,
+    () => wall,
+  );
+  mono += 5_000;
+  wall += 7_000;
+  transport.log("[LEGY/PUSH] readByte");
+  assertEquals(watchdog.stalled(), false);
+  watchdog.stop();
+  transport.reader.releaseLock();
+});

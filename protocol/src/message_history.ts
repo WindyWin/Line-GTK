@@ -58,14 +58,30 @@ export function mergeMessages(
   if (!incoming.length) return keepNewest(sortMessages(existing), max);
   if (!existing.length) return keepNewest(sortMessages(incoming), max);
 
-  const known = new Set(existing.map((m) => String(m.id)));
+  // A live message received after a receiver interruption may follow a gap,
+  // so only verified messages show whether a server batch joins the history.
+  const trusted = opts.contiguous
+    ? existing
+    : existing.filter((m) => m.liveUnverified !== true);
+  const known = new Set(trusted.map((m) => String(m.id)));
   const overlaps = incoming.some((m) => known.has(String(m.id)));
-  const existingNewest = Math.max(...existing.map(time));
+  const existingNewest = Math.max(-Infinity, ...trusted.map(time));
   const incomingOldest = Math.min(...incoming.map(time));
+  const incomingNewest = Math.max(...incoming.map(time));
   const hole = !opts.contiguous && !overlaps && incomingOldest > existingNewest;
 
   const combined = new Map<string, Json>();
-  if (!hole) { for (const m of existing) combined.set(String(m.id), m); }
+  if (!hole) {
+    for (const m of existing) {
+      // The server batch is authoritative for its period: an unverified live
+      // copy it does not contain was not a real neighbour of the batch.
+      if (
+        !opts.contiguous && m.liveUnverified === true &&
+        time(m) <= incomingNewest
+      ) continue;
+      combined.set(String(m.id), m);
+    }
+  }
   for (const m of incoming) combined.set(String(m.id), m);
   return keepNewest(sortMessages([...combined.values()]), max);
 }

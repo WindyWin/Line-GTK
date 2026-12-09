@@ -101,6 +101,7 @@ import {
   type SharedMediaSource,
 } from "./shared_media.ts";
 import { createSharedAttachmentCache } from "./shared_media_cache.ts";
+import { createHistoryContinuity } from "./history_continuity.ts";
 
 type Json = Record<string, unknown>;
 
@@ -460,15 +461,23 @@ function saveChatCache(): Promise<void> {
 }
 
 const msgCache = new Map<string, { at: number; messages: Json[] }>();
+/** Chats whose history was checked since the receive stream last started. */
+const historyContinuity = createHistoryContinuity();
 
 /** Forget a chat's stored messages and the marker that says they are current. */
 function invalidateMessages(chatMid: string) {
   msgCache.delete(chatMid);
   boxCursor.delete(chatMid);
+  historyContinuity.forget(chatMid);
 }
 
-/** Add a live message to history that was already checked this session. */
-function appendCachedMessage(chatMid: string, message: Json) {
+/**
+ * Add a live message to stored history. Unless the chat was checked against
+ * the server since the receiver started, messages may be missing before it
+ * (for example after a suspend), so it is stored as unverified.
+ */
+function appendCachedMessage(chatMid: string, live: Json) {
+  const message = historyContinuity.liveEntry(chatMid, live);
   void sharedMedia.observe(chatMid, [{ message }]).catch(() => {});
   void saveDiskMessages(chatMid, [message], { contiguous: true });
   const cached = msgCache.get(chatMid);
@@ -903,6 +912,8 @@ const listener = createListener({
   },
   setListening: (next) => {
     listening = next;
+    // A new or stopped receive stream may have missed operations.
+    historyContinuity.reset();
   },
   appendMessage: appendCachedMessage,
   summarizeTalkMessage,
@@ -1024,6 +1035,8 @@ const commands = createCommandService({
     listener.start();
     stickerSuggest.preload();
   },
+  confirmHistory: historyContinuity.confirm,
+  liveEntry: historyContinuity.liveEntry,
   sentMessagePayload,
   touchChatPreviewFromMessage,
   emitEvent,

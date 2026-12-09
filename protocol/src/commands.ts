@@ -68,6 +68,10 @@ export type CommandRuntime = {
     mid: string,
     value?: { messageId?: unknown; deliveredTime?: unknown } | null,
   ) => void;
+  /** The chat's stored history was just checked against the server. */
+  confirmHistory?: (chatMid: string) => void;
+  /** A message appended without a server check, as it should be stored. */
+  liveEntry?: (chatMid: string, message: Json) => Json;
   existingFile: (path: string) => Promise<string | null>;
   loadDiskContacts: () => Promise<void>;
   saveDiskContacts: () => Promise<void>;
@@ -709,6 +713,7 @@ export function createCommandService(runtime: CommandRuntime) {
       const cursorId = boxCursor.get(chatMid)?.messageId;
       if (canExtend && reachesCursor(stored!, cursorId)) {
         // Nothing newer exists on the server, so skip the network round trip.
+        runtime.confirmHistory?.(chatMid);
         const current = stored!.slice(-limit);
         msgCache.set(chatMid, { at: Date.now(), messages: current });
         ok(id, {
@@ -758,6 +763,7 @@ export function createCommandService(runtime: CommandRuntime) {
             }
             const merged = mergeDelta(stored!, batch, limit);
             if (merged) {
+              runtime.confirmHistory?.(chatMid);
               msgCache.set(chatMid, { at: Date.now(), messages: merged });
               await saveDiskMessages(chatMid, batch, { contiguous: true });
               await updateChatPreview(chatMid, merged);
@@ -885,6 +891,7 @@ export function createCommandService(runtime: CommandRuntime) {
           );
         }
         out.sort((a, b) => Number(a.createdTime) - Number(b.createdTime));
+        runtime.confirmHistory?.(chatMid);
         msgCache.set(chatMid, { at: Date.now(), messages: out });
         await saveDiskMessages(chatMid, out);
         await updateChatPreview(chatMid, out);
@@ -915,7 +922,8 @@ export function createCommandService(runtime: CommandRuntime) {
   }
 
   /** Keep the stored history and the newest-message marker in step with a send. */
-  function recordSent(chatMid: string, message: Json) {
+  function recordSent(chatMid: string, sent: Json) {
+    const message = runtime.liveEntry?.(chatMid, sent) ?? sent;
     const cached = msgCache.get(chatMid);
     if (cached) {
       msgCache.set(chatMid, {
