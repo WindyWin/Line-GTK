@@ -652,6 +652,7 @@
   "shared_media_photo": "รูปภาพ",
   "shared_media_file": "ไฟล์",
   "shared_media_back_to_latest": "กลับไปข้อความล่าสุด",
+  "jump_loading_latest": "กำลังโหลดข้อความล่าสุด…",
   "chat_event_invited": "{actor} เชิญ {targets} เข้ากลุ่ม",
   "chat_event_joined": "{actor} เข้าร่วมกลุ่ม",
   "chat_event_left": "{actor} ออกจากกลุ่ม",

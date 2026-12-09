@@ -1056,6 +1056,8 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
                 }
                 if matches!(pending, Some(Pending::FetchMessages { .. })) {
                     cache_boot::end(state);
+                    // Undo the loading label of a jump back to the newest page.
+                    update_jump_banner(state);
                 }
                 if matches!(pending, Some(Pending::FetchMessages { .. }))
                     && !has_message_content(state)

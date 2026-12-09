@@ -739,6 +739,7 @@
   "shared_media_photo": "Ảnh",
   "shared_media_file": "Tệp",
   "shared_media_back_to_latest": "Về tin nhắn mới nhất",
+  "jump_loading_latest": "Đang tải tin nhắn mới nhất…",
   "outbox_waiting": "Đang chờ kết nối…",
   "outbox_not_sent": "Chưa gửi được. Nội dung đã được đưa lại vào ô nhập.",
   "message_search": "Tìm tin nhắn",

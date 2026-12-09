@@ -739,6 +739,7 @@
   "shared_media_photo": "Photo",
   "shared_media_file": "File",
   "shared_media_back_to_latest": "Back to latest messages",
+  "jump_loading_latest": "Loading latest messages…",
   "outbox_waiting": "Waiting for connection…",
   "outbox_not_sent": "Not sent. Your text is back in the message box.",
   "message_search": "Search messages",
