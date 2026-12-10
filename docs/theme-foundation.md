@@ -27,7 +27,7 @@ The first theme milestone moves styling ownership into `src/ui/theme.rs` while p
 
 Typography milestone 4 now targets `.line-theme` windows and their popover roots, with inherited heading/caption/monospace distinctions. See [theme-fonts.md](theme-fonts.md). Motion still uses the existing `.line-anim` gates and preference.
 
-Icon registration remains in `ui/mod.rs`. Composer icons are bundled in `assets/icons/conversation/`; most other controls use system symbolic names. Dynamic icon changes also occur in `chats.rs`, `chat_filter.rs`, `messages.rs`, `video.rs`, and `call_window.rs`. The later registry must cover state changes as well as initial construction. App/tray identity, avatars, reactions, and message artwork are separate from interface icon replacement.
+Icon registration remains in `ui/mod.rs`. Composer icons are bundled in `assets/icons/conversation/`; most other controls use system symbolic names. Dynamic icon changes also occur in `chats.rs`, `chat_filter.rs`, `messages.rs`, `video.rs`, and `call_window.rs`. Milestone 5 now provides live semantic bindings for the composer, main navigation/chat actions and voice/video states; see [theme-icons.md](theme-icons.md). Call-window and other feature-specific artwork remain outside that initial registry scope. App/tray identity, avatars, reactions, and message artwork are separate from interface icon replacement.
 
 ## Review and validation
 
@@ -35,7 +35,7 @@ The implementation branch starts from snapshot `cb2b4b5`, which includes pre-exi
 
 Regression coverage includes legacy settings migration and unavailable-ID round trips, manifest validation and resolution, repeated provider application, effective light/dark mode changes, embedded CSS parsing, and conversation draft/row/scroll preservation. The conversation fixture captures light/dark screenshots for visual review.
 
-Custom palettes, user assets, preview/apply/cancel editing, import/export, and a user-facing missing-set message remain later milestones. An unavailable ID currently logs a warning and renders the built-in theme.
+Custom palettes, backgrounds, typography and interface icons are now implemented with their documented editing/persistence behavior. Saved sets, import/export, and a user-facing missing-set message remain later milestones. An unavailable ID currently logs a warning and renders the built-in theme.
 
 Validation completed on 2026-12-08:
 

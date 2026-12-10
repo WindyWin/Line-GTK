@@ -641,12 +641,12 @@ pub(super) fn bump_unread(state: &AppState, chat_mid: &str) {
 
 pub(super) fn update_mute_btn(state: &AppState, muted: bool) {
     if muted {
-        state.mute_btn.set_icon_name("audio-volume-muted-symbolic");
+        super::theme_icons::button(&state.mute_btn, crate::theme::icons::Key::Unmute);
         state
             .mute_btn
             .set_tooltip_text(Some(&crate::i18n::t("unmute_chat")));
     } else {
-        state.mute_btn.set_icon_name("audio-volume-high-symbolic");
+        super::theme_icons::button(&state.mute_btn, crate::theme::icons::Key::Mute);
         state
             .mute_btn
             .set_tooltip_text(Some(&crate::i18n::t("mute_chat")));

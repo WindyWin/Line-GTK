@@ -87,6 +87,7 @@ pub struct AppConfig {
     #[serde(deserialize_with = "crate::theme::deserialize_custom_colors")]
     pub custom_colors: crate::theme::CustomColors,
     pub chat_backgrounds: crate::theme::Backgrounds,
+    pub custom_icons: crate::theme::icons::Icons,
     pub language: String, // vi | en | th | ja
     pub font_scale: f64,  // Text scale 0.60 .. 1.40 (1.0 = 100%)
     /// Any installed font family name, e.g. "Noto Sans", "Inter", "Sarasa Gothic"
@@ -176,6 +177,7 @@ impl Default for AppConfig {
             theme_set_id: crate::theme::DEFAULT_THEME_ID.into(),
             custom_colors: crate::theme::CustomColors::default(),
             chat_backgrounds: crate::theme::Backgrounds::default(),
+            custom_icons: crate::theme::icons::Icons::default(),
             language: "vi".into(),
             font_scale: 1.0,
             font_family: default_font_family("vi").into(),
@@ -592,6 +594,19 @@ impl AppConfig {
         let previous = std::mem::replace(&mut self.chat_backgrounds, backgrounds);
         if let Err(error) = self.save_atomic(data_dir) {
             self.chat_backgrounds = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn set_custom_icons(
+        &mut self,
+        data_dir: &Path,
+        icons: crate::theme::icons::Icons,
+    ) -> std::io::Result<()> {
+        let previous = std::mem::replace(&mut self.custom_icons, icons);
+        if let Err(error) = self.save_atomic(data_dir) {
+            self.custom_icons = previous;
             return Err(error);
         }
         Ok(())
@@ -1038,6 +1053,46 @@ mod tests {
                 assert_eq!(config.custom_colors, crate::theme::CustomColors::default());
             }
         }
+    }
+
+    #[test]
+    fn icons_commit_only_icons_and_rollback_failed_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = AppConfig {
+            theme: "dark".into(),
+            language: "ja".into(),
+            font_scale: 1.25,
+            animations: false,
+            ..AppConfig::default()
+        };
+        config.custom_colors.light.accent = Some(crate::theme::Color::parse("#123456").unwrap());
+        config.chat_backgrounds.light = crate::theme::Background::Solid {
+            color: crate::theme::Color::parse("#abcdef").unwrap(),
+        };
+        let icons = serde_json::from_value(
+            serde_json::json!({"send":{"asset":"icon-test.png","rendering":"symbolic"}}),
+        )
+        .unwrap();
+        config.set_custom_icons(dir.path(), icons).unwrap();
+        let loaded = AppConfig::load(dir.path());
+        assert_eq!(loaded.custom_icons, config.custom_icons);
+        assert_eq!(loaded.custom_colors, config.custom_colors);
+        assert_eq!(loaded.chat_backgrounds, config.chat_backgrounds);
+        assert_eq!(loaded.theme, "dark");
+        assert_eq!(loaded.language, "ja");
+        assert_eq!(loaded.font_scale, 1.25);
+        assert!(!loaded.animations);
+        std::fs::create_dir(dir.path().join(".settings.json.tmp")).unwrap();
+        assert!(
+            config
+                .set_custom_icons(dir.path(), crate::theme::icons::Icons::default())
+                .is_err()
+        );
+        assert_eq!(config.custom_icons, loaded.custom_icons);
+        assert_eq!(
+            AppConfig::load(dir.path()).custom_icons,
+            loaded.custom_icons
+        );
     }
 
     #[test]

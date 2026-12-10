@@ -180,7 +180,9 @@ pub fn build_shell_page() -> ShellWidgets {
         .valign(gtk::Align::Center)
         .css_classes(["line-read-pause"])
         .build();
-    read_pause_box.append(&gtk::Image::from_icon_name("view-conceal-symbolic"));
+    let read_pause_icon = gtk::Image::from_icon_name("view-conceal-symbolic");
+    read_pause_icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+    read_pause_box.append(&read_pause_icon);
     read_pause_box.append(&read_pause_label);
     read_pause_box.append(&read_pause_switch);
     header.pack_end(&read_pause_box);
@@ -805,6 +807,30 @@ pub fn build_shell_page() -> ShellWidgets {
     page.append(&header);
     page.append(&body);
 
+    use crate::theme::icons::Key;
+    for (button, key) in [
+        (&settings_btn, Key::Settings),
+        (&friends_btn, Key::Friends),
+        (&compact_search_btn, Key::Search),
+        (&call_btn, Key::Call),
+        (&mute_btn, Key::Mute),
+        (&read_once_btn, Key::MarkRead),
+        (&last_read_btn, Key::LastRead),
+        (&message_search_btn, Key::Search),
+        (&record_cancel_btn, Key::CancelRecording),
+        (&record_send_btn, Key::Send),
+        (&reply_cancel, Key::Close),
+    ] {
+        super::theme_icons::button(button, key);
+    }
+    super::theme_icons::image(&read_pause_icon, Key::ReadPause);
+    super::theme_icons::image(&reply_icon, Key::Reply);
+    super::theme_icons::image(&filter_icon, Key::Filter);
+    super::theme_icons::image(&jump_icon, Key::JumpDown);
+    super::theme_icons::content(&compact_filter_btn, Key::Filter);
+    super::theme_icons::content(&conversation_menu, Key::More);
+    super::theme_icons::content(&send_content, Key::Send);
+
     ShellWidgets {
         read_once_btn,
         last_read_btn,
@@ -887,11 +913,15 @@ pub fn build_shell_page() -> ShellWidgets {
 }
 
 fn composer_icon(icon: &str) -> gtk::Button {
-    gtk::Button::builder()
+    let button = gtk::Button::builder()
         .icon_name(icon)
         .valign(gtk::Align::Center)
         .css_classes(["flat", "circular", "line-composer-icon"])
-        .build()
+        .build();
+    if let Some(key) = super::theme_icons::key_for_fallback(icon) {
+        super::theme_icons::button(&button, key);
+    }
+    button
 }
 
 pub fn load_css() {

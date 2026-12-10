@@ -1,6 +1,6 @@
 # Custom theme sets: implementation plan
 
-Status: foundation implemented on 2026-12-08; custom colors (milestone 2) implemented and validated in the isolated `feat/custom-theme-colors` worktree on 2026-12-09. Chat backgrounds (milestone 3) are implemented and validated in the isolated `feat/custom-theme-backgrounds` worktree. Typography (milestone 4) is implemented and validated in the isolated `feat/custom-theme-fonts` worktree; later milestones remain proposed. See [theme-foundation.md](theme-foundation.md), [theme-colors.md](theme-colors.md), [theme-backgrounds.md](theme-backgrounds.md), and [theme-fonts.md](theme-fonts.md) for scope, validation, screenshots, and remaining limits.
+Status: foundation implemented on 2026-12-08; custom colors (milestone 2) implemented and validated in the isolated `feat/custom-theme-colors` worktree on 2026-12-09. Chat backgrounds (milestone 3) are implemented and validated in the isolated `feat/custom-theme-backgrounds` worktree. Typography (milestone 4) is implemented and validated in the isolated `feat/custom-theme-fonts` worktree. Interface icons (milestone 5) are implemented and validated in the isolated `feat/custom-theme-icons` worktree; later milestones remain proposed. See [theme-foundation.md](theme-foundation.md), [theme-colors.md](theme-colors.md), [theme-backgrounds.md](theme-backgrounds.md), [theme-fonts.md](theme-fonts.md), and [theme-icons.md](theme-icons.md) for scope, validation, screenshots, and remaining limits.
 
 Build customization step by step, ending with named, reusable sets containing colors, backgrounds, fonts, and interface icons. Each milestone below should be independently reviewable.
 
@@ -11,7 +11,7 @@ Build customization step by step, ending with named, reusable sets containing co
 | Appearance mode | `src/config.rs::apply_theme` sets Libadwaita System/Dark/Light. `src/ui/settings.rs` saves changes immediately. | No custom palette or theme identity. Keep mode separate from theme-set selection. |
 | Colors and layout | `src/ui/shell.rs::load_css` contains the application CSS. Most colors use Adwaita named colors; conversation background is an accent-tinted gradient; outgoing bubbles mix accent and window colors. | No app-owned semantic palette. Some surfaces have literal colors; drawing swatches have intentional content colors. |
 | Fonts | Searchable installed-family chooser, Automatic/System choices, multilingual sample, missing-font feedback, and independent 60–140% text scale. `.line-theme` windows and their popovers share typography while preserving text hierarchy. | Bundled fonts and separate message fonts remain outside this milestone. |
-| Icons | `src/ui/mod.rs::register_app_icons` registers bundled search paths. Widgets use icon-name strings. The working tree includes seven custom composer SVGs in `assets/icons/conversation/`. | No semantic icon registry, user overrides, or live replacement mechanism. |
+| Icons | Typed semantic registry, live weak widget bindings, transactional translated editor, validated owned PNG/SVG imports, symbolic/full-color entries and per-key fallback for composer/navigation/chat/media controls. | Saved sets/import-export and remaining feature-specific controls are later scope. |
 | Backgrounds | Conversation gradient plus transparent message list/scroll surfaces. | No wallpaper model, picker, storage, or rendering settings. |
 | Persistence | `AppConfig` reads `settings.json`, normalizes values, and has atomic saving internally. | No theme manifests, asset ownership, migration, or recoverable theme application. Current appearance handlers call a save method that only logs failures. |
 | Motion | Separate reusable motion CSS provider and animation setting. | Theme changes must preserve the user's animation preference. |
@@ -96,14 +96,14 @@ Implemented: explicit selection intent survives language changes and reload; inh
 
 ### 5. Custom interface icons
 
-- [ ] Introduce semantic keys, beginning with composer send/attachment/sticker/emoji/mention/poll/voice, then navigation and chat actions.
-- [ ] Route icon creation and state changes through the registry; cover dynamic mute/play/stop and selected/disabled states.
-- [ ] Support bounded local PNG and supported SVG assets. Specify symbolic tinting versus full-color rendering per icon entry.
-- [ ] Validate assets before use, reject external resource dependencies, and fall back per missing/invalid icon.
-- [ ] Update existing widgets on theme changes without rebuilding conversations or losing drafts.
-- [ ] Keep button size, accessible names, tooltips, and keyboard behavior independent of artwork.
+- [x] Introduce semantic keys, beginning with composer send/attachment/sticker/emoji/mention/poll/voice, then navigation and chat actions.
+- [x] Route icon creation and state changes through the registry; cover dynamic mute/play/stop and selected/disabled states.
+- [x] Support bounded local PNG and supported SVG assets. Specify symbolic tinting versus full-color rendering per icon entry.
+- [x] Validate assets before use, reject external resource dependencies, and fall back per missing/invalid icon.
+- [x] Update existing widgets on theme changes without rebuilding conversations or losing drafts.
+- [x] Keep button size, accessible names, tooltips, and keyboard behavior independent of artwork.
 
-Done when partial icon sets work, stateful controls stay accurate, and resetting a set restores all original icons without stale cached assets.
+Implemented: partial icon sets, live existing/new widgets, dynamic mute/play/pause/stop, preserved drafts/rows/accessible controls, owned bounded PNG and restricted self-contained SVG assets, transactional apply/cancel/reset/rollback and all four translated 420px editors are covered by unit and isolated GTK fixtures. Symbolic tinting is verified by rendered pixels and high-contrast fixtures pass. Reset clears active paintables and restores the original icon names. See [theme-icons.md](theme-icons.md) for supported keys/SVG features, validation, screenshots and remaining limits.
 
 ### 6. Saved sets and import/export
 

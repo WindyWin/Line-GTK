@@ -130,6 +130,7 @@ pub(super) fn append(body: &gtk::Box, path: &str) {
         .tooltip_text(crate::i18n::t("video_play"))
         .css_classes(["flat", "circular"])
         .build();
+    super::theme_icons::button(&play, crate::theme::icons::Key::Play);
     let seek = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.1);
     seek.set_hexpand(true);
     seek.set_draw_value(false);
@@ -191,7 +192,9 @@ pub(super) fn append(body: &gtk::Box, path: &str) {
             } else {
                 ("media-playback-start-symbolic", "video_play")
             };
-            play.set_icon_name(icon);
+            if let Some(icon) = super::theme_icons::key_for_fallback(icon) {
+                super::theme_icons::button(&play, icon);
+            }
             play.set_tooltip_text(Some(&crate::i18n::t(key)));
             play.update_property(&[gtk::accessible::Property::Label(&crate::i18n::t(key))]);
         }

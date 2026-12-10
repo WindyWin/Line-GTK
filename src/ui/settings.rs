@@ -1,6 +1,7 @@
 pub(in crate::ui) mod appearance;
 pub(in crate::ui) mod backgrounds;
 mod fonts;
+pub(in crate::ui) mod icons;
 mod storage;
 
 use super::theme::{apply_animations, apply_font, apply_theme};
@@ -114,6 +115,23 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
         });
     }
     look.add(&backgrounds);
+    let icons = libadwaita::ActionRow::builder()
+        .title(i18n::t("custom_icons"))
+        .subtitle(i18n::t("icons_settings_subtitle"))
+        .activatable(true)
+        .build();
+    icons.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    {
+        let config = deps.config.clone();
+        let data_dir = deps.data_dir.clone();
+        let parent = win.downgrade();
+        icons.connect_activated(move |_| {
+            if let Some(parent) = parent.upgrade() {
+                icons::open(&parent, config.clone(), data_dir.clone());
+            }
+        });
+    }
+    look.add(&icons);
 
     let lang_row = libadwaita::ComboRow::builder()
         .title(i18n::t("language"))

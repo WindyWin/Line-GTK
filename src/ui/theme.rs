@@ -63,6 +63,7 @@ pub fn apply(config: &AppConfig) {
     load_base();
     apply_colors(&config.custom_colors);
     backgrounds::apply(&config.chat_backgrounds);
+    super::theme_icons::apply(&config.custom_icons);
     apply_theme(&config.theme);
     apply_font(config.effective_font_family(), config.font_scale);
     apply_animations(config.animations);

@@ -59,6 +59,7 @@ mod sticker_library;
 mod sticker_preview;
 mod sticker_suggest;
 pub(crate) mod theme;
+pub(in crate::ui) mod theme_icons;
 mod unread_sync;
 mod unsend;
 mod user_profile;
@@ -143,6 +144,7 @@ fn build_ui(
     register_app_icons(&repo_root);
     let config = Rc::new(RefCell::new(AppConfig::load(&data_dir)));
     theme::backgrounds::configure(&data_dir);
+    theme_icons::configure(&data_dir);
     theme::apply(&config.borrow());
 
     let sidecar = Rc::new(Sidecar::spawn(&repo_root, &data_dir)?);
