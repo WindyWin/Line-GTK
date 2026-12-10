@@ -977,6 +977,7 @@
   "background_cover": "Phủ kín",
   "background_contain": "Vừa khung",
   "background_tile": "Lát gạch",
+  "background_text_shadow": "Đổ bóng cho tên, thời gian và trạng thái",
   "background_dim": "Độ tối (%)",
   "background_preview_hint": "Xem trước cập nhật cuộc trò chuyện phía sau cửa sổ này. Ảnh nằm sau tin nhắn; thanh tiêu đề và ô soạn giữ nguyên màu.",
   "background_import_failed": "Không thể nhập ảnh này. Chọn PNG, JPEG hoặc WebP tĩnh trong giới hạn nêu trên.",

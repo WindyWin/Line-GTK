@@ -24,6 +24,7 @@ struct Controls {
     swatch: glib::WeakRef<gtk::ColorDialogButton>,
     image: glib::WeakRef<libadwaita::ActionRow>,
     fit: glib::WeakRef<libadwaita::ComboRow>,
+    shadow: glib::WeakRef<libadwaita::SwitchRow>,
     dim: glib::WeakRef<libadwaita::SpinRow>,
     error: glib::WeakRef<gtk::Label>,
     preview: glib::WeakRef<gtk::Button>,
@@ -59,6 +60,10 @@ impl Controls {
                     swatch.set_rgba(&gtk::gdk::RGBA::parse(value.css()).unwrap());
                 }
             }
+        }
+        if let Some(row) = self.shadow.upgrade() {
+            row.set_visible(!matches!(background, Background::Default));
+            row.set_active(backgrounds.text_shadow(draft.dark.get()));
         }
         let image = matches!(background, Background::Image { .. });
         self.image_status(draft, background);
@@ -190,6 +195,12 @@ fn build_editor(
         .margin_top(16)
         .margin_bottom(16)
         .build();
+    let sender = gtk::Label::builder()
+        .label("Mina")
+        .halign(gtk::Align::Start)
+        .css_classes(["line-message-sender"])
+        .build();
+    sample.append(&sender);
     for (text, class, align) in [
         ("Hello! こんにちは 👋", "line-bubble-in", gtk::Align::Start),
         ("Xin chào / สวัสดี", "line-bubble-out", gtk::Align::End),
@@ -258,6 +269,11 @@ fn build_editor(
     dim.set_title(&i18n::t("background_dim"));
     dim.set_widget_name("background-dim");
     options.add(&dim);
+    let shadow = libadwaita::SwitchRow::builder()
+        .title(i18n::t("background_text_shadow"))
+        .build();
+    shadow.set_widget_name("background-text-shadow");
+    options.add(&shadow);
     page.add(&options);
     let help = gtk::Label::builder()
         .label(i18n::t("background_preview_hint"))
@@ -335,10 +351,25 @@ fn build_editor(
         image: image.downgrade(),
         fit: fit.downgrade(),
         dim: dim.downgrade(),
+        shadow: shadow.downgrade(),
         error: error.downgrade(),
         preview: preview.downgrade(),
         apply: apply.downgrade(),
     });
+    {
+        let draft = draft.clone();
+        shadow.connect_active_notify(move |row| {
+            if draft.updating.get() {
+                return;
+            }
+            let mut backgrounds = draft.backgrounds.borrow_mut();
+            if draft.dark.get() {
+                backgrounds.dark_text_shadow = row.is_active();
+            } else {
+                backgrounds.light_text_shadow = row.is_active();
+            }
+        });
+    }
     {
         let draft = draft.clone();
         let controls = controls.clone();

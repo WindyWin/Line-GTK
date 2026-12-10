@@ -37,11 +37,20 @@ fn redraw(state: &mut State) {
         Background::Solid { .. } => true,
         Background::Image { .. } => state.surface.is_some(),
     };
+    let shadow = enabled
+        && state
+            .backgrounds
+            .text_shadow(libadwaita::StyleManager::default().is_dark());
     state.layers.retain(|weak| {
         let Some(layer) = weak.upgrade() else {
             return false;
         };
         if let Some(viewport) = layer.parent() {
+            if shadow {
+                viewport.add_css_class("line-wallpaper-text-shadow");
+            } else {
+                viewport.remove_css_class("line-wallpaper-text-shadow");
+            }
             if enabled {
                 viewport.add_css_class("line-wallpaper-active");
             } else {

@@ -1392,6 +1392,7 @@ fn fixture_custom_backgrounds_older_history_anchor() {
     let backgrounds = crate::theme::Backgrounds {
         light: background.clone(),
         dark: background,
+        ..Default::default()
     };
     let anchor = || {
         state

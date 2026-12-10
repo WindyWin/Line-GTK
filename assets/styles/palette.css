@@ -48,9 +48,13 @@
 .line-theme .line-reaction-chip { background: alpha(@line_text, 0.07); color: @line_text; }
 .line-theme .line-reaction-mine { background: @line_selection; color: @line_on_selection; }
 
-.line-theme .line-wallpaper-active .line-msg-time,
-.line-theme .line-wallpaper-active .line-msg-status,
-.line-theme .line-wallpaper-active .line-message-sender,
+.line-theme .line-wallpaper-text-shadow .line-msg-time,
+.line-theme .line-wallpaper-text-shadow .line-msg-status,
+.line-theme .line-wallpaper-text-shadow .line-message-sender {
+    text-shadow: -1px 0 @line_window, 1px 0 @line_window, 0 -1px @line_window, 0 1px @line_window;
+    opacity: 1;
+}
+
 .line-theme .line-wallpaper-active .line-wallpaper-note,
 .line-theme .line-wallpaper-active .line-history-sentinel {
     background-color: @line_window;

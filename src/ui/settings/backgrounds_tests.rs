@@ -126,6 +126,9 @@ fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
     window.present();
     settle();
     named::<libadwaita::ComboRow>(&window, "background-kind").set_selected(2);
+    let shadow = named::<libadwaita::SwitchRow>(&window, "background-text-shadow");
+    assert!(!shadow.is_active());
+    shadow.set_active(true);
     begin_import(&draft, &controls, state.data_dir.clone(), source.clone());
     assert!(!named::<gtk::Button>(&window, "background-apply").is_sensitive());
     wait_until(|| !draft.busy.get());
@@ -150,6 +153,7 @@ fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
         .unwrap()
         .downcast::<gtk::Overlay>()
         .unwrap();
+    assert!(viewport.has_css_class("line-wallpaper-text-shadow"));
     assert!(viewport.is_measure_overlay(&state.msg_stack));
     assert!(viewport.is_clip_overlay(&state.msg_stack));
     assert!(layer.height() <= state.message_scroll.height() + 1);
@@ -207,6 +211,8 @@ fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
     named::<libadwaita::EntryRow>(&window, "background-color").set_text("#163047");
     click(&window, "preview");
     assert!(libadwaita::StyleManager::default().is_dark());
+    assert!(!shadow.is_active());
+    assert!(!viewport.has_css_class("line-wallpaper-text-shadow"));
     screenshot(&window, &pictures.join("editor-dark.png"));
     screenshot(&state.window, &pictures.join("conversation-solid-dark.png"));
     named::<libadwaita::EntryRow>(&window, "background-color").set_text("bad");
@@ -410,6 +416,7 @@ fn fixture_custom_backgrounds_high_contrast() {
         dark: Background::Solid {
             color: Color::parse("#fa0066").unwrap(),
         },
+        ..Default::default()
     };
     theme::backgrounds::apply(&backgrounds);
     settle();
@@ -445,6 +452,7 @@ fn fixture_custom_backgrounds_health_swatch_and_inactive_validation() {
         dark: Background::Solid {
             color: Color::parse("#123456").unwrap(),
         },
+        ..Default::default()
     };
     let (window, draft, _) =
         build_editor(&state.window, state.config.clone(), state.data_dir.clone());

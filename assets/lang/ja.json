@@ -977,6 +977,7 @@
   "background_cover": "全体を覆う",
   "background_contain": "全体を収める",
   "background_tile": "繰り返す",
+  "background_text_shadow": "名前・時刻・ステータスの文字に影を付ける",
   "background_dim": "暗さ (%)",
   "background_preview_hint": "プレビューはこのウィンドウの後ろのトークに反映されます。画像はメッセージの背面に表示され、ヘッダーと入力欄の色は維持されます。",
   "background_import_failed": "画像を取り込めませんでした。上記の制限内の静止 PNG・JPEG・WebP を選択してください。",

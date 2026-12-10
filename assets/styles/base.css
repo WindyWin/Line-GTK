@@ -757,9 +757,13 @@
         }
 
 /* Backplates draw outside allocation so wallpaper cannot change row measurements. */
-.line-wallpaper-active .line-msg-time,
-.line-wallpaper-active .line-msg-status,
-.line-wallpaper-active .line-message-sender,
+.line-wallpaper-text-shadow .line-msg-time,
+.line-wallpaper-text-shadow .line-msg-status,
+.line-wallpaper-text-shadow .line-message-sender {
+    text-shadow: -1px 0 @window_bg_color, 1px 0 @window_bg_color, 0 -1px @window_bg_color, 0 1px @window_bg_color;
+    opacity: 1;
+}
+
 .line-wallpaper-active .line-wallpaper-note,
 .line-wallpaper-active .line-history-sentinel {
     color: @window_fg_color;

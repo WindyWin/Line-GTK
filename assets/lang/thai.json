@@ -904,6 +904,7 @@
   "background_cover": "เต็มพื้นที่",
   "background_contain": "พอดีกรอบ",
   "background_tile": "เรียงซ้ำ",
+  "background_text_shadow": "เงาข้อความสำหรับชื่อ เวลา และสถานะ",
   "background_dim": "ความมืด (%)",
   "background_preview_hint": "ดูตัวอย่างจะเปลี่ยนแชทด้านหลังหน้าต่างนี้ ภาพอยู่หลังข้อความ ส่วนหัวและช่องพิมพ์ยังคงสีเดิม",
   "background_import_failed": "นำเข้าภาพไม่ได้ เลือก PNG, JPEG หรือ WebP แบบภาพนิ่งภายในขีดจำกัดข้างต้น",

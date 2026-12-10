@@ -37,7 +37,7 @@ The rendering choice follows a source/API comparison, not a separate runnable CS
 
 A non-targetable, non-focusable drawing area sits behind the measured message stack in a GTK Overlay. Its natural minimum is zero; the stack remains the measured child. The layer covers only the message viewport, independently of the message list's virtual height. Header, composer, upload and reply controls keep their surfaces. Dimming never changes the opacity of messages or media.
 
-Timestamps, send/read status, sender names and empty/loading/history notices receive local opaque backplates with paired theme colors. Incoming Adwaita cards can be translucent in dark mode; wallpaper-active incoming bubbles composite that tint over an opaque window surface. Explicit opaque incoming palette colors still take precedence. Photos, stickers, avatars, reaction artwork and other message content retain their original rendering.
+Sender names, timestamps and send/read status have transparent backgrounds. For busy wallpapers, enable **Text shadow for names, times and status** in the background editor. Light and dark modes remember this setting independently. Empty, loading and history notices keep their opaque backgrounds. Incoming Adwaita cards can be translucent in dark mode; wallpaper-active incoming bubbles composite that tint over an opaque window surface. Explicit opaque incoming palette colors still take precedence. Photos, stickers, avatars, reaction artwork and other message content retain their original rendering.
 
 ## Validation
 

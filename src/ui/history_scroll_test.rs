@@ -596,6 +596,7 @@ fn fixture_custom_backgrounds_frames_hold_older_page() {
     super::theme::backgrounds::apply(&crate::theme::Backgrounds {
         light: background.clone(),
         dark: background,
+        ..Default::default()
     });
     let deadline = Instant::now() + Duration::from_secs(5);
     while !super::theme::backgrounds::loaded() && Instant::now() < deadline {

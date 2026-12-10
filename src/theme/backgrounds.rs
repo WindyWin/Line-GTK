@@ -55,8 +55,17 @@ impl Background {
 pub struct Backgrounds {
     pub light: Background,
     pub dark: Background,
+    pub light_text_shadow: bool,
+    pub dark_text_shadow: bool,
 }
 impl Backgrounds {
+    pub fn text_shadow(&self, dark: bool) -> bool {
+        if dark {
+            self.dark_text_shadow
+        } else {
+            self.light_text_shadow
+        }
+    }
     pub fn variant(&self, dark: bool) -> &Background {
         if dark { &self.dark } else { &self.light }
     }
@@ -82,6 +91,8 @@ impl<'de> Deserialize<'de> for Backgrounds {
         Ok(Self {
             light: variant("light"),
             dark: variant("dark"),
+            light_text_shadow: value["light_text_shadow"].as_bool().unwrap_or(false),
+            dark_text_shadow: value["dark_text_shadow"].as_bool().unwrap_or(false),
         })
     }
 }

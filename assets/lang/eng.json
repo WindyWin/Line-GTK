@@ -977,6 +977,7 @@
   "background_cover": "Cover",
   "background_contain": "Contain",
   "background_tile": "Tile",
+  "background_text_shadow": "Text shadow for names, times and status",
   "background_dim": "Dimming (%)",
   "background_preview_hint": "Preview updates the conversation behind this window. Images stay behind messages; the header and composer keep their colors.",
   "background_import_failed": "Could not import this image. Choose a static PNG, JPEG or WebP within the limits above.",
