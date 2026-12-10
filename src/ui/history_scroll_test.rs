@@ -576,3 +576,36 @@ fn frames_show_a_reopened_chat_at_its_newest_message_at_once() {
     );
     assert_arrives_once("switch", &shown[first..].to_vec(), "380", page_size);
 }
+
+#[test]
+#[ignore = "needs a display; see scripts/test-gtk-fixtures.sh"]
+fn fixture_custom_backgrounds_frames_hold_older_page() {
+    let (state, root) = open_list("background-frames", 301..=500);
+    let source = root.join("wallpaper.png");
+    image::RgbImage::from_fn(320, 180, |x, y| {
+        image::Rgb([(x % 255) as u8, 90, (y % 255) as u8])
+    })
+    .save(&source)
+    .unwrap();
+    let asset = crate::theme::backgrounds::import(&state.data_dir, &source).unwrap();
+    let background = crate::theme::Background::Image {
+        asset,
+        fit: crate::theme::Fit::Cover,
+        dim: 30,
+    };
+    super::theme::backgrounds::apply(&crate::theme::Backgrounds {
+        light: background.clone(),
+        dark: background,
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !super::theme::backgrounds::loaded() && Instant::now() < deadline {
+        settle();
+    }
+    assert!(super::theme::backgrounds::loaded());
+    let page_size = state.message_scroll.vadjustment().page_size();
+    scroll_to(&state, page_size);
+    let frames = land_while_idle(&state, page(251..301));
+    assert_still("wallpaper older page", &frames);
+    assert_eq!(state.message_list.message_count(), WINDOW_MAX);
+    close(state, root);
+}

@@ -983,5 +983,6 @@
   "background_save_failed": "背景を保存できませんでした。保存済みの外観に戻しました。",
   "background_unavailable": "保存済みの画像がないか破損しています。標準の背景を使用します。別の画像を選択してください。",
   "background_incomplete": "画像を使う各モードで画像を選択するか、背景を標準に戻してください。",
-  "background_high_contrast": "ハイコントラストが有効なため、カスタム背景を非表示にしています。"
+  "background_high_contrast": "ハイコントラストが有効なため、カスタム背景を非表示にしています。",
+  "background_edit_variant": "外観モード"
 }

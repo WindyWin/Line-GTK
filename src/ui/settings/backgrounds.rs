@@ -154,7 +154,7 @@ fn build_editor(
         .destroy_with_parent(true)
         .title(i18n::t("chat_backgrounds"))
         .default_width(560)
-        .default_height(620)
+        .default_height(780)
         .build();
     crate::ui::theme::scope(&window);
     let toolbar = libadwaita::ToolbarView::new();
@@ -171,7 +171,7 @@ fn build_editor(
         .description(i18n::t("background_description"))
         .build();
     let variant = combo(
-        "colors_edit_variant",
+        "background_edit_variant",
         &["theme_light", "theme_dark"],
         "background-variant",
     );
@@ -216,7 +216,11 @@ fn build_editor(
     sample_group.add(&viewport);
     page.add(&sample_group);
     let options = libadwaita::PreferencesGroup::builder()
-        .description(i18n::t("background_variant_hint"))
+        .description(format!(
+            "{}\n{}",
+            i18n::t("background_variant_hint"),
+            i18n::t("background_image_hint")
+        ))
         .build();
     let kind = combo(
         "background_kind",
@@ -234,6 +238,7 @@ fn build_editor(
         .valign(gtk::Align::Center)
         .tooltip_text(i18n::t("colors_choose"))
         .build();
+    swatch.set_widget_name("background-swatch");
     color.add_suffix(&swatch);
     options.add(&color);
     let image = libadwaita::ActionRow::builder()
@@ -413,28 +418,26 @@ fn build_editor(
     {
         let draft = draft.clone();
         fit.connect_selected_notify(move |row| {
-            if !draft.updating.get() {
-                if let Background::Image { fit, .. } =
+            if !draft.updating.get()
+                && let Background::Image { fit, .. } =
                     draft.backgrounds.borrow_mut().variant_mut(draft.dark.get())
-                {
-                    *fit = match row.selected() {
-                        1 => Fit::Contain,
-                        2 => Fit::Tile,
-                        _ => Fit::Cover,
-                    };
-                }
+            {
+                *fit = match row.selected() {
+                    1 => Fit::Contain,
+                    2 => Fit::Tile,
+                    _ => Fit::Cover,
+                };
             }
         });
     }
     {
         let draft = draft.clone();
         dim.connect_value_notify(move |row| {
-            if !draft.updating.get() {
-                if let Background::Image { dim, .. } =
+            if !draft.updating.get()
+                && let Background::Image { dim, .. } =
                     draft.backgrounds.borrow_mut().variant_mut(draft.dark.get())
-                {
-                    *dim = row.value() as u8;
-                }
+            {
+                *dim = row.value() as u8;
             }
         });
     }

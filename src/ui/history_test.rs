@@ -1433,12 +1433,57 @@ fn fixture_custom_backgrounds_older_history_anchor() {
         "loading older messages shifted the anchor"
     );
     assert_eq!(state.message_list.message_count(), WINDOW_MAX);
-    let (row, before) = anchor();
+    // GTK can move rows when the viewport height changes. Compare identical resize
+    // operations against the built-in control so decoration cannot add movement.
+    let original_size = (state.window.width(), state.window.height());
+    let original_scroll = adj.value();
+    let row = state
+        .message_rows
+        .borrow()
+        .values()
+        .filter(|row| row.is_mapped())
+        .min_by(|a, b| {
+            let middle = adj.page_size() as f32 / 2.0;
+            let distance = |row: &gtk::Box| {
+                (row.compute_bounds(&state.message_scroll).unwrap().y() - middle).abs()
+            };
+            distance(a).total_cmp(&distance(b))
+        })
+        .unwrap()
+        .clone();
+    super::theme::backgrounds::apply(&crate::theme::Backgrounds::default());
+    settle();
+    let before_default = row.compute_bounds(&state.message_scroll).unwrap().y();
     state.window.set_default_size(820, 680);
     settle();
+    let default_delta = row.compute_bounds(&state.message_scroll).unwrap().y() - before_default;
+    state
+        .window
+        .set_default_size(original_size.0, original_size.1);
+    settle();
+    adj.set_value(original_scroll);
+    settle();
+    super::theme::backgrounds::apply(&backgrounds);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !super::theme::backgrounds::loaded() && Instant::now() < deadline {
+        settle();
+    }
+    assert!(super::theme::backgrounds::loaded());
+    let before_wallpaper = row.compute_bounds(&state.message_scroll).unwrap().y();
     assert!(
-        (row.compute_bounds(&state.message_scroll).unwrap().y() - before).abs() < 2.0,
-        "resizing shifted the reading anchor"
+        (before_wallpaper - before_default).abs() < 2.0,
+        "control scroll did not restore"
+    );
+    state.window.set_default_size(820, 680);
+    settle();
+    let after = row.compute_bounds(&state.message_scroll).unwrap();
+    assert!(
+        (after.y() - before_wallpaper - default_delta).abs() < 2.0,
+        "wallpaper introduced resize drift"
+    );
+    assert!(
+        after.y() + after.height() > 0.0 && after.y() < adj.page_size() as f32,
+        "reading message left the viewport"
     );
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("docs/screenshots/custom-backgrounds");

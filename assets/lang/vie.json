@@ -983,5 +983,6 @@
   "background_save_failed": "Không thể lưu nền. Giao diện đã lưu đã được khôi phục.",
   "background_unavailable": "Ảnh đã lưu bị thiếu hoặc hỏng. Đang dùng nền mặc định; hãy chọn ảnh thay thế.",
   "background_incomplete": "Chọn ảnh cho mỗi chế độ dùng Hình ảnh hoặc chuyển chế độ đó về Mặc định.",
-  "background_high_contrast": "Đang bật độ tương phản cao: nền tùy chỉnh bị ẩn."
+  "background_high_contrast": "Đang bật độ tương phản cao: nền tùy chỉnh bị ẩn.",
+  "background_edit_variant": "Chế độ giao diện"
 }

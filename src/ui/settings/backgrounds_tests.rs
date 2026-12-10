@@ -17,6 +17,36 @@ fn find(widget: &impl IsA<gtk::Widget>, name: &str) -> Option<gtk::Widget> {
     }
     None
 }
+fn find_class(widget: &impl IsA<gtk::Widget>, class: &str) -> Option<gtk::Widget> {
+    let widget = widget.as_ref();
+    if widget.has_css_class(class) && widget.is_mapped() {
+        return Some(widget.clone());
+    }
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        if let Some(found) = find_class(&current, class) {
+            return Some(found);
+        }
+        child = current.next_sibling();
+    }
+    None
+}
+fn find_scroller(widget: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
+    fn visit(widget: &gtk::Widget) -> Option<gtk::ScrolledWindow> {
+        if let Ok(scroller) = widget.clone().downcast::<gtk::ScrolledWindow>() {
+            return Some(scroller);
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(found) = visit(&current) {
+                return Some(found);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+    visit(widget.as_ref()).unwrap()
+}
 fn named<T: IsA<gtk::Widget> + glib::object::Cast>(window: &gtk::Window, name: &str) -> T {
     find(window, name)
         .unwrap_or_else(|| panic!("missing {name}"))
@@ -123,9 +153,40 @@ fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
     assert!(viewport.is_measure_overlay(&state.msg_stack));
     assert!(viewport.is_clip_overlay(&state.msg_stack));
     assert!(layer.height() <= state.message_scroll.height() + 1);
+    // Hit-testing must reach the real message subtree through the decoration.
+    let row = rows
+        .values()
+        .find(|row| {
+            let rect = row.compute_bounds(&state.message_scroll).unwrap();
+            row.is_mapped() && rect.y() > 0.0 && rect.y() + rect.height() < adj.page_size() as f32
+        })
+        .unwrap();
+    let bounds = row.compute_bounds(&state.window).unwrap();
+    let picked = state
+        .window
+        .pick(
+            f64::from(bounds.x() + bounds.width() / 2.0),
+            f64::from(bounds.y() + bounds.height() / 2.0),
+            gtk::PickFlags::DEFAULT,
+        )
+        .expect("message hit test");
+    assert!(
+        picked == *row.upcast_ref::<gtk::Widget>() || picked.is_ancestor(row),
+        "wallpaper intercepted message hit test: {}",
+        picked.type_().name()
+    );
+    assert_ne!(picked, layer);
+
     for (id, row) in &rows {
         assert_eq!(state.message_rows.borrow().get(id), Some(row));
     }
+    let scroller = find_scroller(&window);
+    let scroller_adj = scroller.vadjustment();
+    scroller_adj.set_value(scroller_adj.upper() - scroller_adj.page_size());
+    settle();
+    screenshot(&window, &pictures.join("editor-image-options.png"));
+    scroller_adj.set_value(0.0);
+    settle();
     screenshot(&window, &pictures.join("editor-light.png"));
     screenshot(
         &state.window,
@@ -181,6 +242,50 @@ fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
     theme::backgrounds::apply(&Backgrounds::default());
     theme::backgrounds::apply(&reloaded.chat_backgrounds);
     wait_until(theme::backgrounds::loaded);
+
+    let (image_editor, image_draft, image_controls) =
+        build_editor(&state.window, state.config.clone(), state.data_dir.clone());
+    image_editor.present();
+    settle();
+    named::<libadwaita::ComboRow>(&image_editor, "background-variant").set_selected(1);
+    named::<libadwaita::ComboRow>(&image_editor, "background-kind").set_selected(2);
+    begin_import(
+        &image_draft,
+        &image_controls,
+        state.data_dir.clone(),
+        asset_path.clone(),
+    );
+    wait_until(|| !image_draft.busy.get());
+    named::<libadwaita::SpinRow>(&image_editor, "background-dim").set_value(0.0);
+    click(&image_editor, "preview");
+    wait_until(theme::backgrounds::loaded);
+
+    let bubble = find_class(&state.window, "line-bubble-in").expect("incoming bubble");
+    let render = root.join("incoming-bubble-dark.png");
+    screenshot(&bubble, &render);
+    let rendered = image::open(&render).unwrap().into_rgba8();
+    assert_eq!(
+        rendered.get_pixel(5, rendered.height() / 2).0[3],
+        255,
+        "incoming bubble must be opaque over an undimmed bright image"
+    );
+    let mut colors = crate::theme::CustomColors::default();
+    colors.dark.incoming = Some(Color::parse("#123456").unwrap());
+    theme::apply_colors(&colors);
+    settle();
+    screenshot(&bubble, &render);
+    let rendered = image::open(&render).unwrap().into_rgba8();
+    assert_eq!(
+        rendered.get_pixel(5, rendered.height() / 2).0,
+        [0x12, 0x34, 0x56, 255],
+        "explicit opaque incoming palette must win"
+    );
+    theme::apply_colors(&state.config.borrow().custom_colors);
+    settle();
+    screenshot(&image_editor, &pictures.join("editor-image-dark.png"));
+    screenshot(&state.window, &pictures.join("conversation-image-dark.png"));
+    image_editor.close();
+    settle();
     // Cancel a preview, then finalize that old window after a newer preview.
     let old = build(&state.window, state.config.clone(), state.data_dir.clone());
     old.present();
@@ -314,8 +419,73 @@ fn fixture_custom_backgrounds_high_contrast() {
             &state.window,
             &pictures().join("conversation-high-contrast.png"),
         );
+        let editor = build(&state.window, state.config.clone(), state.data_dir.clone());
+        editor.present();
+        settle();
+        assert!(named::<gtk::Label>(&editor, "background-high-contrast").is_visible());
+        screenshot(&editor, &pictures().join("editor-high-contrast.png"));
+        editor.close();
     } else {
         assert_eq!(theme::backgrounds::active(), backgrounds.light);
     }
+    state.window.destroy();
+}
+
+#[test]
+#[ignore = "requires an isolated GTK display and fixture sidecar"]
+fn fixture_custom_backgrounds_health_swatch_and_inactive_validation() {
+    let (state, _) = fixture("background-health");
+    let asset = "wallpaper-missing.png".to_string();
+    state.config.borrow_mut().chat_backgrounds = Backgrounds {
+        light: Background::Image {
+            asset: asset.clone(),
+            fit: Fit::Cover,
+            dim: 0,
+        },
+        dark: Background::Solid {
+            color: Color::parse("#123456").unwrap(),
+        },
+    };
+    let (window, draft, _) =
+        build_editor(&state.window, state.config.clone(), state.data_dir.clone());
+    window.present();
+    named::<libadwaita::ComboRow>(&window, "background-variant").set_selected(1);
+    assert_eq!(
+        named::<gtk::ColorDialogButton>(&window, "background-swatch").rgba(),
+        gtk::gdk::RGBA::parse("#123456").unwrap()
+    );
+    named::<libadwaita::EntryRow>(&window, "background-color").set_text("#bad-input");
+    wait_until(|| draft.unavailable.borrow().contains(&asset));
+    assert_eq!(
+        named::<libadwaita::EntryRow>(&window, "background-color").text(),
+        "#bad-input"
+    );
+    assert!(named::<libadwaita::EntryRow>(&window, "background-color").has_css_class("error"));
+    assert!(!named::<gtk::Button>(&window, "background-apply").is_sensitive());
+    named::<libadwaita::ComboRow>(&window, "background-variant").set_selected(0);
+    assert_eq!(
+        named::<libadwaita::ActionRow>(&window, "background-image")
+            .subtitle()
+            .as_deref(),
+        Some(i18n::t("background_unavailable").as_str())
+    );
+    named::<libadwaita::ComboRow>(&window, "background-variant").set_selected(1);
+    assert!(!named::<libadwaita::EntryRow>(&window, "background-color").has_css_class("error"));
+    assert_eq!(
+        named::<gtk::ColorDialogButton>(&window, "background-swatch").rgba(),
+        gtk::gdk::RGBA::parse("#123456").unwrap()
+    );
+    click(&window, "reset");
+    named::<libadwaita::ComboRow>(&window, "background-kind").set_selected(2);
+    named::<libadwaita::ComboRow>(&window, "background-variant").set_selected(0);
+    assert!(!named::<gtk::Button>(&window, "background-preview").is_sensitive());
+    assert!(!named::<gtk::Button>(&window, "background-apply").is_sensitive());
+    assert_eq!(
+        named::<gtk::Label>(&window, "background-error").text(),
+        i18n::t("background_incomplete")
+    );
+    click(&window, "reset");
+    assert!(named::<gtk::Button>(&window, "background-apply").is_sensitive());
+    window.close();
     state.window.destroy();
 }

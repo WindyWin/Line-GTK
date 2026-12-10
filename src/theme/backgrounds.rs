@@ -164,7 +164,7 @@ fn decode(bytes: &[u8]) -> anyhow::Result<Decoded> {
     let (width, height) = (image.width(), image.height());
     let rgba = image.into_rgba8();
     let mut pixels = rgba.into_raw();
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         let a = u32::from(pixel[3]);
         let r = (u32::from(pixel[0]) * a + 127) / 255;
         let g = (u32::from(pixel[1]) * a + 127) / 255;

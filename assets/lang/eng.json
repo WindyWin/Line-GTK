@@ -983,5 +983,6 @@
   "background_save_failed": "Could not save the background. Your saved appearance has been restored.",
   "background_unavailable": "Saved image is missing or damaged. The default background is used; choose a replacement.",
   "background_incomplete": "Choose an image for each Image variant, or switch that variant to Default.",
-  "background_high_contrast": "High contrast is active: custom backgrounds are hidden."
+  "background_high_contrast": "High contrast is active: custom backgrounds are hidden.",
+  "background_edit_variant": "Appearance variant"
 }

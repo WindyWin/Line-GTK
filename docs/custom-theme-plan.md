@@ -1,6 +1,6 @@
 # Custom theme sets: implementation plan
 
-Status: foundation implemented on 2026-12-08; custom colors (milestone 2) implemented and validated in the isolated `feat/custom-theme-colors` worktree on 2026-12-09. Later milestones remain proposed. See [theme-foundation.md](theme-foundation.md) and [theme-colors.md](theme-colors.md) for scope, validation, screenshots, and remaining limits.
+Status: foundation implemented on 2026-12-08; custom colors (milestone 2) implemented and validated in the isolated `feat/custom-theme-colors` worktree on 2026-12-09. Chat backgrounds (milestone 3) are implemented and validated in the isolated `feat/custom-theme-backgrounds` worktree; later milestones remain proposed. See [theme-foundation.md](theme-foundation.md), [theme-colors.md](theme-colors.md), and [theme-backgrounds.md](theme-backgrounds.md) for scope, validation, screenshots, and remaining limits.
 
 Build customization step by step, ending with named, reusable sets containing colors, backgrounds, fonts, and interface icons. Each milestone below should be independently reviewable.
 
@@ -74,15 +74,15 @@ Implemented: switching mode, previewing, canceling, applying, config reload, and
 
 ### 3. Chat background
 
-- [ ] Add None/default, solid color, and static image choices; start with PNG/JPEG/WebP.
-- [ ] Copy selected images into theme-owned durable storage so moving the original does not break a set.
-- [ ] Add cover/contain/tile options and an overlay/dimming control; allow light/dark variants.
-- [ ] Place the background behind the message viewport, keeping header and composer readable. Prototype CSS rendering versus a dedicated picture/drawing layer on GTK 4.14 before choosing.
-- [ ] Keep opacity local to the background layer, never the entire message container.
-- [ ] Bound file bytes and decoded dimensions, handle unsupported/corrupt files, and load/decode without blocking interaction.
-- [ ] Ensure decorative layers do not intercept scrolling, selection, context menus, or drag-and-drop.
+- [x] Add None/default, solid color, and static image choices; start with PNG/JPEG/WebP.
+- [x] Copy selected images into theme-owned durable storage so moving the original does not break a set.
+- [x] Add cover/contain/tile options and an overlay/dimming control; allow light/dark variants.
+- [x] Place the background behind the message viewport, keeping header and composer readable. Prototype CSS rendering versus a dedicated picture/drawing layer on GTK 4.14 before choosing.
+- [x] Keep opacity local to the background layer, never the entire message container.
+- [x] Bound file bytes and decoded dimensions, handle unsupported/corrupt files, and load/decode without blocking interaction.
+- [x] Ensure decorative layers do not intercept scrolling, selection, context menus, or drag-and-drop.
 
-Done when resizing and loading older messages preserve scroll position, wallpaper does not alter list measurement, and missing images recover cleanly.
+Implemented: independent variants, owned bounded static images, JPEG orientation, asynchronous validation/decoding, transactional editor, high-contrast suppression and viewport-only rendering are covered by unit and isolated GTK fixtures. Older-page loading preserves exact positions; resize adds no drift compared with the built-in GTK behavior and retains the reading message. Missing/corrupt assets fall back cleanly. Canceled/replaced copies are retained until safe reference-aware cleanup is available. See [theme-backgrounds.md](theme-backgrounds.md) for validation, screenshots and limits.
 
 ### 4. Typography
 

@@ -768,3 +768,9 @@
     border-radius: 3px;
     opacity: 1;
 }
+/* Adwaita cards can be translucent in dark mode. Composite their tint over an
+   opaque surface locally so photos cannot show through incoming text bubbles. */
+.line-wallpaper-active .line-bubble-in {
+    background-color: @window_bg_color;
+    background-image: linear-gradient(@card_bg_color, @card_bg_color);
+}
