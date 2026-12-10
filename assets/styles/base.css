@@ -755,7 +755,7 @@
         .line-login-qr {
             border-radius: 8px;
         }
-        
+
 /* Backplates draw outside allocation so wallpaper cannot change row measurements. */
 .line-wallpaper-active .line-msg-time,
 .line-wallpaper-active .line-msg-status,
