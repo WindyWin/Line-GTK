@@ -38,8 +38,8 @@ impl ThemeManifest {
                 manifest.schema_version
             ));
         }
-        if manifest.id != DEFAULT_THEME_ID {
-            return Err("only the built-in theme is supported".into());
+        if manifest.id != DEFAULT_THEME_ID && presets::palette(&manifest.id).is_none() {
+            return Err("only built-in themes are supported".into());
         }
         Ok(manifest)
     }
@@ -49,10 +49,28 @@ static BUILTIN: LazyLock<ThemeManifest> = LazyLock::new(|| {
     ThemeManifest::parse(include_str!("../assets/themes/default/theme.json"))
         .expect("the embedded default theme must be valid")
 });
+static LATTE: LazyLock<ThemeManifest> = LazyLock::new(|| ThemeManifest {
+    schema_version: SCHEMA_VERSION,
+    id: presets::LATTE_ID.into(),
+});
+static MOCHA: LazyLock<ThemeManifest> = LazyLock::new(|| ThemeManifest {
+    schema_version: SCHEMA_VERSION,
+    id: presets::MOCHA_ID.into(),
+});
+static FRAPPE: LazyLock<ThemeManifest> = LazyLock::new(|| ThemeManifest {
+    schema_version: SCHEMA_VERSION,
+    id: presets::FRAPPE_ID.into(),
+});
 
 /// Preserve the requested ID in settings; an unavailable set only affects rendering.
 /// The built-in theme delegates light/dark and high-contrast colors to Adwaita.
 pub fn resolve(requested_id: &str) -> &'static ThemeManifest {
+    match requested_id {
+        presets::LATTE_ID => return &LATTE,
+        presets::MOCHA_ID => return &MOCHA,
+        presets::FRAPPE_ID => return &FRAPPE,
+        _ => {}
+    }
     if requested_id != BUILTIN.id {
         tracing::warn!(
             requested_id,
@@ -104,3 +122,4 @@ pub mod backgrounds;
 pub use backgrounds::{Background, Backgrounds, Fit};
 
 pub mod icons;
+pub mod presets;

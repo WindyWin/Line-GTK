@@ -1,4 +1,10 @@
 {
+  "theme_selection_hint": "ตามระบบ สว่าง และมืดใช้สีส่วนตัวของคุณ ชุดสี Catppuccin จะเก็บสีเดิมไว้ แบบอักษร ขนาดข้อความ พื้นหลัง และไอคอนยังคงตามที่ตั้งไว้",
+  "colors_personal_hint": "นำไปใช้จะเปลี่ยนจากชุดสี Catppuccin เป็นสีส่วนตัว ยกเลิกจะคงชุดสีที่เลือกไว้",
+  "theme_save_failed": "บันทึกธีมไม่ได้ คืนค่าหน้าตาเดิมแล้ว",
+  "theme_catppuccin_latte": "Catppuccin Latte",
+  "theme_catppuccin_mocha": "Catppuccin Mocha",
+  "theme_catppuccin_frappe": "Catppuccin Frappé",
   "keyboard_shortcuts": "แป้นพิมพ์ลัด",
   "search_chats": "ค้นหาแชท",
   "previous_chat": "แชทก่อนหน้า",
@@ -173,7 +179,6 @@
   "settings_appearance": "รูปแบบ",
   "settings_look": "หน้าตา",
   "theme": "ธีม",
-  "theme_subtitle": "มืด / สว่าง / ตามระบบ",
   "theme_system": "ตามระบบ",
   "theme_dark": "มืด",
   "theme_light": "สว่าง",

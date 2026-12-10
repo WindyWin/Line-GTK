@@ -1,4 +1,10 @@
 {
+  "theme_selection_hint": "Hệ thống, Sáng và Tối dùng màu cá nhân. Các mẫu Catppuccin vẫn giữ màu đã lưu. Phông chữ, cỡ chữ, nền và biểu tượng không đổi.",
+  "colors_personal_hint": "Áp dụng sẽ chuyển từ mẫu Catppuccin sang màu cá nhân. Hủy sẽ giữ mẫu đã chọn.",
+  "theme_save_failed": "Không thể lưu giao diện. Đã khôi phục giao diện trước đó.",
+  "theme_catppuccin_latte": "Catppuccin Latte",
+  "theme_catppuccin_mocha": "Catppuccin Mocha",
+  "theme_catppuccin_frappe": "Catppuccin Frappé",
   "keyboard_shortcuts": "Phím tắt",
   "search_chats": "Tìm cuộc trò chuyện",
   "previous_chat": "Cuộc trò chuyện trước",
@@ -173,7 +179,6 @@
   "settings_appearance": "Giao diện",
   "settings_look": "Hiển thị",
   "theme": "Chủ đề",
-  "theme_subtitle": "Tối / Sáng / Hệ thống",
   "theme_system": "Hệ thống",
   "theme_dark": "Tối",
   "theme_light": "Sáng",

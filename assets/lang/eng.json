@@ -1,4 +1,10 @@
 {
+  "theme_selection_hint": "System, Light and Dark use your personal colors. Catppuccin presets keep them saved. Fonts, text scale, backgrounds and icons stay as you set them.",
+  "colors_personal_hint": "Apply switches from a Catppuccin preset to your personal colors. Cancel keeps the selected preset.",
+  "theme_save_failed": "Could not save the theme. Your previous appearance has been restored.",
+  "theme_catppuccin_latte": "Catppuccin Latte",
+  "theme_catppuccin_mocha": "Catppuccin Mocha",
+  "theme_catppuccin_frappe": "Catppuccin Frappé",
   "keyboard_shortcuts": "Keyboard Shortcuts",
   "search_chats": "Search chats",
   "previous_chat": "Previous chat",
@@ -173,7 +179,6 @@
   "settings_appearance": "Appearance",
   "settings_look": "Look",
   "theme": "Theme",
-  "theme_subtitle": "Dark / Light / System",
   "theme_system": "System",
   "theme_dark": "Dark",
   "theme_light": "Light",

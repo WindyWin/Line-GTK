@@ -2,9 +2,10 @@ pub(in crate::ui) mod appearance;
 pub(in crate::ui) mod backgrounds;
 mod fonts;
 pub(in crate::ui) mod icons;
+mod presets;
 mod storage;
 
-use super::theme::{apply_animations, apply_font, apply_theme};
+use super::theme::{apply_animations, apply_font};
 use crate::config::{AppConfig, ChatPreference, STICKER_PREVIEW_SIZES};
 use crate::i18n;
 use crate::sidecar::Sidecar;
@@ -49,51 +50,43 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
         .build();
     let look = libadwaita::PreferencesGroup::builder()
         .title(i18n::t("settings_look"))
+        .description(i18n::t("theme_selection_hint"))
         .build();
 
-    let theme_row = libadwaita::ComboRow::builder()
-        .title(i18n::t("theme"))
-        .subtitle(i18n::t("theme_subtitle"))
-        .build();
-    let themes = gtk::StringList::new(&[
-        &i18n::t("theme_system"),
-        &i18n::t("theme_dark"),
-        &i18n::t("theme_light"),
-    ]);
-    theme_row.set_model(Some(&themes));
-    theme_row.set_selected(match deps.config.borrow().theme.as_str() {
-        "dark" => 1,
-        "light" => 2,
-        _ => 0,
-    });
-    {
-        let cfg = deps.config.clone();
-        let data_dir = deps.data_dir.clone();
-        theme_row.connect_selected_notify(move |row| {
-            let theme = match row.selected() {
-                1 => "dark",
-                2 => "light",
-                _ => "system",
-            };
-            cfg.borrow_mut().theme = theme.into();
-            cfg.borrow().save(&data_dir);
-            apply_theme(theme);
-        });
-    }
+    let theme_row = presets::row(&deps);
     look.add(&theme_row);
     let colors = libadwaita::ActionRow::builder()
         .title(i18n::t("custom_colors"))
         .subtitle(i18n::t("colors_settings_subtitle"))
         .activatable(true)
         .build();
+    colors.set_widget_name("colors-settings");
     colors.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
     {
         let config = deps.config.clone();
         let data_dir = deps.data_dir.clone();
         let parent = win.downgrade();
+        let theme_row = theme_row.downgrade();
         colors.connect_activated(move |_| {
             if let Some(parent) = parent.upgrade() {
-                appearance::open(&parent, config.clone(), data_dir.clone());
+                let editor = appearance::build(&parent, config.clone(), data_dir.clone());
+                // Closing unrealizes the editor without emitting hide; destroy
+                // waits for the last reference.
+                let sync = {
+                    let config = config.clone();
+                    let theme_row = theme_row.clone();
+                    move || {
+                        if let Some(row) = theme_row.upgrade() {
+                            presets::refresh(&row, &config.borrow());
+                        }
+                    }
+                };
+                editor.connect_unrealize({
+                    let sync = sync.clone();
+                    move |_| sync()
+                });
+                editor.connect_destroy(move |_| sync());
+                editor.present();
             }
         });
     }

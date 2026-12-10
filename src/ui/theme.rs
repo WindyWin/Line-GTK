@@ -1,6 +1,6 @@
 //! Runtime ownership of application styling. No files are needed at launch.
 use crate::config::AppConfig;
-use crate::theme::{AppearanceMode, CustomColors};
+use crate::theme::{AppearanceMode, CustomColors, Palette};
 use gtk::prelude::*;
 pub mod backgrounds;
 mod inline;
@@ -23,6 +23,7 @@ struct Runtime {
     base: Option<CssProvider>,
     palette: Option<CssProvider>,
     colors: CustomColors,
+    preset_id: String,
     observing: bool,
     inline: Vec<InlineText>,
     font: Option<CssProvider>,
@@ -61,12 +62,36 @@ pub fn load_base() {
 pub fn apply(config: &AppConfig) {
     let _resolved = crate::theme::resolve(&config.theme_set_id);
     load_base();
-    apply_colors(&config.custom_colors);
+    apply_appearance(config);
     backgrounds::apply(&config.chat_backgrounds);
     super::theme_icons::apply(&config.custom_icons);
-    apply_theme(&config.theme);
     apply_font(config.effective_font_family(), config.font_scale);
     apply_animations(config.animations);
+}
+
+/// Restore the persisted selection, including after an editor's temporary preview.
+/// A preset's own variant wins over a contradictory hand-edited mode.
+pub fn apply_appearance(config: &AppConfig) {
+    set_colors(&config.custom_colors, &config.theme_set_id);
+    apply_theme(match crate::theme::presets::is_dark(&config.theme_set_id) {
+        Some(true) => "dark",
+        Some(false) => "light",
+        None => &config.theme,
+    });
+}
+
+/// Previewing the other variant than a selected preset's uses personal colors
+/// for that variant. Neither preview changes saved preferences.
+pub fn preview_variant(config: &AppConfig, dark: bool) {
+    set_colors(
+        &config.custom_colors,
+        if crate::theme::presets::is_dark(&config.theme_set_id) == Some(dark) {
+            &config.theme_set_id
+        } else {
+            crate::theme::DEFAULT_THEME_ID
+        },
+    );
+    apply_theme(if dark { "dark" } else { "light" });
 }
 
 pub fn apply_theme(mode: &str) {
@@ -84,8 +109,13 @@ pub fn scope(window: &impl IsA<gtk::Window>) {
 }
 
 pub fn apply_colors(colors: &CustomColors) {
+    // Personal-color previews temporarily replace the immutable preset.
+    set_colors(colors, crate::theme::DEFAULT_THEME_ID);
+}
+fn set_colors(colors: &CustomColors, id: &str) {
     let observe = RUNTIME.with_borrow_mut(|runtime| {
         runtime.colors = colors.clone();
+        runtime.preset_id = id.into();
         let observe = !runtime.observing;
         runtime.observing = true;
         observe
@@ -104,9 +134,7 @@ pub fn apply_colors(colors: &CustomColors) {
 fn refresh_colors() {
     let manager = libadwaita::StyleManager::default();
     RUNTIME.with_borrow_mut(|runtime| {
-        let active = runtime
-            .colors
-            .effective(manager.is_dark(), manager.is_high_contrast());
+        let active = effective_palette(runtime, manager.is_dark(), manager.is_high_contrast());
         let css = palette::css(active);
         let custom = active.is_some();
         if let Some(provider) = provider(&mut runtime.palette, PALETTE_PRIORITY) {
@@ -115,12 +143,17 @@ fn refresh_colors() {
         runtime.inline.retain(|binding| binding.refresh(custom));
     });
 }
+fn effective_palette(runtime: &Runtime, dark: bool, high_contrast: bool) -> Option<&Palette> {
+    if high_contrast {
+        None
+    } else {
+        crate::theme::presets::palette(&runtime.preset_id)
+            .or_else(|| runtime.colors.effective(dark, false))
+    }
+}
 fn custom_active(runtime: &Runtime) -> bool {
     let manager = libadwaita::StyleManager::default();
-    runtime
-        .colors
-        .effective(manager.is_dark(), manager.is_high_contrast())
-        .is_some()
+    effective_palette(runtime, manager.is_dark(), manager.is_high_contrast()).is_some()
 }
 pub fn bind_inline_label(label: &gtk::Label, original: &gtk::pango::AttrList) {
     RUNTIME.with_borrow_mut(|runtime| {
@@ -191,6 +224,29 @@ pub fn apply_animations(enabled: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preset_resolution_keeps_personal_colors_and_respects_high_contrast() {
+        let mut runtime = Runtime::default();
+        runtime.colors.light.text = Some(crate::theme::Color::parse("#123456").unwrap());
+        runtime.preset_id = crate::theme::presets::MOCHA_ID.into();
+        assert_eq!(
+            effective_palette(&runtime, false, false)
+                .unwrap()
+                .text
+                .unwrap()
+                .css(),
+            "#cdd6f4"
+        );
+        assert!(effective_palette(&runtime, true, true).is_none());
+        assert!(effective_palette(&runtime, false, true).is_none());
+        runtime.preset_id = "missing-personal-set".into();
+        assert_eq!(
+            effective_palette(&runtime, false, false),
+            Some(&runtime.colors.light)
+        );
+        assert!(effective_palette(&runtime, true, false).is_none());
+    }
 
     #[test]
     #[ignore = "requires an isolated GTK display"]

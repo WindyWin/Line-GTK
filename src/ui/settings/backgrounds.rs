@@ -531,9 +531,10 @@ fn build_editor(
     }
     {
         let draft = draft.clone();
+        let config = config.clone();
         preview.connect_clicked(move |_| {
             crate::ui::theme::backgrounds::apply(&draft.backgrounds.borrow());
-            crate::ui::theme::apply_theme(if draft.dark.get() { "dark" } else { "light" });
+            crate::ui::theme::preview_variant(&config.borrow(), draft.dark.get());
         });
     }
     {
@@ -555,7 +556,7 @@ fn build_editor(
                 .borrow_mut()
                 .set_chat_backgrounds(&data_dir, draft.backgrounds.borrow().clone());
             crate::ui::theme::backgrounds::apply(&config.borrow().chat_backgrounds);
-            crate::ui::theme::apply_theme(&config.borrow().theme);
+            crate::ui::theme::apply_appearance(&config.borrow());
             match result {
                 Ok(()) => {
                     if let Some(window) = window.upgrade() {
@@ -580,7 +581,7 @@ fn build_editor(
                 manager.disconnect(subscription);
             }
             crate::ui::theme::backgrounds::apply(&config.borrow().chat_backgrounds);
-            crate::ui::theme::apply_theme(&config.borrow().theme);
+            crate::ui::theme::apply_appearance(&config.borrow());
         })
     };
     {

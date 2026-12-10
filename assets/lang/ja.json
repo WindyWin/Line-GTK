@@ -1,4 +1,10 @@
 {
+  "theme_selection_hint": "システム・ライト・ダークは個人の配色を使います。Catppuccinを選んでも配色は保存されます。フォント、文字倍率、背景、アイコンは設定を維持します。",
+  "colors_personal_hint": "適用するとCatppuccinから個人の配色に切り替わります。キャンセルすると選択したテーマを維持します。",
+  "theme_save_failed": "テーマを保存できませんでした。前の外観に戻しました。",
+  "theme_catppuccin_latte": "Catppuccin Latte",
+  "theme_catppuccin_mocha": "Catppuccin Mocha",
+  "theme_catppuccin_frappe": "Catppuccin Frappé",
   "keyboard_shortcuts": "キーボードショートカット",
   "search_chats": "トークを検索",
   "previous_chat": "前のトーク",
@@ -173,7 +179,6 @@
   "settings_appearance": "表示",
   "settings_look": "外観",
   "theme": "テーマ",
-  "theme_subtitle": "ダーク／ライト／システム設定に合わせる",
   "theme_system": "システム設定に合わせる",
   "theme_dark": "ダーク",
   "theme_light": "ライト",

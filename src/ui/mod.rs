@@ -89,7 +89,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
-use theme::{apply_animations, apply_theme};
+use theme::apply_animations;
 
 pub fn run(repo_root: PathBuf, data_dir: PathBuf, background: bool) -> Result<()> {
     let app = Application::builder()
@@ -202,7 +202,7 @@ fn build_ui(
     toast_overlay.set_child(Some(&stack));
     window.set_content(Some(&toast_overlay));
     // Apply again after the display/window exist so ForceLight/ForceDark sticks.
-    apply_theme(&config.borrow().theme);
+    theme::apply_appearance(&config.borrow());
     // Start in the tray only when there is a tray to restore the window from;
     // that is confirmed after `sync_tray` below.
     let start_hidden = background && config.borrow().tray_enabled;

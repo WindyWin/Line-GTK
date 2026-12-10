@@ -1,6 +1,6 @@
 # Custom theme sets: implementation plan
 
-Status: foundation implemented on 2026-12-08; custom colors (milestone 2) implemented and validated in the isolated `feat/custom-theme-colors` worktree on 2026-12-09. Chat backgrounds (milestone 3) are implemented and validated in the isolated `feat/custom-theme-backgrounds` worktree. Typography (milestone 4) is implemented and validated in the isolated `feat/custom-theme-fonts` worktree. Interface icons (milestone 5) are implemented and validated in the isolated `feat/custom-theme-icons` worktree; later milestones remain proposed. See [theme-foundation.md](theme-foundation.md), [theme-colors.md](theme-colors.md), [theme-backgrounds.md](theme-backgrounds.md), [theme-fonts.md](theme-fonts.md), and [theme-icons.md](theme-icons.md) for scope, validation, screenshots, and remaining limits.
+Status: foundation implemented on 2026-12-08; custom colors (milestone 2) implemented and validated in the isolated `feat/custom-theme-colors` worktree on 2026-12-09. Chat backgrounds (milestone 3) are implemented and validated in the isolated `feat/custom-theme-backgrounds` worktree. Typography (milestone 4) is implemented and validated in the isolated `feat/custom-theme-fonts` worktree. Interface icons (milestone 5) are implemented and validated in the isolated `feat/custom-theme-icons` worktree. Built-in Catppuccin Latte/Mocha/Frappé presets, a first step toward milestone 6, are implemented and validated in the isolated `feat/theme-presets` worktree; later milestones remain proposed. See [theme-foundation.md](theme-foundation.md), [theme-colors.md](theme-colors.md), [theme-backgrounds.md](theme-backgrounds.md), [theme-fonts.md](theme-fonts.md), [theme-icons.md](theme-icons.md), and [theme-presets.md](theme-presets.md) for scope, validation, screenshots, and remaining limits.
 
 Build customization step by step, ending with named, reusable sets containing colors, backgrounds, fonts, and interface icons. Each milestone below should be independently reviewable.
 
@@ -106,6 +106,8 @@ Implemented: explicit selection intent survives language changes and reload; inh
 Implemented: partial icon sets, live existing/new widgets, dynamic mute/play/pause/stop, preserved drafts/rows/accessible controls, owned bounded PNG and restricted self-contained SVG assets, transactional apply/cancel/reset/rollback and all four translated 420px editors are covered by unit and isolated GTK fixtures. Symbolic tinting is verified by rendered pixels and high-contrast fixtures pass. Reset clears active paintables and restores the original icon names. See [theme-icons.md](theme-icons.md) for supported keys/SVG features, validation, screenshots and remaining limits.
 
 ### 6. Saved sets and import/export
+
+Started: an immutable built-in preset selector (System/Dark/Light plus Catppuccin Latte, Mocha and Frappé) keeps personal colors, backgrounds, fonts and icons separate and restores them when switching back. See [theme-presets.md](theme-presets.md).
 
 - [ ] Add create/duplicate/rename/delete and a gallery with honest previews of each set.
 - [ ] Save a draft as a new set or explicitly update the current personal set; keep the built-in set immutable.

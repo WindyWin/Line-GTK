@@ -19,10 +19,6 @@ struct Draft {
     updating: Cell<bool>,
 }
 
-pub fn open(parent: &impl IsA<gtk::Window>, config: Rc<RefCell<AppConfig>>, data_dir: PathBuf) {
-    build(parent, config, data_dir).present();
-}
-
 pub(in crate::ui) fn build(
     parent: &impl IsA<gtk::Window>,
     config: Rc<RefCell<AppConfig>>,
@@ -49,9 +45,10 @@ pub(in crate::ui) fn build(
     });
     let controls = libadwaita::PreferencesGroup::builder()
         .description(format!(
-            "{}\n{}",
+            "{}\n{}\n{}",
             i18n::t("colors_live_description"),
-            i18n::t("colors_variant_hint")
+            i18n::t("colors_variant_hint"),
+            i18n::t("colors_personal_hint")
         ))
         .build();
     let variant = libadwaita::ComboRow::builder()
@@ -351,8 +348,7 @@ pub(in crate::ui) fn build(
             let result = config
                 .borrow_mut()
                 .set_custom_colors(&data_dir, draft.colors.borrow().clone());
-            crate::ui::theme::apply_colors(&config.borrow().custom_colors);
-            crate::ui::theme::apply_theme(&config.borrow().theme);
+            crate::ui::theme::apply_appearance(&config.borrow());
             match result {
                 Ok(()) => {
                     if let Some(window) = window.upgrade() {
@@ -385,8 +381,7 @@ pub(in crate::ui) fn build(
         if let Some(subscription) = subscription.borrow_mut().take() {
             manager.disconnect(subscription);
         }
-        crate::ui::theme::apply_colors(&config.borrow().custom_colors);
-        crate::ui::theme::apply_theme(&config.borrow().theme);
+        crate::ui::theme::apply_appearance(&config.borrow());
     });
     // GtkWindow::destroy can hide/unrealize before GtkWidget::destroy is emitted.
     {

@@ -572,15 +572,37 @@ impl AppConfig {
         }
     }
 
-    /// Commit only colors, retaining preferences changed while the editor was open.
+    /// Select an immutable preset without replacing personal appearance components.
+    pub fn set_theme_selection(
+        &mut self,
+        data_dir: &Path,
+        selection: crate::theme::presets::Selection,
+    ) -> std::io::Result<()> {
+        let previous = (self.theme.clone(), self.theme_set_id.clone());
+        self.theme = selection.mode().into();
+        self.theme_set_id = selection.id().into();
+        if let Err(error) = self.save_atomic(data_dir) {
+            (self.theme, self.theme_set_id) = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Applying personal colors leaves the preset so the saved edit is visible.
+    /// Retain preferences changed while the editor was open.
     pub fn set_custom_colors(
         &mut self,
         data_dir: &Path,
         colors: crate::theme::CustomColors,
     ) -> std::io::Result<()> {
         let previous = std::mem::replace(&mut self.custom_colors, colors);
+        let previous_id = self.theme_set_id.clone();
+        if crate::theme::presets::palette(&self.theme_set_id).is_some() {
+            self.theme_set_id = crate::theme::DEFAULT_THEME_ID.into();
+        }
         if let Err(error) = self.save_atomic(data_dir) {
             self.custom_colors = previous;
+            self.theme_set_id = previous_id;
             return Err(error);
         }
         Ok(())
@@ -990,6 +1012,69 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn theme_presets_preserve_personal_settings_and_roll_back_failed_saves() {
+        use crate::theme::presets::Selection;
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = AppConfig {
+            theme: "light".into(),
+            language: "ja".into(),
+            font_family: "Inter".into(),
+            font_scale: 1.25,
+            animations: false,
+            ..AppConfig::default()
+        };
+        config.custom_colors.dark.text = Some(crate::theme::Color::parse("#abcdef").unwrap());
+        config.chat_backgrounds.dark = crate::theme::Background::Solid {
+            color: crate::theme::Color::parse("#123456").unwrap(),
+        };
+        config.normalize();
+        let mut expected = serde_json::to_value(&config).unwrap();
+        expected.as_object_mut().unwrap().remove("theme");
+        expected.as_object_mut().unwrap().remove("theme_set_id");
+        for selection in Selection::ALL {
+            config.set_theme_selection(dir.path(), selection).unwrap();
+            let loaded = AppConfig::load(dir.path());
+            assert_eq!(loaded.theme, selection.mode());
+            assert_eq!(loaded.theme_set_id, selection.id());
+            let mut actual = serde_json::to_value(&loaded).unwrap();
+            actual.as_object_mut().unwrap().remove("theme");
+            actual.as_object_mut().unwrap().remove("theme_set_id");
+            assert_eq!(actual, expected);
+        }
+        let saved = serde_json::to_value(&config).unwrap();
+        fs::create_dir(dir.path().join(".settings.json.tmp")).unwrap();
+        assert!(
+            config
+                .set_theme_selection(dir.path(), Selection::Light)
+                .is_err()
+        );
+        assert_eq!(serde_json::to_value(&config).unwrap(), saved);
+        assert_eq!(
+            serde_json::to_value(AppConfig::load(dir.path())).unwrap(),
+            saved
+        );
+        assert!(
+            config
+                .set_custom_colors(dir.path(), crate::theme::CustomColors::default())
+                .is_err()
+        );
+        assert_eq!(serde_json::to_value(&config).unwrap(), saved);
+        fs::remove_dir(dir.path().join(".settings.json.tmp")).unwrap();
+        config
+            .set_custom_colors(dir.path(), config.custom_colors.clone())
+            .unwrap();
+        assert_eq!(config.theme_set_id, crate::theme::DEFAULT_THEME_ID);
+        config.theme_set_id = "unavailable-personal-set".into();
+        config
+            .set_custom_colors(dir.path(), config.custom_colors.clone())
+            .unwrap();
+        assert_eq!(
+            AppConfig::load(dir.path()).theme_set_id,
+            "unavailable-personal-set"
+        );
+    }
 
     #[test]
     fn theme_foundation_preserves_legacy_appearance_and_unknown_sets() {

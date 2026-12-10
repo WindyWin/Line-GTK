@@ -101,7 +101,7 @@ fn context_menu(widget: &impl IsA<gtk::Widget>) -> gtk::PopoverMenu {
         &[&gdk::Key::F10, &0u32, &gdk::ModifierType::SHIFT_MASK],
     ));
     settle();
-    let menu = descendants(widget)
+    descendants(widget)
         .into_iter()
         .filter_map(|w| w.downcast::<gtk::PopoverMenu>().ok())
         .find(WidgetExt::is_mapped)
@@ -110,8 +110,7 @@ fn context_menu(widget: &impl IsA<gtk::Widget>) -> gtk::PopoverMenu {
                 "no mapped context menu after Shift+F10, sticker mapped: {}",
                 widget.as_ref().is_mapped()
             )
-        });
-    menu
+        })
 }
 
 fn has_label(widget: &impl IsA<gtk::Widget>, text: &str) -> bool {
