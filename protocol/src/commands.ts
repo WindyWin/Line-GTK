@@ -83,6 +83,8 @@ export type CommandRuntime = {
   updateChatPreview: (chatMid: string, messages: Json[]) => Promise<void>;
   refreshReadReceipts: (chatMid: string) => Promise<void>;
   reconcileUnread?: (chats: ChatRow[]) => void;
+  /** Chats this account left, given the ones the server says it is in. */
+  departedChats?: (memberMids: string[]) => Promise<ReadonlySet<string>>;
   readReceiptPermission: (chatMid: string) => Promise<ReadPermission>;
   recordOwnRead?: (chatMid: string, through: string) => void;
   bumpMediaEpoch: (chatMid: string) => number;
@@ -564,12 +566,18 @@ export function createCommandService(runtime: CommandRuntime) {
       }
 
       // グループは専用APIで小分けに取得し、次回起動時にも名前を表示する。
+      let memberMids: string[] = [];
       try {
-        const chats = await fetchGroupProfiles(client!.base.talk, [
-          ...byMid.keys(),
-        ], () => {
-          console.error("[groups] 一部のグループ情報を取得できませんでした。");
-        });
+        const chats = await fetchGroupProfiles(
+          client!.base.talk,
+          [...byMid.keys()],
+          () => {
+            console.error(
+              "[groups] 一部のグループ情報を取得できませんでした。",
+            );
+          },
+          (mids) => memberMids = mids,
+        );
         for (const chat of chats) {
           const prev = byMid.get(chat.mid);
           const cached = contactIndex.get(chat.mid);
@@ -594,6 +602,10 @@ export function createCommandService(runtime: CommandRuntime) {
         await runtime.saveDiskContacts();
       } catch (e) {
         console.error("[list_chats] groups", e);
+      }
+
+      for (const mid of await runtime.departedChats?.(memberMids) ?? []) {
+        byMid.delete(mid);
       }
 
       const chats = [...byMid.values()].sort((a, b) => {

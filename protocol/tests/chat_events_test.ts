@@ -342,3 +342,114 @@ Deno.test("history notices replace matching live events without losing nearby ev
     await Deno.remove(directory, { recursive: true });
   }
 });
+
+Deno.test("a live rename and picture change each ask for one group refresh", async () => {
+  const directory = await Deno.makeTempDir();
+  try {
+    const f = fixture(directory);
+    const changes: string[][] = [];
+    const runtime = {
+      ...f.runtime,
+      groupChanged: (chatMid: string, change: string) => {
+        changes.push([chatMid, change]);
+      },
+    };
+    const service = createChatEvents(runtime);
+    const rename = { ...invitation, type: 122, param3: "1", revision: "10" };
+    service.handleOperation(rename);
+    // A redelivered operation must not fetch the group again.
+    service.handleOperation(rename);
+    service.handleOperation({
+      ...invitation,
+      type: 121,
+      param1: "c-own",
+      param2: "1",
+      revision: "11",
+    });
+    service.handleOperation({ ...rename, param3: "2", revision: "12" });
+    service.handleOperation({ ...invitation, revision: "13" });
+    await service.settled();
+    assertEquals(changes, [
+      ["c-group", "renamed"],
+      ["c-own", "renamed"],
+      ["c-group", "picture_changed"],
+    ]);
+  } finally {
+    await Deno.remove(directory, { recursive: true });
+  }
+});
+
+Deno.test("a notification setting changed elsewhere asks for a group refresh", async () => {
+  const directory = await Deno.makeTempDir();
+  try {
+    const f = fixture(directory);
+    const changes: string[][] = [];
+    const runtime = {
+      ...f.runtime,
+      groupChanged: (chatMid: string, change: string) => {
+        changes.push([chatMid, change]);
+      },
+    };
+    const service = createChatEvents(runtime);
+    // This user's own change carries the attribute in param2.
+    service.handleOperation({
+      ...invitation,
+      type: 121,
+      param2: "8",
+      revision: "20",
+    });
+    // Joining by link was toggled: nothing cached depends on it.
+    service.handleOperation({
+      ...invitation,
+      type: 122,
+      param3: "4",
+      revision: "21",
+    });
+    await service.settled();
+    assertEquals(changes, [["c-group", "notification_changed"]]);
+  } finally {
+    await Deno.remove(directory, { recursive: true });
+  }
+});
+
+Deno.test("only this user's own departures and arrivals change the chat list", async () => {
+  const directory = await Deno.makeTempDir();
+  try {
+    const f = fixture(directory);
+    const left: string[] = [];
+    const joined: string[] = [];
+    const runtime = {
+      ...f.runtime,
+      selfLeft: (chatMid: string) => {
+        left.push(chatMid);
+      },
+      groupChanged: (chatMid: string, change: string) => {
+        if (change === "joined") joined.push(chatMid);
+      },
+    };
+    const service = createChatEvents(runtime);
+    let revision = 30;
+    const send = (type: number, param1: string, param2: string, param3 = "") =>
+      service.handleOperation({
+        ...invitation,
+        type,
+        param1,
+        param2,
+        param3,
+        revision: String(revision++),
+      });
+    send(127, "c-i-left", "");
+    send(133, "c-kicked", "u-alice", "u-self");
+    send(128, "c-other-left", "u-alice");
+    send(133, "c-other-kicked", "u-alice", "u-bob");
+    send(132, "c-i-kicked-bob", "u-bob");
+    send(129, "c-i-accepted", "");
+    send(120, "c-i-created", "");
+    send(130, "c-bob-joined", "u-bob");
+    await service.settled();
+    assertEquals(left, ["c-i-left", "c-kicked"]);
+    assertEquals(joined, ["c-i-accepted", "c-i-created"]);
+  } finally {
+    await Deno.remove(directory, { recursive: true });
+  }
+});

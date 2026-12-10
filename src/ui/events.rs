@@ -56,6 +56,34 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
             from,
             reaction,
         } => reactions::apply(state, &account_mid, &chat_mid, &message_id, &from, reaction),
+        ProtocolEvent::ChatRemoved {
+            account_mid,
+            chat_mid,
+        } => {
+            if state.self_mid.borrow().as_deref() == Some(account_mid.as_str()) {
+                remove_chat(state, &chat_mid);
+            }
+        }
+        ProtocolEvent::SelfProfile {
+            mid,
+            display_name,
+            status_message,
+            avatar_path,
+            picture_url,
+        } => {
+            if state.self_mid.borrow().as_deref() == Some(mid.as_str()) {
+                apply_self_profile(
+                    state,
+                    &mid,
+                    &display_name,
+                    avatar_path.as_deref(),
+                    picture_url.as_deref(),
+                );
+                state.profile_label.set_tooltip_text(
+                    (!status_message.is_empty()).then_some(status_message.as_str()),
+                );
+            }
+        }
         ProtocolEvent::ChatEvent {
             account_mid,
             message,
@@ -64,6 +92,14 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
                 && state.self_mid.borrow().as_deref() == Some(account_mid.as_str())
                 && state.current_chat.borrow().as_deref() == Some(message.to.as_str())
             {
+                // The cached member list and count are stale, even while older
+                // history is on screen.
+                if message.chat_event.as_ref().is_some_and(|event| {
+                    matches!(event.kind.as_str(), "joined" | "left" | "removed")
+                }) {
+                    mentions::reset_lookup(state);
+                    conversation_settings::forget_count(state);
+                }
                 if history::is_detached(state) {
                     return;
                 }

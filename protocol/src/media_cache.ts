@@ -149,15 +149,21 @@ export function createMediaCache(runtime: MediaCacheRuntime) {
     mid: string,
     picturePath: string | null | undefined,
     picturePathIsCurrent: boolean,
+    replace: boolean,
   ): Promise<AvatarResult> {
     const client = runtime.getClient();
     const dest = join(avatarDir, `${mid}.jpg`);
     const hit = await existingImage(dest);
     const cached = { path: hit, refreshed: false };
     if (!client) return cached;
+    // A group photo is not re-checked by age, so remember where it came from.
+    const group = !mid.startsWith("u");
+    const sourceFile = `${dest}.source`;
     try {
-      if (hit) {
-        if (!mid.startsWith("u")) return cached;
+      if (hit && !replace && group) {
+        const source = await Deno.readTextFile(sourceFile).catch(() => null);
+        if (!picturePath || picturePath === source) return cached;
+      } else if (hit && !replace) {
         const { mtime } = await Deno.stat(hit);
         if (mtime && Date.now() - mtime.getTime() < runtime.avatarRefreshMs()) {
           return cached;
@@ -175,7 +181,10 @@ export function createMediaCache(runtime: MediaCacheRuntime) {
         return cached;
       }
       const path = await writeImageFile(dest, bytes);
-      if (path) return { path, refreshed: true };
+      if (path) {
+        if (group) await Deno.writeTextFile(sourceFile, picturePath!);
+        return { path, refreshed: true };
+      }
     } catch (error) {
       console.error("[avatar refresh]", mid, error);
     }
@@ -186,13 +195,18 @@ export function createMediaCache(runtime: MediaCacheRuntime) {
     mid: string,
     picturePath?: string | null,
     picturePathIsCurrent = false,
+    replace = false,
   ): Promise<AvatarResult> {
     if (clearingAvatars) await clearingAvatars;
-    const pending = avatarRefreshes.get(mid);
-    if (pending) return await pending;
-    const task = loadAvatar(mid, picturePath, picturePathIsCurrent).finally(
-      () => avatarRefreshes.delete(mid),
-    );
+    let pending = avatarRefreshes.get(mid);
+    if (pending && !replace) return await pending;
+    // A download already running may be fetching the previous photo.
+    while (pending) {
+      await pending;
+      pending = avatarRefreshes.get(mid);
+    }
+    const task = loadAvatar(mid, picturePath, picturePathIsCurrent, replace)
+      .finally(() => avatarRefreshes.delete(mid));
     avatarRefreshes.set(mid, task);
     return await task;
   }

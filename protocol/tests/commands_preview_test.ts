@@ -1218,3 +1218,37 @@ Deno.test("an uncertain notification reply stays deduplicated and never marks re
   );
   assertEquals(f.marks(), 0);
 });
+
+Deno.test("the chat list leaves out chats this account has left", async () => {
+  const directory = await Deno.makeTempDir();
+  const fixture = commandFixture("通信", `${directory}/chats.json`);
+  const info = {
+    name: "Left group",
+    picturePath: null,
+    kind: "group",
+    muted: false,
+  };
+  fixture.runtime.contactIndex.set("c-left", info);
+  fixture.runtime.getClient()!.base.talk.getAllChatMids = () =>
+    Promise.resolve({ memberChatMids: ["c-stays"], invitedChatMids: [] });
+  fixture.runtime.getClient()!.base.talk.getChats = ({ chatMids }) =>
+    Promise.resolve(
+      {
+        chats: chatMids.map((chatMid) => ({ chatMid, chatName: chatMid })),
+      } as never,
+    );
+  const asked: string[][] = [];
+  fixture.runtime.departedChats = (members) => {
+    asked.push(members);
+    return Promise.resolve(new Set(["c-left"]));
+  };
+  try {
+    await createCommandService(fixture.runtime).listChats(1, true, true);
+    const mids = fixture.runtime.getChatCache()!.chats.map((chat) => chat.mid);
+    assertEquals(asked, [["c-stays"]]);
+    assertEquals(mids.includes("c-left"), false);
+    assertEquals(mids.includes("c-stays"), true);
+  } finally {
+    await Deno.remove(directory, { recursive: true });
+  }
+});

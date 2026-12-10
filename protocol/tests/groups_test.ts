@@ -1,6 +1,10 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
+import type { Client } from "@evex/linejs";
+import { contactChatRow } from "../src/chat_rows.ts";
 import {
+  createGroupRefresh,
   fetchGroupProfiles,
+  type GroupProfile,
   groupProfile,
   setGroupMuted,
 } from "../src/groups.ts";
@@ -133,4 +137,122 @@ Deno.test("group notification toggle sends the chat setting and propagates failu
     Error,
     "server rejected",
   );
+});
+
+function renameFixture(
+  chatName: () => Promise<string>,
+  picturePath?: string,
+) {
+  const cached: GroupProfile = {
+    mid: "c-group",
+    name: "Old name",
+    picturePath: null,
+    kind: "group",
+    muted: false,
+  };
+  const contacts = new Map([[cached.mid, cached]]);
+  let row = {
+    ...contactChatRow(cached.mid, cached),
+    lastActivity: 42,
+    unread: 3,
+    preview: "hello",
+  };
+  const client = {
+    base: {
+      talk: {
+        getChat: async ({ chatMid }: { chatMid: string }) => ({
+          chatMid,
+          chatName: await chatName(),
+          picturePath,
+        }),
+      },
+    },
+  } as unknown as Client;
+  let active: Client | null = client;
+  let upserts = 0;
+  const avatars: string[] = [];
+  return {
+    refresh: createGroupRefresh({
+      getClient: () => active,
+      replaceAvatar: (_mid, picturePath) => {
+        avatars.push(picturePath);
+        return Promise.resolve();
+      },
+      remember: (profile) => {
+        contacts.set(profile.mid, profile);
+        return Promise.resolve();
+      },
+      // Same as the sidecar: the row is rebuilt from the cached contact.
+      upsertChat: (mid) => {
+        upserts++;
+        row = { ...row, ...contactChatRow(mid, contacts.get(mid)!, row) };
+        return Promise.resolve();
+      },
+    }),
+    cachedName: () => contacts.get("c-group")!.name,
+    row: () => row,
+    upserts: () => upserts,
+    avatars,
+    switchAccount: () => {
+      active = {} as Client;
+    },
+  };
+}
+
+Deno.test("a renamed group replaces the stale cached name and keeps chat activity", async () => {
+  const f = renameFixture(() => Promise.resolve("New name"));
+  await f.refresh("c-group", "renamed");
+  assertEquals(f.cachedName(), "New name");
+  assertEquals(f.row().name, "New name");
+  assertEquals(f.row().lastActivity, 42);
+  assertEquals(f.row().unread, 3);
+  assertEquals(f.row().preview, "hello");
+});
+
+Deno.test("a failed or nameless group refresh keeps the old name", async () => {
+  for (
+    const chatName of [
+      () => Promise.reject(new Error("offline")),
+      () => Promise.resolve(""),
+    ]
+  ) {
+    const f = renameFixture(chatName);
+    await f.refresh("c-group", "renamed");
+    assertEquals(f.cachedName(), "Old name");
+    assertEquals(f.upserts(), 0);
+  }
+});
+
+Deno.test("a group refresh that finishes after an account switch is dropped", async () => {
+  const name = Promise.withResolvers<string>();
+  const f = renameFixture(() => name.promise);
+  const pending = f.refresh("c-group", "renamed");
+  f.switchAccount();
+  name.resolve("New name");
+  await pending;
+  assertEquals(f.cachedName(), "Old name");
+  assertEquals(f.upserts(), 0);
+});
+
+Deno.test("a changed group picture is downloaded again", async () => {
+  const f = renameFixture(() => Promise.resolve("Old name"), "/new-picture");
+  await f.refresh("c-group", "picture_changed");
+  assertEquals(f.row().picturePath, "/new-picture");
+  assertEquals(f.avatars, ["/new-picture"]);
+});
+
+Deno.test("a rename does not download the group picture again", async () => {
+  const f = renameFixture(() => Promise.resolve("New name"), "/picture");
+  await f.refresh("c-group", "renamed");
+  assertEquals(f.avatars, []);
+});
+
+Deno.test("a group refresh still in flight when the user leaves is dropped", async () => {
+  const name = Promise.withResolvers<string>();
+  const f = renameFixture(() => name.promise);
+  const pending = f.refresh("c-group", "renamed");
+  f.refresh.cancel("c-group");
+  name.resolve("New name");
+  await pending;
+  assertEquals(f.upserts(), 0);
 });

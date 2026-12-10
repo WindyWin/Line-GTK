@@ -137,3 +137,53 @@ Deno.test("clearing avatars waits for writes already in progress", async () => {
     await f.dispose();
   }
 });
+
+Deno.test("a cached group photo is downloaded again when its picture path changes", async () => {
+  const f = await fixture();
+  const realFetch = globalThis.fetch;
+  const requests: string[] = [];
+  let photo = 2;
+  let online = true;
+  globalThis.fetch = (url) => {
+    requests.push(String(url));
+    return Promise.resolve(
+      online ? new Response(jpeg(photo)) : new Response("", { status: 500 }),
+    );
+  };
+  try {
+    const path = join(f.path, "..", "c-group.jpg");
+    await Deno.writeFile(path, jpeg(1));
+    const refresh = (picturePath: string | null, replace = false) =>
+      f.cache.refreshAvatar("c-group", picturePath, replace, replace);
+
+    // Saved by an earlier version without its source path: fetched once.
+    assertEquals(await refresh("/first"), { path, refreshed: true });
+    assertEquals(await refresh("/first"), { path, refreshed: false });
+    assertEquals(requests.length, 1);
+
+    // Changed while the app was closed.
+    photo = 3;
+    assertEquals(await refresh("/second"), { path, refreshed: true });
+    assertEquals(await Deno.readFile(path), jpeg(3));
+
+    // A failed download keeps the old photo and is retried next time.
+    online = false;
+    assertEquals(await refresh("/third"), { path, refreshed: false });
+    assertEquals(await Deno.readFile(path), jpeg(3));
+    online = true;
+    photo = 4;
+    assertEquals(await refresh("/third"), { path, refreshed: true });
+    assertEquals(await Deno.readFile(path), jpeg(4));
+
+    // Without a path there is nothing to compare, so the photo stays.
+    assertEquals(await refresh(null), { path, refreshed: false });
+    assertEquals(requests.length, 4);
+
+    // A live change event downloads even when the path looks the same.
+    assertEquals(await refresh("/third", true), { path, refreshed: true });
+    assertEquals(requests.length, 5);
+  } finally {
+    globalThis.fetch = realFetch;
+    await f.dispose();
+  }
+});

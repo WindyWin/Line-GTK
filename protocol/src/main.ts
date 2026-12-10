@@ -22,7 +22,14 @@ import {
   DAY_MS,
   policyFor,
 } from "./cache_policy.ts";
-import { contactKind, picturePathOf, profileUrl } from "./contacts.ts";
+import {
+  contactKind,
+  contactProfile,
+  createContactRefresh,
+  createSelfRefresh,
+  picturePathOf,
+  profileUrl,
+} from "./contacts.ts";
 import { coerceI64, conversationMid, normalizeRaw } from "./messages.ts";
 import {
   cacheFill,
@@ -33,7 +40,7 @@ import {
 } from "./message_history.ts";
 import { appendLive } from "./message_delta.ts";
 import { replyToOf, resolveReplyPreviews } from "./replies.ts";
-import { groupProfile, setGroupMuted } from "./groups.ts";
+import { createGroupRefresh, groupProfile, setGroupMuted } from "./groups.ts";
 import {
   DECRYPTION_FAILED,
   guardedDecrypt,
@@ -76,7 +83,9 @@ import { createMessageView } from "./message_view.ts";
 import { callHistoryOf } from "./call_history.ts";
 import { createReadReceipts } from "./read_receipts.ts";
 import { createUnreadSync } from "./unread_sync.ts";
+import { createDepartedChats } from "./departed_chats.ts";
 import {
+  chatEventOf,
   createChatEvents,
   normalizeChatEvent,
   summarizeChatEvent,
@@ -84,7 +93,7 @@ import {
 import { readReceiptPermission } from "./read_policy.ts";
 import { createEmojiService, lineEmojis } from "./emojis.ts";
 import { createChatPreviews } from "./chat_previews.ts";
-import { type ChatRow, contactChatRow } from "./chat_rows.ts";
+import { type ChatRow, contactChatRow, messageChatRow } from "./chat_rows.ts";
 import { createAlbumService } from "./albums.ts";
 import { createMessageSenders } from "./message_senders.ts";
 import { createUserProfiles } from "./user_profiles.ts";
@@ -547,12 +556,71 @@ const unreadSync = createUnreadSync({
   emit: emitEvent,
 });
 
+const refreshGroup = createGroupRefresh({
+  getClient: () => authDead ? null : client,
+  remember: async (profile) => {
+    contactIndex.set(profile.mid, profile);
+    await saveDiskContacts();
+  },
+  upsertChat: upsertChatFromContact,
+  replaceAvatar: (mid, picturePath) =>
+    hydrateAvatars([{ mid, picturePath, avatarPath: null }], true),
+});
+
+const refreshSelf = createSelfRefresh({
+  getClient: () => authDead ? null : client,
+  replaceAvatar: (mid, picturePath) =>
+    hydrateAvatars([{ mid, picturePath, avatarPath: null }], true),
+  describe: myProfilePayload,
+  emit: emitEvent,
+});
+
+const refreshContact = createContactRefresh({
+  getClient: () => authDead ? null : client,
+  cached: (mid) => contactIndex.get(mid),
+  remember: async (mid, profile) => {
+    contactIndex.set(mid, profile);
+    await saveDiskContacts();
+  },
+  upsertChat: upsertChatFromContact,
+  replaceAvatar: (mid, picturePath) =>
+    hydrateAvatars([{ mid, picturePath, avatarPath: null }], true),
+});
+
+const departedChats = createDepartedChats({
+  directory: dataDir,
+  selfMid: myMid,
+  forget: async (chatMid) => {
+    contactIndex.delete(chatMid);
+    await saveDiskContacts();
+    if (chatCache) {
+      chatCache.chats = chatCache.chats.filter((c) => c.mid !== chatMid);
+      await saveChatCache();
+    }
+  },
+  emit: emitEvent,
+});
+
 const chatEvents = createChatEvents({
   directory: msgDiskDir,
   getClient: () => authDead ? null : client,
   selfMid: myMid,
   observeProfiles: messageSenders.observe,
   emit: emitEvent,
+  groupChanged: (chatMid, change) => {
+    if (change !== "joined") void refreshGroup(chatMid, change);
+    else {
+      void departedChats.rejoin(chatMid).then(() =>
+        refreshGroup(chatMid, change)
+      );
+    }
+  },
+  selfLeft: (chatMid) => {
+    refreshGroup.cancel(chatMid);
+    void departedChats.leave(chatMid).catch((error) =>
+      console.error("[departed-chats]", error)
+    );
+  },
 });
 
 const contactBlocks = createContactBlocks({
@@ -905,6 +973,8 @@ const listener = createListener({
     reactions.observe([message]);
   },
   refreshMessageSender: messageSenders.refresh,
+  refreshContact: (mid) => void refreshContact(mid),
+  refreshSelf: () => void refreshSelf(),
   isListening: () => listening,
   receiverStalled: () => {
     console.error("[receiver] PUSH heartbeat or event consumer stopped");
@@ -1010,6 +1080,7 @@ const commands = createCommandService({
     ),
   refreshReadReceipts: readReceipts.refresh,
   reconcileUnread: unreadSync.reconcile,
+  departedChats: departedChats.stillGone,
   readReceiptPermission: (chatMid) =>
     readReceiptPermission(join(dataDir, "settings.json"), myMid(), chatMid),
   bumpMediaEpoch,
@@ -1511,27 +1582,20 @@ async function refreshContactIndex(force = false) {
       for (const c of contacts ?? []) {
         const mid = String(c.mid ?? "");
         if (!mid) continue;
-        const kind = contactKind(c, contactIndex.get(mid)?.kind);
-        contactIndex.set(mid, {
-          name: c.displayName || mid,
-          picturePath: c.picturePath ?? null,
-          kind,
-          muted: !!(c as { notificationDisabled?: boolean })
-            .notificationDisabled,
-        });
+        contactIndex.set(
+          mid,
+          contactProfile(mid, c, contactIndex.get(mid)?.kind),
+        );
       }
     } catch (e) {
       console.error("[contacts chunk]", e);
       for (const mid of slice) {
         try {
           const c = await client.base.talk.getContact({ mid });
-          contactIndex.set(mid, {
-            name: c.displayName || mid,
-            picturePath: c.picturePath ?? null,
-            kind: contactKind(c, contactIndex.get(mid)?.kind),
-            muted: !!(c as { notificationDisabled?: boolean })
-              .notificationDisabled,
-          });
+          contactIndex.set(
+            mid,
+            contactProfile(mid, c, contactIndex.get(mid)?.kind),
+          );
         } catch {
           /* bot/OA without contact entry */
         }
@@ -2240,6 +2304,7 @@ async function avatarPathFor(
 
 async function hydrateAvatars(
   chats: Pick<ChatRow, "mid" | "picturePath" | "avatarPath">[],
+  replace = false,
 ) {
   const currentClient = client;
   const gen = workGen;
@@ -2252,7 +2317,12 @@ async function hydrateAvatars(
   const need = chats.filter((c) => c.picturePath || c.avatarPath);
   await mapPool(need, AVATAR_CONCURRENCY, async (c) => {
     if (!active()) return;
-    const { path, refreshed } = await refreshAvatar(c.mid, c.picturePath);
+    const { path, refreshed } = await refreshAvatar(
+      c.mid,
+      c.picturePath,
+      replace,
+      replace,
+    );
     if (!active() || !path || (!refreshed && path === c.avatarPath)) return;
     const row = chatCache?.chats.find((x) => x.mid === c.mid);
     if (row && row.avatarPath !== path) {
@@ -2307,10 +2377,8 @@ async function resolveContactInfo(mid: string): Promise<{
     }
     const c = await client.base.talk.getContact({ mid });
     const info = {
-      name: c.displayName || mid,
-      picturePath: c.picturePath ?? null,
-      kind: mid.startsWith("c") ? "group" : contactKind(c, cached?.kind),
-      muted: !!(c as { notificationDisabled?: boolean }).notificationDisabled,
+      ...contactProfile(mid, c, cached?.kind),
+      ...(mid.startsWith("c") ? { kind: "group" as const } : {}),
     };
     contactIndex.set(mid, info);
     await saveDiskContacts();
@@ -2331,6 +2399,10 @@ async function upsertChatFromMessage(message: Json) {
   const [visible] = await unsends.mask(peer, [message]);
   if (!visible || visible.contentType === "UNSENT") return;
   message = visible;
+  if (
+    /^[cr]/.test(peer) &&
+    !await departedChats.admits(peer, !!chatEventOf(message))
+  ) return;
   const preview = previewLine(message);
   const activity = Number(message.createdTime ?? 0);
   if (!chatCache) chatCache = { at: Date.now(), chats: [] };
@@ -2339,18 +2411,17 @@ async function upsertChatFromMessage(message: Json) {
   let created = false;
   if (!row) {
     const info = await resolveContactInfo(peer);
-    row = {
-      mid: peer,
-      name: info.name,
-      kind: info.kind,
-      picturePath: info.picturePath,
-      avatarPath: await existingFile(join(avatarDir, `${peer}.jpg`)),
-      lastActivity: activity,
-      unread: 0,
+    row = messageChatRow(
+      peer,
+      info,
+      await existingFile(join(avatarDir, `${peer}.jpg`)),
+      activity,
       preview,
-    };
+    );
     created = true;
   } else {
+    // The UI reads a missing flag as "not muted".
+    row.muted ??= contactIndex.get(peer)?.muted ?? false;
     row.preview = preview;
     if (activity > row.lastActivity) row.lastActivity = activity;
     if (!row.name || row.name === peer) {

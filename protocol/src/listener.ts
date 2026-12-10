@@ -36,6 +36,10 @@ export type ListenerRuntime = {
     chatMid: string,
   ) => Promise<void>;
   upsertChatFromContact: (mid: string) => Promise<void>;
+  /** Re-read a contact LINE reports as changed. */
+  refreshContact?: (mid: string) => void;
+  /** Re-read this account's own profile. */
+  refreshSelf?: () => void;
   emitEvent: (event: string, payload?: Json) => void;
   handleReadReceipt: (operation: ReadOperation) => boolean;
 };
@@ -173,6 +177,16 @@ export function createListener(runtime: ListenerRuntime) {
         }
         if (runtime.handleReadReceipt(op)) {
           return;
+        } else if (type === "UPDATE_PROFILE" || type === "1") {
+          // This account's profile, edited on another device.
+          runtime.refreshSelf?.();
+        } else if (type === "UPDATE_CONTACT" || type === "49") {
+          // A contact this user edited, such as giving them an alias.
+          const mid = String(op.param1 ?? "");
+          if (mid.startsWith("u")) {
+            runtime.refreshMessageSender?.(mid);
+            runtime.refreshContact?.(mid);
+          }
         } else if (
           type.includes("ADD_CONTACT") ||
           type.includes("ACCEPT_CONTACT") ||
@@ -182,8 +196,11 @@ export function createListener(runtime: ListenerRuntime) {
           const mid = String(op.param1 ?? op.param2 ?? "");
           if (type === "NOTIFIED_UPDATE_PROFILE" && mid) {
             runtime.refreshMessageSender?.(mid);
+            // The cached profile is stale, so an upsert alone changes nothing.
+            runtime.refreshContact?.(mid);
+          } else if (mid) {
+            void upsertChatFromContact(mid);
           }
-          if (mid) void upsertChatFromContact(mid);
         }
       } catch (e) {
         console.error("[listen event]", e);

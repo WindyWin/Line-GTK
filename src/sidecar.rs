@@ -1109,6 +1109,34 @@ fn read_loop<R: std::io::Read>(
                                 .and_then(|v| v.as_i64())
                                 .unwrap_or(0),
                         },
+                        "chat_removed" => {
+                            let text = |key: &str| {
+                                resp.extra
+                                    .get(key)
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or_default()
+                                    .to_string()
+                            };
+                            ProtocolEvent::ChatRemoved {
+                                account_mid: text("accountMid"),
+                                chat_mid: text("chatMid"),
+                            }
+                        }
+                        "self_profile" => {
+                            let optional = |key: &str| {
+                                resp.extra
+                                    .get(key)
+                                    .and_then(|v| v.as_str())
+                                    .map(str::to_string)
+                            };
+                            ProtocolEvent::SelfProfile {
+                                mid: optional("mid").unwrap_or_default(),
+                                display_name: optional("displayName").unwrap_or_default(),
+                                status_message: optional("statusMessage").unwrap_or_default(),
+                                avatar_path: optional("avatarPath"),
+                                picture_url: optional("pictureUrl"),
+                            }
+                        }
                         "chat_mute" => ProtocolEvent::ChatMute {
                             mid: resp
                                 .extra

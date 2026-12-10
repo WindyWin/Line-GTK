@@ -1,6 +1,7 @@
 import type { Client } from "@evex/linejs";
 import { join } from "@std/path";
 import { atomicWriteJson } from "./storage.ts";
+import type { GroupChange } from "./groups.ts";
 
 type Json = Record<string, unknown>;
 export type ChatOperation = {
@@ -131,6 +132,12 @@ for (
     ]],
   ] as const
 ) for (const name of names) operations[name] = [kind, self];
+
+/** Which chat attribute an update operation changed. This user's own
+ * operations carry it in param2, other members' in param3. */
+function updatedAttribute(op: ChatOperation): string | undefined {
+  return operations[String(op.type)]?.[1] ? op.param2 : op.param3;
+}
 
 const user = (mid: unknown): mid is string =>
   typeof mid === "string" && /^u[a-zA-Z0-9_-]{1,128}$/.test(mid);
@@ -280,7 +287,7 @@ export function chatEventMessage(
     !definition || !user(selfMid) || !/^[cr][a-zA-Z0-9_-]{1,128}$/.test(chatMid)
   ) return null;
   const [operationKind, own] = definition;
-  const attribute = own ? op.param2 : op.param3;
+  const attribute = updatedAttribute(op);
   const kind = operationKind === "updated"
     ? attribute === "1"
       ? "renamed"
@@ -324,6 +331,9 @@ type Runtime = {
   selfMid: () => string;
   observeProfiles: (messages: Json[]) => void;
   emit: (event: string, payload: Json) => void;
+  groupChanged?: (chatMid: string, change: GroupChange) => void;
+  /** This account left the chat, or was removed from it. */
+  selfLeft?: (chatMid: string) => void;
 };
 export function createChatEvents(runtime: Runtime) {
   let owner = "";
@@ -389,6 +399,22 @@ export function createChatEvents(runtime: Runtime) {
       ].sort((a, b) => a.createdTime - b.createdTime).slice(-5000);
       observe(message);
       runtime.emit("chat_event", { accountMid: account, message });
+      // The operation carries no new value, so the cached one is now stale.
+      const { kind, actorMid, targetMids } = message.chatEvent;
+      if (
+        (kind === "left" && actorMid === account) ||
+        (kind === "removed" && targetMids.includes(account))
+      ) {
+        runtime.selfLeft?.(message.to);
+      } else if (
+        (kind === "joined" && actorMid === account) || kind === "created"
+      ) {
+        runtime.groupChanged?.(message.to, "joined");
+      } else if (kind === "renamed" || kind === "picture_changed") {
+        runtime.groupChanged?.(message.to, kind);
+      } else if (kind === "updated" && updatedAttribute(op) === "8") {
+        runtime.groupChanged?.(message.to, "notification_changed");
+      }
       await atomicWriteJson(
         join(runtime.directory, `events-${account}.json`),
         records,

@@ -20,6 +20,8 @@ pub(super) fn apply_chats(state: &AppState, mut chats: Vec<ChatInfo>, cached: bo
     if let Some(mid) = state.current_chat.borrow().as_deref()
         && let Some(chat) = state.chats.borrow().iter().find(|chat| chat.mid == mid)
     {
+        // The header is filled when a chat opens, so a rename must update it.
+        state.chat_title.set_text(&chat.name);
         update_mute_btn(state, chat.muted);
     }
     chat_filter::refresh(state);
@@ -224,6 +226,28 @@ pub(super) fn select_sidebar_chat(state: &AppState, mid: Option<&str>) {
     }
 }
 
+/// Drop a chat this account is no longer part of.
+pub(super) fn remove_chat(state: &AppState, mid: &str) {
+    let Some(pos) = state.chats.borrow().iter().position(|c| c.mid == mid) else {
+        return;
+    };
+    if state.current_chat.borrow().as_deref() == Some(mid) {
+        hidden_chats::close_open_chat(state);
+    }
+    if let Some(row) = state.chat_list.row_at_index(pos as i32) {
+        state.chat_list.remove(&row);
+    }
+    state.chats.borrow_mut().remove(pos);
+    state.chat_avatars.borrow_mut().remove(mid);
+    state.chat_previews.borrow_mut().remove(mid);
+    state.chat_unread_badges.borrow_mut().remove(mid);
+    if state.chats.borrow().is_empty() {
+        set_side_state(state, "empty", Some(&crate::i18n::t("no_chats")));
+    }
+    chat_filter::refresh(state);
+    refresh_tray_menu(state);
+}
+
 /// Ensure a sidebar row exists for this mid (first message from a new friend).
 pub(super) fn ensure_chat_visible(state: &AppState, chat: &ChatInfo) {
     if state.chats.borrow().iter().any(|c| c.mid == chat.mid) {
@@ -242,9 +266,16 @@ pub(super) fn upsert_chat_row(state: &AppState, chat: ChatInfo) {
             cur.contact_only = chat.contact_only;
             if !chat.name.is_empty() && chat.name != mid {
                 cur.name = chat.name.clone();
+                if state.current_chat.borrow().as_deref() == Some(mid.as_str()) {
+                    state.chat_title.set_text(&cur.name);
+                }
             }
             if !chat.kind.is_empty() {
                 cur.kind = chat.kind.clone();
+            }
+            cur.muted = chat.muted;
+            if state.current_chat.borrow().as_deref() == Some(mid.as_str()) {
+                update_mute_btn(state, cur.muted);
             }
             if !chat.preview.is_empty() {
                 cur.preview = chat.preview.clone();
