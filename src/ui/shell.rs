@@ -493,6 +493,7 @@ pub fn build_shell_page() -> ShellWidgets {
         .label(crate::i18n::t("loading_messages"))
         .css_classes(["line-secondary-text"])
         .build();
+    msg_loading.add_css_class("line-wallpaper-note");
     msg_loading.append(&msg_spinner);
     msg_loading.append(&msg_load_label);
 
@@ -508,6 +509,8 @@ pub fn build_shell_page() -> ShellWidgets {
         .justify(gtk::Justification::Center)
         .build();
 
+    msg_idle.add_css_class("line-wallpaper-note");
+    msg_empty.add_css_class("line-wallpaper-note");
     msg_stack.add_named(&msg_idle, Some("idle"));
     msg_stack.add_named(&msg_loading, Some("loading"));
     msg_stack.add_named(&message_scroll, Some("list"));
@@ -723,7 +726,7 @@ pub fn build_shell_page() -> ShellWidgets {
     sticker_popover.set_parent(&sticker_btn);
 
     conversation.append(&chat_bar);
-    conversation.append(&msg_stack);
+    conversation.append(&super::theme::backgrounds::viewport(&msg_stack));
     conversation.append(&jump_banner);
     conversation.append(&upload_revealer);
     let reply_title = gtk::Label::builder()

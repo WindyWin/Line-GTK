@@ -1357,3 +1357,92 @@ fn fixture_navigation_does_not_repin_and_offline_jump_terminates() {
         "offline missing target must terminate navigation"
     );
 }
+
+#[test]
+#[ignore = "requires an isolated GTK display and fixture sidecar"]
+fn fixture_custom_backgrounds_older_history_anchor() {
+    let (state, root) = fixture_state("background-history-anchor");
+    state.stack.set_visible_child_name("shell");
+    state.msg_stack.set_visible_child_name("list");
+    *state.current_chat.borrow_mut() = Some("c-fixture".into());
+    *state.session_ready.borrow_mut() = true;
+    for id in 201..=400 {
+        append_message(
+            &state,
+            &serde_json::from_value(message_json(id)).unwrap(),
+            false,
+        );
+    }
+    state.window.present();
+    settle();
+    *state.stick_bottom.borrow_mut() = false;
+    let adj = state.message_scroll.vadjustment();
+    adj.set_value(adj.page_size() * 2.0);
+    settle();
+    let source = root.join("wallpaper.png");
+    image::RgbImage::from_pixel(320, 180, image::Rgb([120, 170, 210]))
+        .save(&source)
+        .unwrap();
+    let asset = crate::theme::backgrounds::import(&state.data_dir, &source).unwrap();
+    let background = crate::theme::Background::Image {
+        asset,
+        fit: crate::theme::Fit::Cover,
+        dim: 20,
+    };
+    let backgrounds = crate::theme::Backgrounds {
+        light: background.clone(),
+        dark: background,
+    };
+    let anchor = || {
+        state
+            .message_rows
+            .borrow()
+            .values()
+            .filter_map(|row| {
+                let rect = row.compute_bounds(&state.message_scroll)?;
+                (row.is_mapped() && rect.y() >= 0.0 && rect.y() < adj.page_size() as f32)
+                    .then(|| (row.clone(), rect.y()))
+            })
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))
+            .unwrap()
+    };
+    let (row, before) = anchor();
+    let upper = adj.upper();
+    super::theme::backgrounds::apply(&backgrounds);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !super::theme::backgrounds::loaded() && Instant::now() < deadline {
+        settle();
+    }
+    assert!(super::theme::backgrounds::loaded());
+    assert!((row.compute_bounds(&state.message_scroll).unwrap().y() - before).abs() < 2.0);
+    assert_eq!(
+        adj.upper(),
+        upper,
+        "wallpaper must not measure as message content"
+    );
+    apply_older(
+        &state,
+        (151..201)
+            .map(|id| serde_json::from_value(message_json(id)).unwrap())
+            .collect(),
+        true,
+    );
+    settle();
+    assert!(
+        (row.compute_bounds(&state.message_scroll).unwrap().y() - before).abs() < 2.0,
+        "loading older messages shifted the anchor"
+    );
+    assert_eq!(state.message_list.message_count(), WINDOW_MAX);
+    let (row, before) = anchor();
+    state.window.set_default_size(820, 680);
+    settle();
+    assert!(
+        (row.compute_bounds(&state.message_scroll).unwrap().y() - before).abs() < 2.0,
+        "resizing shifted the reading anchor"
+    );
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("docs/screenshots/custom-backgrounds");
+    std::fs::create_dir_all(&path).unwrap();
+    screenshot(&state.window, &path.join("older-history-resized.png"));
+    state.window.destroy();
+}

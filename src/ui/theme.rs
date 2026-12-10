@@ -2,6 +2,7 @@
 use crate::config::AppConfig;
 use crate::theme::{AppearanceMode, CustomColors};
 use gtk::prelude::*;
+pub mod backgrounds;
 mod inline;
 mod palette;
 use gtk::CssProvider;
@@ -57,6 +58,7 @@ pub fn apply(config: &AppConfig) {
     let _resolved = crate::theme::resolve(&config.theme_set_id);
     load_base();
     apply_colors(&config.custom_colors);
+    backgrounds::apply(&config.chat_backgrounds);
     apply_theme(&config.theme);
     apply_font(&config.font_family, config.font_scale);
     apply_animations(config.animations);
@@ -88,6 +90,7 @@ pub fn apply_colors(colors: &CustomColors) {
         libadwaita::StyleManager::default().connect_notify_local(None, |_, property| {
             if matches!(property.name(), "dark" | "high-contrast") {
                 refresh_colors();
+                backgrounds::refresh();
             }
         });
     }

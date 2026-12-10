@@ -756,3 +756,15 @@
             border-radius: 8px;
         }
         
+/* Backplates draw outside allocation so wallpaper cannot change row measurements. */
+.line-wallpaper-active .line-msg-time,
+.line-wallpaper-active .line-msg-status,
+.line-wallpaper-active .line-message-sender,
+.line-wallpaper-active .line-wallpaper-note,
+.line-wallpaper-active .line-history-sentinel {
+    color: @window_fg_color;
+    background-color: @window_bg_color;
+    box-shadow: 0 0 0 2px @window_bg_color;
+    border-radius: 3px;
+    opacity: 1;
+}

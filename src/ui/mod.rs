@@ -142,6 +142,7 @@ fn build_ui(
     shell::load_css();
     register_app_icons(&repo_root);
     let config = Rc::new(RefCell::new(AppConfig::load(&data_dir)));
+    theme::backgrounds::configure(&data_dir);
     theme::apply(&config.borrow());
 
     let sidecar = Rc::new(Sidecar::spawn(&repo_root, &data_dir)?);

@@ -99,3 +99,6 @@ mod tests {
 
 mod colors;
 pub use colors::{Color, CustomColors, Palette, Role, deserialize_custom_colors};
+
+pub mod backgrounds;
+pub use backgrounds::{Background, Backgrounds, Fit};

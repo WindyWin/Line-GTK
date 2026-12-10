@@ -69,6 +69,7 @@ pub struct AppConfig {
     /// Personal semantic overrides, independent of appearance mode.
     #[serde(deserialize_with = "crate::theme::deserialize_custom_colors")]
     pub custom_colors: crate::theme::CustomColors,
+    pub chat_backgrounds: crate::theme::Backgrounds,
     pub language: String, // vi | en | th | ja
     pub font_scale: f64,  // UI scale 0.60 .. 1.40 (1.0 = 100%)
     /// Any installed font family name, e.g. "Noto Sans", "Inter", "Sarasa Gothic"
@@ -153,6 +154,7 @@ impl Default for AppConfig {
             theme: "system".into(),
             theme_set_id: crate::theme::DEFAULT_THEME_ID.into(),
             custom_colors: crate::theme::CustomColors::default(),
+            chat_backgrounds: crate::theme::Backgrounds::default(),
             language: "vi".into(),
             font_scale: 1.0,
             font_family: default_font_family("vi").into(),
@@ -501,6 +503,19 @@ impl AppConfig {
         let previous = std::mem::replace(&mut self.custom_colors, colors);
         if let Err(error) = self.save_atomic(data_dir) {
             self.custom_colors = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn set_chat_backgrounds(
+        &mut self,
+        data_dir: &Path,
+        backgrounds: crate::theme::Backgrounds,
+    ) -> std::io::Result<()> {
+        let previous = std::mem::replace(&mut self.chat_backgrounds, backgrounds);
+        if let Err(error) = self.save_atomic(data_dir) {
+            self.chat_backgrounds = previous;
             return Err(error);
         }
         Ok(())
@@ -950,6 +965,52 @@ mod tests {
         }
     }
 
+    #[test]
+    fn backgrounds_preserve_preferences_and_rollback_failed_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = AppConfig {
+            theme: "dark".into(),
+            language: "ja".into(),
+            font_scale: 1.25,
+            animations: false,
+            ..AppConfig::default()
+        };
+        let backgrounds=serde_json::from_value(serde_json::json!({"light":{"kind":"solid","color":"#123456"},"dark":{"kind":"image","asset":"wallpaper-test.png","fit":"tile","dim":200}})).unwrap();
+        config
+            .set_chat_backgrounds(dir.path(), backgrounds)
+            .unwrap();
+        let loaded = AppConfig::load(dir.path());
+        assert_eq!(loaded.theme, "dark");
+        assert_eq!(loaded.language, "ja");
+        assert_eq!(loaded.font_scale, 1.25);
+        assert!(!loaded.animations);
+        assert!(matches!(
+            loaded.chat_backgrounds.dark,
+            crate::theme::Background::Image { dim: 100, .. }
+        ));
+        fs::create_dir(dir.path().join(".settings.json.tmp")).unwrap();
+        let before = config.chat_backgrounds.clone();
+        assert!(
+            config
+                .set_chat_backgrounds(dir.path(), crate::theme::Backgrounds::default())
+                .is_err()
+        );
+        assert_eq!(config.chat_backgrounds, before);
+        assert_eq!(
+            AppConfig::load(dir.path()).chat_backgrounds,
+            loaded.chat_backgrounds
+        );
+        let recovered:AppConfig=serde_json::from_value(serde_json::json!({"language":"ja","font_scale":1.25,"chat_backgrounds":{"light":{"kind":"image","asset":"../escape"},"dark":{"kind":"solid","color":"#112233"}}})).unwrap();
+        assert_eq!(recovered.language, "ja");
+        assert_eq!(
+            recovered.chat_backgrounds.light,
+            crate::theme::Background::Default
+        );
+        assert!(matches!(
+            recovered.chat_backgrounds.dark,
+            crate::theme::Background::Solid { .. }
+        ));
+    }
     #[test]
     fn custom_colors_save_only_palettes_and_roll_back_on_failure() {
         let dir = tempfile::tempdir().unwrap();

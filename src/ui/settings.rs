@@ -1,4 +1,5 @@
 pub(in crate::ui) mod appearance;
+pub(in crate::ui) mod backgrounds;
 mod storage;
 
 use super::theme::{apply_animations, apply_font, apply_theme};
@@ -95,6 +96,23 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
         });
     }
     look.add(&colors);
+    let backgrounds = libadwaita::ActionRow::builder()
+        .title(i18n::t("chat_backgrounds"))
+        .subtitle(i18n::t("background_settings_subtitle"))
+        .activatable(true)
+        .build();
+    backgrounds.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    {
+        let config = deps.config.clone();
+        let data_dir = deps.data_dir.clone();
+        let parent = win.downgrade();
+        backgrounds.connect_activated(move |_| {
+            if let Some(parent) = parent.upgrade() {
+                backgrounds::open(&parent, config.clone(), data_dir.clone());
+            }
+        });
+    }
+    look.add(&backgrounds);
 
     let lang_row = libadwaita::ComboRow::builder()
         .title(i18n::t("language"))
