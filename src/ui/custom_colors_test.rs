@@ -305,7 +305,10 @@ fn fixture_custom_colors_editor_transactions_and_live_windows() {
     screenshot(&window, &pictures.join("editor-contrast-420.png"));
     field(&window, "on_incoming", "#ffffff");
     // Save only the palettes; unrelated settings changed while open survive.
-    state.config.borrow_mut().font_family = "Noto Sans".into();
+    state
+        .config
+        .borrow_mut()
+        .set_font_selection(crate::config::FontSelection::Installed, "Noto Sans");
     state.config.borrow_mut().font_scale = 1.15;
     state.config.borrow_mut().theme = "system".into();
     click(&window, "apply");

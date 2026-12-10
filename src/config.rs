@@ -4,7 +4,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-fn default_font_family(language: &str) -> &'static str {
+pub fn default_font_family(language: &str) -> &'static str {
     match language {
         "ja" => "Noto Sans CJK JP",
         "th" => "Noto Sans Thai",
@@ -40,6 +40,23 @@ pub fn next_message_cache_limit(current: u32) -> u32 {
         .unwrap_or(0)
 }
 
+fn deserialize_font_selection<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<FontSelection>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    // Damaged/future typography fields must not discard unrelated settings.
+    Ok(serde_json::from_value(value).ok())
+}
+
+/// `None` in older settings is migrated using the former default-font behavior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FontSelection {
+    Automatic,
+    System,
+    Installed,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
@@ -71,10 +88,14 @@ pub struct AppConfig {
     pub custom_colors: crate::theme::CustomColors,
     pub chat_backgrounds: crate::theme::Backgrounds,
     pub language: String, // vi | en | th | ja
-    pub font_scale: f64,  // UI scale 0.60 .. 1.40 (1.0 = 100%)
+    pub font_scale: f64,  // Text scale 0.60 .. 1.40 (1.0 = 100%)
     /// Any installed font family name, e.g. "Noto Sans", "Inter", "Sarasa Gothic"
     #[serde(default = "legacy_font_family")]
     pub font_family: String,
+    /// Separate intent from the family name: an explicitly selected default
+    /// family must survive language changes and settings reloads.
+    #[serde(default, deserialize_with = "deserialize_font_selection")]
+    pub font_selection: Option<FontSelection>,
     /// UI motion: page crossfades, message enter, hover easing. Off = instant.
     pub animations: bool,
     /// Cache retention: smart | day | week | month | forever
@@ -158,6 +179,7 @@ impl Default for AppConfig {
             language: "vi".into(),
             font_scale: 1.0,
             font_family: default_font_family("vi").into(),
+            font_selection: None,
             animations: true,
             cache_retention: "smart".into(),
             avatar_refresh_hours: DEFAULT_AVATAR_REFRESH_HOURS,
@@ -462,13 +484,67 @@ impl AppConfig {
         Ok(())
     }
 
-    pub fn set_language(&mut self, language: &str) {
-        // 標準フォントだけを言語に合わせる。利用者が指定したフォントは維持する。
-        let previous_default = default_font_family(&self.language);
-        if self.font_family == previous_default {
-            self.font_family = default_font_family(language).into();
+    pub fn font_selection(&self) -> FontSelection {
+        self.font_selection.unwrap_or_else(|| {
+            if self.font_family.is_empty() {
+                FontSelection::System
+            } else if self.font_family == default_font_family(&self.language)
+                || self.font_family == legacy_font_family()
+            {
+                FontSelection::Automatic
+            } else {
+                FontSelection::Installed
+            }
+        })
+    }
+
+    pub fn effective_font_family(&self) -> &str {
+        match self.font_selection() {
+            FontSelection::Automatic => default_font_family(&self.language),
+            FontSelection::System => "",
+            FontSelection::Installed => &self.font_family,
         }
+    }
+
+    pub fn set_font_selection(&mut self, selection: FontSelection, family: &str) {
+        self.font_selection = Some(selection);
+        self.font_family = match selection {
+            FontSelection::Automatic => default_font_family(&self.language).into(),
+            FontSelection::System => String::new(),
+            FontSelection::Installed => family.trim().into(),
+        };
+    }
+
+    pub fn set_font(
+        &mut self,
+        data_dir: &Path,
+        selection: FontSelection,
+        family: &str,
+    ) -> std::io::Result<()> {
+        let previous = (self.font_selection, self.font_family.clone());
+        self.set_font_selection(selection, family);
+        if let Err(error) = self.save_atomic(data_dir) {
+            (self.font_selection, self.font_family) = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn set_text_scale(&mut self, data_dir: &Path, scale: f64) -> std::io::Result<()> {
+        let previous = self.font_scale;
+        self.font_scale = finite_or(scale, 1.0).clamp(0.60, 1.40);
+        if let Err(error) = self.save_atomic(data_dir) {
+            self.font_scale = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn set_language(&mut self, language: &str) {
+        let selection = self.font_selection();
         self.language = language.into();
+        let family = self.font_family.clone();
+        self.set_font_selection(selection, &family);
     }
 
     pub fn path(data_dir: &std::path::Path) -> PathBuf {
@@ -558,10 +634,9 @@ impl AppConfig {
         if !matches!(self.language.as_str(), "vi" | "en" | "th" | "ja") {
             self.language = "vi".into();
         }
-        // Older versions used the Thai default for Vietnamese and English too.
-        if self.font_family == legacy_font_family() {
-            self.font_family = default_font_family(&self.language).into();
-        }
+        let selection = self.font_selection();
+        let family = self.font_family.clone();
+        self.set_font_selection(selection, &family);
         if !matches!(
             self.cache_retention.as_str(),
             "smart" | "day" | "week" | "month" | "forever"
@@ -1052,6 +1127,74 @@ mod tests {
     }
 
     #[test]
+    fn typography_saves_are_atomic_and_restore_failed_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = AppConfig::default();
+        config
+            .set_font(dir.path(), FontSelection::Installed, "Noto Sans")
+            .unwrap();
+        config.set_text_scale(dir.path(), 1.4).unwrap();
+        let restored = AppConfig::load(dir.path());
+        assert_eq!(restored.font_selection(), FontSelection::Installed);
+        assert_eq!(restored.font_scale, 1.4);
+        let blocked = dir.path().join("blocked");
+        std::fs::write(&blocked, "not a directory").unwrap();
+        assert!(
+            config
+                .set_font(&blocked, FontSelection::System, "")
+                .is_err()
+        );
+        assert_eq!(config.font_family, "Noto Sans");
+        assert_eq!(config.font_selection(), FontSelection::Installed);
+        assert!(config.set_text_scale(&blocked, 0.6).is_err());
+        assert_eq!(config.font_scale, 1.4);
+        assert_eq!(AppConfig::load(dir.path()).font_scale, 1.4);
+    }
+
+    #[test]
+    fn explicit_default_fonts_survive_language_changes_and_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        for (language, family) in [
+            ("vi", "Noto Sans"),
+            ("th", "Noto Sans Thai"),
+            ("ja", "Noto Sans CJK JP"),
+        ] {
+            let mut config = AppConfig::default();
+            config.set_language(language);
+            config.set_font_selection(FontSelection::Installed, family);
+            config.set_language("en");
+            config.normalize();
+            config.save_atomic(dir.path()).unwrap();
+            let restored = AppConfig::load(dir.path());
+            assert_eq!(restored.font_selection(), FontSelection::Installed);
+            assert_eq!(restored.effective_font_family(), family);
+        }
+        let mut config = AppConfig::default();
+        config.set_font_selection(FontSelection::Automatic, "");
+        config.set_language("ja");
+        assert_eq!(config.effective_font_family(), "Noto Sans CJK JP");
+        config.set_font_selection(FontSelection::System, "");
+        config.set_language("th");
+        assert_eq!(config.effective_font_family(), "");
+    }
+
+    #[test]
+    fn malformed_font_selection_preserves_other_settings_and_infers_legacy_intent() {
+        for selection in [
+            serde_json::json!("future"),
+            serde_json::json!(42),
+            serde_json::json!({"invalid":true}),
+        ] {
+            let mut config: AppConfig = serde_json::from_value(serde_json::json!({"font_selection": selection, "font_family": "Inter", "theme": "dark", "language": "ja", "font_scale": 1.25})).unwrap();
+            config.normalize();
+            assert_eq!(config.font_selection(), FontSelection::Installed);
+            assert_eq!(config.effective_font_family(), "Inter");
+            assert_eq!(config.theme, "dark");
+            assert_eq!(config.font_scale, 1.25);
+        }
+    }
+
+    #[test]
     fn japanese_font_follows_language_and_preserves_custom_fonts() {
         let mut cfg = AppConfig::default();
         cfg.set_language("ja");
@@ -1059,6 +1202,7 @@ mod tests {
         cfg.set_language("th");
         assert_eq!(cfg.font_family, "Noto Sans Thai");
         for family in ["Sarasa Gothic J", ""] {
+            cfg.font_selection = None;
             cfg.font_family = family.into();
             cfg.set_language("ja");
             cfg.normalize();
@@ -1102,6 +1246,7 @@ mod tests {
             }
         }
         for font in ["Inter", ""] {
+            cfg.font_selection = None;
             cfg.font_family = font.into();
             cfg.set_language("vi");
             cfg.normalize();

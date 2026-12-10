@@ -201,6 +201,30 @@ impl VirtualMessageList {
             .margin_bottom(8)
             .single_click_activate(false)
             .build();
+        // Weak references let closed conversations and their message stores go.
+        let (weak_view, weak_store) = (view.downgrade(), store.downgrade());
+        super::theme::observe_fonts(move |before| {
+            let (Some(view), Some(store)) = (weak_view.upgrade(), weak_store.upgrade()) else {
+                return false;
+            };
+            if before {
+                Self::anchor_view(&view, &store, 0, store.n_items() as usize);
+            } else {
+                // Owned offscreen rows are not parented until bound by GTK. Mark
+                // every row dirty as well as the viewport, without rebuilding the
+                // model or losing selection, message ids, or composer state.
+                for index in 0..store.n_items() {
+                    if let Some(item) = store
+                        .item(index)
+                        .and_downcast::<gtk::glib::BoxedAnyObject>()
+                    {
+                        item.borrow::<gtk::Widget>().queue_resize();
+                    }
+                }
+                view.queue_resize();
+            }
+            true
+        });
         Self {
             view,
             store,
@@ -429,20 +453,28 @@ impl VirtualMessageList {
     /// adding or removing rows outside the viewport. It never moves the view: GTK
     /// computes no scroll for a row that is already fully visible.
     pub fn anchor_on_visible_row(&self) {
-        let height = self.view.height() as f32;
-        let (first, end) = (self.first_real(), self.end_real());
+        Self::anchor_view(&self.view, &self.store, self.first_real(), self.end_real());
+    }
+
+    fn anchor_view(view: &gtk::ListView, store: &gtk::gio::ListStore, first: usize, end: usize) {
+        let height = view.height() as f32;
         let rows = (first..end).filter_map(|index| {
-            // A landing page can delete the day separator it continues.
-            let row = self
-                .item_at(index as u32)
-                .filter(|row| row.is_mapped() && !row.has_css_class("line-day-sep-row"))?;
-            // GTK scrolls the list item, which also includes the row's CSS margins.
-            let rect = row.parent()?.compute_bounds(&self.view)?;
+            let item = store
+                .item(index as u32)?
+                .downcast::<gtk::glib::BoxedAnyObject>()
+                .ok()?;
+            let row = item.borrow::<gtk::Widget>();
+            if !row.is_mapped()
+                || row.has_css_class("line-day-sep-row")
+                || row.has_css_class("line-history-sentinel")
+            {
+                return None;
+            }
+            let rect = row.parent()?.compute_bounds(view)?;
             Some((index, rect.y(), rect.y() + rect.height()))
         });
         if let Some(index) = first_fully_visible(rows, height) {
-            self.view
-                .scroll_to(index as u32, gtk::ListScrollFlags::NONE, None);
+            view.scroll_to(index as u32, gtk::ListScrollFlags::NONE, None);
         }
     }
 

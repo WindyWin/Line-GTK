@@ -5,6 +5,7 @@ use gtk::prelude::*;
 pub mod backgrounds;
 mod inline;
 mod palette;
+pub mod typography;
 use gtk::CssProvider;
 use inline::InlineText;
 use std::cell::RefCell;
@@ -26,6 +27,9 @@ struct Runtime {
     inline: Vec<InlineText>,
     font: Option<CssProvider>,
     motion: Option<CssProvider>,
+    font_observers: Vec<Box<dyn Fn(bool) -> bool>>,
+    font_preference: Option<(String, f64)>,
+    font_settings_observing: bool,
 }
 
 thread_local! {
@@ -60,7 +64,7 @@ pub fn apply(config: &AppConfig) {
     apply_colors(&config.custom_colors);
     backgrounds::apply(&config.chat_backgrounds);
     apply_theme(&config.theme);
-    apply_font(&config.font_family, config.font_scale);
+    apply_font(config.effective_font_family(), config.font_scale);
     apply_animations(config.animations);
 }
 
@@ -134,24 +138,39 @@ pub fn bind_inline_tag(tag: &gtk::TextTag, widget: &impl IsA<gtk::Widget>) {
     });
 }
 
+/// Register a weakly-owned observer. `true` prepares the current viewport before
+/// CSS changes; `false` invalidates cached measurements afterwards. Dead lists
+/// are removed on the next application.
+pub(super) fn observe_fonts(observer: impl Fn(bool) -> bool + 'static) {
+    RUNTIME.with_borrow_mut(|runtime| runtime.font_observers.push(Box::new(observer)));
+}
+
 pub fn apply_font(family: &str, scale: f64) {
-    let scale = scale.clamp(0.60, 1.40);
-    let family = family.trim();
-    let size = 11.0 * scale;
-    let css = if family.is_empty() {
-        format!(
-            ".line-shell, .line-shell label, .line-shell entry, .line-shell textview, .line-shell textview text {{ font-size: {size}pt; }}"
-        )
-    } else {
-        let escaped = family.replace('\\', "\\\\").replace('"', "\\\"");
-        format!(
-            ".line-shell, .line-shell label, .line-shell entry, .line-shell textview, .line-shell textview text {{ font-family: \"{escaped}\", \"Noto Sans\", sans-serif; font-size: {size}pt; }}"
-        )
-    };
+    let css = typography::css(family, scale);
+    RUNTIME.with_borrow_mut(|runtime| runtime.font_preference = Some((family.into(), scale)));
+    if gtk::is_initialized_main_thread()
+        && let Some(settings) = gtk::Settings::default()
+    {
+        let observe = RUNTIME.with_borrow_mut(|runtime| {
+            let observe = !runtime.font_settings_observing;
+            runtime.font_settings_observing = true;
+            observe
+        });
+        if observe {
+            settings.connect_gtk_font_name_notify(|_| {
+                let preference = RUNTIME.with_borrow(|runtime| runtime.font_preference.clone());
+                if let Some((family, scale)) = preference {
+                    apply_font(&family, scale);
+                }
+            });
+        }
+    }
     RUNTIME.with_borrow_mut(|runtime| {
+        runtime.font_observers.retain(|observer| observer(true));
         if let Some(provider) = provider(&mut runtime.font, FONT_PRIORITY) {
             provider.load_from_string(&css);
         }
+        runtime.font_observers.retain(|observer| observer(false));
     });
 }
 

@@ -1,6 +1,6 @@
 # Custom theme sets: implementation plan
 
-Status: foundation implemented on 2026-12-08; custom colors (milestone 2) implemented and validated in the isolated `feat/custom-theme-colors` worktree on 2026-12-09. Chat backgrounds (milestone 3) are implemented and validated in the isolated `feat/custom-theme-backgrounds` worktree; later milestones remain proposed. See [theme-foundation.md](theme-foundation.md), [theme-colors.md](theme-colors.md), and [theme-backgrounds.md](theme-backgrounds.md) for scope, validation, screenshots, and remaining limits.
+Status: foundation implemented on 2026-12-08; custom colors (milestone 2) implemented and validated in the isolated `feat/custom-theme-colors` worktree on 2026-12-09. Chat backgrounds (milestone 3) are implemented and validated in the isolated `feat/custom-theme-backgrounds` worktree. Typography (milestone 4) is implemented and validated in the isolated `feat/custom-theme-fonts` worktree; later milestones remain proposed. See [theme-foundation.md](theme-foundation.md), [theme-colors.md](theme-colors.md), [theme-backgrounds.md](theme-backgrounds.md), and [theme-fonts.md](theme-fonts.md) for scope, validation, screenshots, and remaining limits.
 
 Build customization step by step, ending with named, reusable sets containing colors, backgrounds, fonts, and interface icons. Each milestone below should be independently reviewable.
 
@@ -10,7 +10,7 @@ Build customization step by step, ending with named, reusable sets containing co
 | --- | --- | --- |
 | Appearance mode | `src/config.rs::apply_theme` sets Libadwaita System/Dark/Light. `src/ui/settings.rs` saves changes immediately. | No custom palette or theme identity. Keep mode separate from theme-set selection. |
 | Colors and layout | `src/ui/shell.rs::load_css` contains the application CSS. Most colors use Adwaita named colors; conversation background is an accent-tinted gradient; outgoing bubbles mix accent and window colors. | No app-owned semantic palette. Some surfaces have literal colors; drawing swatches have intentional content colors. |
-| Fonts | `font_family`, `font_scale`, language-aware defaults, and a reusable CSS provider already exist in `src/config.rs`. Settings accepts a family name and 60–140% scale. | Font selectors are scoped to `.line-shell`; settings, login, and separate windows need an explicit coverage policy. Broad label font sizes can also override text hierarchy. The “UI scale” changes font size, not all dimensions. |
+| Fonts | Searchable installed-family chooser, Automatic/System choices, multilingual sample, missing-font feedback, and independent 60–140% text scale. `.line-theme` windows and their popovers share typography while preserving text hierarchy. | Bundled fonts and separate message fonts remain outside this milestone. |
 | Icons | `src/ui/mod.rs::register_app_icons` registers bundled search paths. Widgets use icon-name strings. The working tree includes seven custom composer SVGs in `assets/icons/conversation/`. | No semantic icon registry, user overrides, or live replacement mechanism. |
 | Backgrounds | Conversation gradient plus transparent message list/scroll surfaces. | No wallpaper model, picker, storage, or rendering settings. |
 | Persistence | `AppConfig` reads `settings.json`, normalizes values, and has atomic saving internally. | No theme manifests, asset ownership, migration, or recoverable theme application. Current appearance handlers call a save method that only logs failures. |
@@ -86,13 +86,13 @@ Implemented: independent variants, owned bounded static images, JPEG orientation
 
 ### 4. Typography
 
-- [ ] Replace free-text-only entry with an installed-font chooser and multilingual sample; retain automatic/system selection.
-- [ ] Apply typography consistently across app-owned windows while preserving heading, caption, and monospace distinctions.
-- [ ] Label the existing scale accurately as text scale, unless a separate full-layout scaling implementation is intentionally added.
-- [ ] Preserve Vietnamese, Thai, Japanese, and emoji fallback behavior; show missing-font fallback clearly.
-- [ ] Verify that runtime font changes invalidate message measurements and preserve a sensible visible-message anchor in the virtual list.
+- [x] Replace free-text-only entry with an installed-font chooser and multilingual sample; retain automatic/system selection.
+- [x] Apply typography consistently across app-owned windows while preserving heading, caption, and monospace distinctions.
+- [x] Label the existing scale accurately as text scale, unless a separate full-layout scaling implementation is intentionally added.
+- [x] Preserve Vietnamese, Thai, Japanese, and emoji fallback behavior; show missing-font fallback clearly.
+- [x] Verify that runtime font changes invalidate message measurements and preserve a sensible visible-message anchor in the virtual list.
 
-Done when multilingual messages, menus, settings, and narrow layouts remain usable at both scale limits, with no overlapping or clipped controls.
+Implemented: explicit selection intent survives language changes and reload; inherited typography covers app-owned windows and popovers without erasing headings, captions, or monospace. Atomic saves restore failed changes. Isolated GTK fixtures cover four-language 420px settings at both limits, live menus/auxiliary windows, desktop font-size updates, and multilingual virtual-list measurement/reading anchors. See [theme-fonts.md](theme-fonts.md) for validation, screenshots, migration details, and limits.
 
 ### 5. Custom interface icons
 

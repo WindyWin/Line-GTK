@@ -25,7 +25,7 @@ The first theme milestone moves styling ownership into `src/ui/theme.rs` while p
 | Calls | `.line-call-*`, `call_window.rs` | Audit deliberate dark surface styling and dynamic mute/deafen icons |
 | Media/editor | Video, gallery, drawing, sticker editor selectors | Preserve content colors and drawing swatches; theme control surfaces separately |
 
-Fonts still target the original `.line-shell` selectors; broadening coverage and preserving heading/caption hierarchy belong to the typography milestone. Motion still uses the existing `.line-anim` gates and preference.
+Typography milestone 4 now targets `.line-theme` windows and their popover roots, with inherited heading/caption/monospace distinctions. See [theme-fonts.md](theme-fonts.md). Motion still uses the existing `.line-anim` gates and preference.
 
 Icon registration remains in `ui/mod.rs`. Composer icons are bundled in `assets/icons/conversation/`; most other controls use system symbolic names. Dynamic icon changes also occur in `chats.rs`, `chat_filter.rs`, `messages.rs`, `video.rs`, and `call_window.rs`. The later registry must cover state changes as well as initial construction. App/tray identity, avatars, reactions, and message artwork are separate from interface icon replacement.
 

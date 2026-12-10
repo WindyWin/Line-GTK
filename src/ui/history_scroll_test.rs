@@ -610,3 +610,97 @@ fn fixture_custom_backgrounds_frames_hold_older_page() {
     assert_eq!(state.message_list.message_count(), WINDOW_MAX);
     close(state, root);
 }
+
+#[test]
+#[ignore = "requires an isolated GTK display and fixture sidecar"]
+fn fixture_typography_runtime_preserves_reading_anchor_and_remeasures() {
+    let (state, _) = fixture_state("typography-anchor");
+    state.stack.set_visible_child_name("shell");
+    state.msg_stack.set_visible_child_name("list");
+    *state.current_chat.borrow_mut() = Some("c-fixture".into());
+    *state.session_ready.borrow_mut() = true;
+    state.config.borrow_mut().animations = false;
+    super::super::theme::apply(&state.config.borrow());
+    for id in 201..=400 {
+        let mut value = message_json(id);
+        value["text"] = serde_json::json!(format!(
+            "Message {id}: Tiếng Việt có dấu / ภาษาไทย / 日本語のメッセージ 👋. This longer multilingual line wraps when the text size changes."
+        ));
+        append_message(&state, &serde_json::from_value(value).unwrap(), false);
+    }
+    state.composer.buffer().set_text("Keep this draft 👋");
+    state.window.present();
+    settle();
+    *state.stick_bottom.borrow_mut() = false;
+    let adjustment = state.message_scroll.vadjustment();
+    adjustment.set_value(adjustment.page_size() * 3.0);
+    settle();
+    let ids = state.message_list.message_ids();
+    let mut upper = adjustment.upper();
+    for (family, scale) in [
+        ("Noto Sans", 1.4),
+        ("Noto Sans Thai", 0.6),
+        ("Missing Font Family Fixture", 1.4),
+        ("", 1.0),
+    ] {
+        let before = visible_rows(&state);
+        let anchor = before
+            .iter()
+            .find(|row| row.top >= 0.0 && row.bottom <= adjustment.page_size() as f32)
+            .unwrap()
+            .clone();
+        let row = state.message_rows.borrow().get(&anchor.id).unwrap().clone();
+        let old_height = row.height();
+        super::super::theme::apply_font(family, scale);
+        settle();
+        let after = visible_rows(&state);
+        assert!(
+            after.iter().any(|row| row.id == anchor.id),
+            "reading anchor {} disappeared: {after:?}",
+            anchor.id
+        );
+        let new_height = row.height();
+        assert_ne!(
+            new_height, old_height,
+            "font change must invalidate message measurements"
+        );
+        assert_ne!(adjustment.upper(), upper);
+        upper = adjustment.upper();
+        assert_eq!(state.message_list.message_ids(), ids);
+        assert_eq!(
+            state.composer.buffer().text(
+                &state.composer.buffer().start_iter(),
+                &state.composer.buffer().end_iter(),
+                false
+            ),
+            "Keep this draft 👋"
+        );
+    }
+    // Revisit distant, previously offscreen rows; their wrapping must also update.
+    state.message_list.scroll_to_message("350");
+    settle();
+    let row = state.message_rows.borrow().get("350").unwrap().clone();
+    let old_height = row.height();
+    super::super::theme::apply_font("Noto Sans", 1.4);
+    settle();
+    // Keeping an earlier reading anchor can move this bottom-edge row outside
+    // the viewport. Revisit it so GTK binds and measures it with the new font.
+    state.message_list.scroll_to_message("350");
+    settle();
+    assert!(
+        row.height() > old_height,
+        "distant row: old={old_height}, new={}, mapped={}, visible={:?}",
+        row.height(),
+        row.is_mapped(),
+        visible_rows(&state)
+    );
+    let pictures =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/screenshots/custom-fonts");
+    std::fs::create_dir_all(&pictures).unwrap();
+    super::integration_tests::screenshot(
+        &state.window,
+        &pictures.join("conversation-multilingual-140.png"),
+    );
+    state.window.destroy();
+    let _ = state.sidecar.request("fixture_exit", None);
+}
