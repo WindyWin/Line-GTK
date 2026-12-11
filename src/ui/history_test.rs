@@ -846,6 +846,18 @@ fn fixture_conversation_dates_and_composer() {
 
     state.composer.set_text("Hi 👋there");
     state.composer.set_position(4);
+    let scroll_before = state.message_scroll.vadjustment().value();
+    let row_before = state.message_rows.borrow()["4"].clone();
+    let mut appearance = state.config.borrow().clone();
+    appearance.theme = "dark".into();
+    for _ in 0..3 {
+        super::super::theme::apply(&appearance);
+    }
+    settle();
+    assert_eq!(state.composer.text(), "Hi 👋there");
+    assert_eq!(state.composer.position(), 4);
+    assert_eq!(state.message_rows.borrow()["4"], row_before);
+    assert!((state.message_scroll.vadjustment().value() - scroll_before).abs() < 1.0);
     state.poll_create_btn.emit_clicked();
     let poll = visible_window(|win| win.title().as_deref() == Some("Create poll"));
     assert!(poll.is_modal());
@@ -1344,6 +1356,141 @@ fn fixture_navigation_does_not_repin_and_offline_jump_terminates() {
         !offline_waiting,
         "offline missing target must terminate navigation"
     );
+}
+
+#[test]
+#[ignore = "requires an isolated GTK display and fixture sidecar"]
+fn fixture_custom_backgrounds_older_history_anchor() {
+    let (state, root) = fixture_state("background-history-anchor");
+    state.stack.set_visible_child_name("shell");
+    state.msg_stack.set_visible_child_name("list");
+    *state.current_chat.borrow_mut() = Some("c-fixture".into());
+    *state.session_ready.borrow_mut() = true;
+    for id in 201..=400 {
+        append_message(
+            &state,
+            &serde_json::from_value(message_json(id)).unwrap(),
+            false,
+        );
+    }
+    state.window.present();
+    settle();
+    *state.stick_bottom.borrow_mut() = false;
+    let adj = state.message_scroll.vadjustment();
+    adj.set_value(adj.page_size() * 2.0);
+    settle();
+    let source = root.join("wallpaper.png");
+    image::RgbImage::from_pixel(320, 180, image::Rgb([120, 170, 210]))
+        .save(&source)
+        .unwrap();
+    let asset = crate::theme::backgrounds::import(&state.data_dir, &source).unwrap();
+    let background = crate::theme::Background::Image {
+        asset,
+        fit: crate::theme::Fit::Cover,
+        dim: 20,
+    };
+    let backgrounds = crate::theme::Backgrounds {
+        light: background.clone(),
+        dark: background,
+        ..Default::default()
+    };
+    let anchor = || {
+        state
+            .message_rows
+            .borrow()
+            .values()
+            .filter_map(|row| {
+                let rect = row.compute_bounds(&state.message_scroll)?;
+                (row.is_mapped() && rect.y() >= 0.0 && rect.y() < adj.page_size() as f32)
+                    .then(|| (row.clone(), rect.y()))
+            })
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))
+            .unwrap()
+    };
+    let (row, before) = anchor();
+    let upper = adj.upper();
+    super::theme::backgrounds::apply(&backgrounds);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !super::theme::backgrounds::loaded() && Instant::now() < deadline {
+        settle();
+    }
+    assert!(super::theme::backgrounds::loaded());
+    assert!((row.compute_bounds(&state.message_scroll).unwrap().y() - before).abs() < 2.0);
+    assert_eq!(
+        adj.upper(),
+        upper,
+        "wallpaper must not measure as message content"
+    );
+    apply_older(
+        &state,
+        (151..201)
+            .map(|id| serde_json::from_value(message_json(id)).unwrap())
+            .collect(),
+        true,
+    );
+    settle();
+    assert!(
+        (row.compute_bounds(&state.message_scroll).unwrap().y() - before).abs() < 2.0,
+        "loading older messages shifted the anchor"
+    );
+    assert_eq!(state.message_list.message_count(), WINDOW_MAX);
+    // GTK can move rows when the viewport height changes. Compare identical resize
+    // operations against the built-in control so decoration cannot add movement.
+    let original_size = (state.window.width(), state.window.height());
+    let original_scroll = adj.value();
+    let row = state
+        .message_rows
+        .borrow()
+        .values()
+        .filter(|row| row.is_mapped())
+        .min_by(|a, b| {
+            let middle = adj.page_size() as f32 / 2.0;
+            let distance = |row: &gtk::Box| {
+                (row.compute_bounds(&state.message_scroll).unwrap().y() - middle).abs()
+            };
+            distance(a).total_cmp(&distance(b))
+        })
+        .unwrap()
+        .clone();
+    super::theme::backgrounds::apply(&crate::theme::Backgrounds::default());
+    settle();
+    let before_default = row.compute_bounds(&state.message_scroll).unwrap().y();
+    state.window.set_default_size(820, 680);
+    settle();
+    let default_delta = row.compute_bounds(&state.message_scroll).unwrap().y() - before_default;
+    state
+        .window
+        .set_default_size(original_size.0, original_size.1);
+    settle();
+    adj.set_value(original_scroll);
+    settle();
+    super::theme::backgrounds::apply(&backgrounds);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !super::theme::backgrounds::loaded() && Instant::now() < deadline {
+        settle();
+    }
+    assert!(super::theme::backgrounds::loaded());
+    let before_wallpaper = row.compute_bounds(&state.message_scroll).unwrap().y();
+    assert!(
+        (before_wallpaper - before_default).abs() < 2.0,
+        "control scroll did not restore"
+    );
+    state.window.set_default_size(820, 680);
+    settle();
+    let after = row.compute_bounds(&state.message_scroll).unwrap();
+    assert!(
+        (after.y() - before_wallpaper - default_delta).abs() < 2.0,
+        "wallpaper introduced resize drift"
+    );
+    assert!(
+        after.y() + after.height() > 0.0 && after.y() < adj.page_size() as f32,
+        "reading message left the viewport"
+    );
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("docs/screenshots/custom-backgrounds");
+    std::fs::create_dir_all(&path).unwrap();
+    screenshot(&state.window, &path.join("older-history-resized.png"));
+    state.window.destroy();
 }
 
 #[test]

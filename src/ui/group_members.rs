@@ -498,6 +498,7 @@ pub(super) fn open(state: &AppState, chat: &ChatInfo) {
         .default_width(480)
         .default_height(620)
         .build();
+    crate::ui::theme::scope(&window);
     let title = libadwaita::WindowTitle::new(&crate::i18n::t("group_members"), &chat.name);
     let header = libadwaita::HeaderBar::builder()
         .title_widget(&title)

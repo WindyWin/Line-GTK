@@ -144,8 +144,9 @@ pub(super) fn update_clear_button(state: &AppState) {
     });
     let button = &state.clear_chat_filter;
     if compact {
-        button.set_icon_name("edit-clear-symbolic");
+        super::theme_icons::button(button, crate::theme::icons::Key::Clear);
     } else {
+        super::theme_icons::forget_button(button);
         button.set_label(&label);
     }
     button.set_tooltip_text(Some(&label));

@@ -116,6 +116,7 @@ pub(super) fn open(state: &AppState) {
         .default_width(760)
         .default_height(660)
         .build();
+    crate::ui::theme::scope(&window);
     let title = gtk::Label::builder()
         .label(crate::i18n::t("albums"))
         .ellipsize(gtk::pango::EllipsizeMode::End)

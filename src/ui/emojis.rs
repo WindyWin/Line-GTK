@@ -173,6 +173,7 @@ fn render(textures: &HashMap<String, gdk::Texture>, content: &EmojiText) {
         tag
     });
     tag.set_foreground_rgba(Some(&mentions::color(&content.view)));
+    theme::bind_inline_tag(&tag, &content.view);
     let adjust = |offset: usize| {
         offset.saturating_sub(
             shifts
@@ -200,6 +201,7 @@ fn render(textures: &HashMap<String, gdk::Texture>, content: &EmojiText) {
         tag
     });
     link_tag.set_foreground_rgba(Some(&mentions::color(&content.view)));
+    theme::bind_inline_tag(&link_tag, &content.view);
     for link in &content.links {
         buffer.apply_tag(
             &link_tag,

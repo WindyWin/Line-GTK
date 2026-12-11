@@ -89,6 +89,7 @@ mod tests {
             portraits.push((picture, overlay, size));
         }
         let window = gtk::Window::builder().child(&row).build();
+        crate::ui::theme::scope(&window);
         window.present();
         settle();
         for (_, overlay, size) in &portraits {

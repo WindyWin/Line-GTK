@@ -119,12 +119,14 @@ fn set_menu(state: &AppState, chat_mid: Option<&str>) {
 
 fn menu_row(state: &AppState, label: &str, action: &str, icon: &str) -> gtk::Button {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    row.append(
-        &gtk::Image::builder()
-            .icon_name(icon)
-            .accessible_role(gtk::AccessibleRole::Presentation)
-            .build(),
-    );
+    let image = gtk::Image::builder()
+        .icon_name(icon)
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .build();
+    if let Some(key) = super::theme_icons::key_for_fallback(icon) {
+        super::theme_icons::image(&image, key);
+    }
+    row.append(&image);
     row.append(
         &gtk::Label::builder()
             .label(label)
@@ -255,6 +257,7 @@ fn open(state: &AppState, mid: &str) {
         .default_width(420)
         .default_height(360)
         .build();
+    crate::ui::theme::scope(&window);
     window.set_titlebar(Some(&libadwaita::HeaderBar::new()));
     let body = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)

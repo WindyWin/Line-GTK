@@ -587,11 +587,9 @@ fn append_message_rows(state: &AppState, msg: &MessageInfo, live: bool) {
                 .selectable(true)
                 .css_classes(["line-bubble-text"])
                 .build();
-            label.set_attributes(Some(&mentions::attributes(
-                &label,
-                &msg.text,
-                &msg.mentions,
-            )));
+            let attributes = mentions::attributes(&label, &msg.text, &msg.mentions);
+            label.set_attributes(Some(&attributes));
+            theme::bind_inline_label(&label, &attributes);
             let links = link_policy::link_spans(&msg.text);
             mentions::wire_label_click(state, &label, &msg.text, &msg.mentions, &links);
             bubble.append(&label);
@@ -846,6 +844,10 @@ pub(super) fn append_voice_card(
         .tooltip_text(crate::i18n::t("play_voice"))
         .build();
 
+    if has_audio {
+        super::theme_icons::button(&play, crate::theme::icons::Key::Play);
+    }
+
     let peaks = Rc::new(RefCell::new(placeholder_peaks(36)));
     let progress = Rc::new(RefCell::new(0.0_f32));
     let mine = msg.mine;
@@ -1001,7 +1003,7 @@ pub(super) fn toggle_voice_playback(request: VoicePlaybackRequest<'_>) {
         }
     };
 
-    play_btn.set_icon_name("media-playback-stop-symbolic");
+    super::theme_icons::button(play_btn, crate::theme::icons::Key::Stop);
     play_btn.set_tooltip_text(Some(&crate::i18n::t("stop_voice")));
     play_btn.add_css_class("playing");
     wave.add_css_class("playing");
@@ -1068,7 +1070,7 @@ pub(super) fn stop_voice_playback(state: &AppState) {
     let _ = pb.child.kill();
     let _ = pb.child.wait();
     *pb.progress.borrow_mut() = 0.0;
-    pb.play_btn.set_icon_name("media-playback-start-symbolic");
+    super::theme_icons::button(&pb.play_btn, crate::theme::icons::Key::Play);
     pb.play_btn
         .set_tooltip_text(Some(&crate::i18n::t("play_voice")));
     pb.play_btn.remove_css_class("playing");

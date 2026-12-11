@@ -1,8 +1,14 @@
+pub(in crate::ui) mod appearance;
+pub(in crate::ui) mod backgrounds;
+mod fonts;
+pub(in crate::ui) mod icons;
+mod presets;
+mod sets;
+mod sets_preview;
 mod storage;
 
-use crate::config::{
-    AppConfig, ChatPreference, STICKER_PREVIEW_SIZES, apply_animations, apply_font, apply_theme,
-};
+use super::theme::{apply_animations, apply_font};
+use crate::config::{AppConfig, ChatPreference, STICKER_PREVIEW_SIZES};
 use crate::i18n;
 use crate::sidecar::Sidecar;
 use gtk::gio;
@@ -37,6 +43,7 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
         .title(i18n::t("settings"))
         .search_enabled(true)
         .build();
+    crate::ui::theme::scope(&win);
 
     // ---- Appearance ----
     let appearance = libadwaita::PreferencesPage::builder()
@@ -45,38 +52,113 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
         .build();
     let look = libadwaita::PreferencesGroup::builder()
         .title(i18n::t("settings_look"))
+        .description(i18n::t("theme_selection_hint"))
         .build();
 
-    let theme_row = libadwaita::ComboRow::builder()
-        .title(i18n::t("theme"))
-        .subtitle(i18n::t("theme_subtitle"))
+    let theme_row = presets::row(&deps);
+    look.add(&theme_row);
+    let colors = libadwaita::ActionRow::builder()
+        .title(i18n::t("custom_colors"))
+        .subtitle(i18n::t("colors_settings_subtitle"))
+        .activatable(true)
         .build();
-    let themes = gtk::StringList::new(&[
-        &i18n::t("theme_system"),
-        &i18n::t("theme_dark"),
-        &i18n::t("theme_light"),
-    ]);
-    theme_row.set_model(Some(&themes));
-    theme_row.set_selected(match deps.config.borrow().theme.as_str() {
-        "dark" => 1,
-        "light" => 2,
-        _ => 0,
-    });
+    colors.set_widget_name("colors-settings");
+    colors.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
     {
-        let cfg = deps.config.clone();
+        let config = deps.config.clone();
         let data_dir = deps.data_dir.clone();
-        theme_row.connect_selected_notify(move |row| {
-            let theme = match row.selected() {
-                1 => "dark",
-                2 => "light",
-                _ => "system",
-            };
-            cfg.borrow_mut().theme = theme.into();
-            cfg.borrow().save(&data_dir);
-            apply_theme(theme);
+        let parent = win.downgrade();
+        let theme_row = theme_row.downgrade();
+        colors.connect_activated(move |_| {
+            if let Some(parent) = parent.upgrade() {
+                let editor = appearance::build(&parent, config.clone(), data_dir.clone());
+                // Closing unrealizes the editor without emitting hide; destroy
+                // waits for the last reference.
+                let sync = {
+                    let config = config.clone();
+                    let theme_row = theme_row.clone();
+                    move || {
+                        if let Some(row) = theme_row.upgrade() {
+                            presets::refresh(&row, &config.borrow());
+                        }
+                    }
+                };
+                editor.connect_unrealize({
+                    let sync = sync.clone();
+                    move |_| sync()
+                });
+                editor.connect_destroy(move |_| sync());
+                editor.present();
+            }
         });
     }
-    look.add(&theme_row);
+    look.add(&colors);
+    let backgrounds = libadwaita::ActionRow::builder()
+        .title(i18n::t("chat_backgrounds"))
+        .subtitle(i18n::t("background_settings_subtitle"))
+        .activatable(true)
+        .build();
+    backgrounds.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    {
+        let config = deps.config.clone();
+        let data_dir = deps.data_dir.clone();
+        let parent = win.downgrade();
+        backgrounds.connect_activated(move |_| {
+            if let Some(parent) = parent.upgrade() {
+                backgrounds::open(&parent, config.clone(), data_dir.clone());
+            }
+        });
+    }
+    look.add(&backgrounds);
+    let icons = libadwaita::ActionRow::builder()
+        .title(i18n::t("custom_icons"))
+        .subtitle(i18n::t("icons_settings_subtitle"))
+        .activatable(true)
+        .build();
+    icons.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    {
+        let config = deps.config.clone();
+        let data_dir = deps.data_dir.clone();
+        let parent = win.downgrade();
+        icons.connect_activated(move |_| {
+            if let Some(parent) = parent.upgrade() {
+                icons::open(&parent, config.clone(), data_dir.clone());
+            }
+        });
+    }
+    look.add(&icons);
+    let theme_sets = libadwaita::ActionRow::builder()
+        .title(i18n::t("theme_sets"))
+        .subtitle(i18n::t("theme_sets_subtitle"))
+        .activatable(true)
+        .build();
+    theme_sets.set_widget_name("theme-sets-settings");
+    theme_sets.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    // Filled in once the font group below exists.
+    let refresh_fonts = Rc::new(std::cell::OnceCell::<Rc<dyn Fn()>>::new());
+    {
+        let config = deps.config.clone();
+        let data_dir = deps.data_dir.clone();
+        let parent = win.downgrade();
+        let theme_row = theme_row.downgrade();
+        let refresh_fonts = refresh_fonts.clone();
+        theme_sets.connect_activated(move |_| {
+            let Some(parent) = parent.upgrade() else {
+                return;
+            };
+            let (config_now, theme_row, refresh_fonts) =
+                (config.clone(), theme_row.clone(), refresh_fonts.clone());
+            sets::open(&parent, config.clone(), data_dir.clone(), move || {
+                if let Some(row) = theme_row.upgrade() {
+                    presets::refresh(&row, &config_now.borrow());
+                }
+                if let Some(refresh) = refresh_fonts.get() {
+                    refresh();
+                }
+            });
+        });
+    }
+    look.add(&theme_sets);
 
     let lang_row = libadwaita::ComboRow::builder()
         .title(i18n::t("language"))
@@ -107,7 +189,10 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
                 _ => "vi",
             };
             cfg.borrow_mut().set_language(language);
-            apply_font(&cfg.borrow().font_family, cfg.borrow().font_scale);
+            apply_font(
+                cfg.borrow().effective_font_family(),
+                cfg.borrow().font_scale,
+            );
             cfg.borrow().save(&data_dir);
             on_lang();
         });
@@ -350,70 +435,9 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
     appearance.add(&desktop_grp);
     appearance.add(&discord_grp);
 
-    let font_grp = libadwaita::PreferencesGroup::builder()
-        .title(i18n::t("features_font"))
-        .description(i18n::t("features_font_desc"))
-        .build();
-    let font_entry = libadwaita::EntryRow::builder()
-        .title(i18n::t("font_family"))
-        .text(deps.config.borrow().font_family.as_str())
-        .build();
-    font_entry.set_show_apply_button(true);
-    {
-        let cfg = deps.config.clone();
-        let font_entry = font_entry.clone();
-        lang_row.connect_selected_notify(move |_| {
-            font_entry.set_text(&cfg.borrow().font_family);
-        });
-    }
-    {
-        let cfg = deps.config.clone();
-        let data_dir = deps.data_dir.clone();
-        let toast = deps.toast.clone();
-        font_entry.connect_apply(move |row| {
-            let family = row.text().trim().to_string();
-            cfg.borrow_mut().font_family = family.clone();
-            let scale = cfg.borrow().font_scale;
-            cfg.borrow().save(&data_dir);
-            apply_font(&family, scale);
-            if family.is_empty() {
-                toast(&i18n::t("font_family_default"));
-            } else {
-                toast(&i18n::tf("font_family_set", &[("name", &family)]));
-            }
-        });
-    }
-    font_grp.add(&font_entry);
-
-    let scale_row = libadwaita::ActionRow::builder()
-        .title(i18n::t("ui_scale"))
-        .subtitle(i18n::t("ui_scale_subtitle"))
-        .activatable(false)
-        .build();
-    let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 60.0, 140.0, 5.0);
-    scale.set_draw_value(true);
-    scale.set_value_pos(gtk::PositionType::Right);
-    scale.set_digits(0);
-    scale.set_hexpand(true);
-    scale.set_width_request(200);
-    scale.set_valign(gtk::Align::Center);
-    scale.add_mark(100.0, gtk::PositionType::Bottom, Some("100%"));
-    scale.set_value((deps.config.borrow().font_scale * 100.0).clamp(60.0, 140.0));
-    scale.set_format_value_func(|_, v| format!("{v:.0}%"));
-    {
-        let cfg = deps.config.clone();
-        let data_dir = deps.data_dir.clone();
-        scale.connect_value_changed(move |s| {
-            let v = (s.value() / 100.0).clamp(0.60, 1.40);
-            cfg.borrow_mut().font_scale = v;
-            let family = cfg.borrow().font_family.clone();
-            cfg.borrow().save(&data_dir);
-            apply_font(&family, v);
-        });
-    }
-    scale_row.add_suffix(&scale);
-    font_grp.add(&scale_row);
-    appearance.add(&font_grp);
+    let (font_group, font_refresh) = fonts::group(&deps, &lang_row);
+    let _ = refresh_fonts.set(font_refresh);
+    appearance.add(&font_group);
     win.add(&appearance);
 
     // ---- Features ----

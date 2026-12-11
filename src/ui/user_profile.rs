@@ -265,6 +265,7 @@ fn open_profile(state: &AppState, mid: &str, parent: &gtk::Window, name: Option<
         .title(crate::i18n::t("user_profile_title"))
         .default_width(360)
         .build();
+    crate::ui::theme::scope(&window);
     let root = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .build();

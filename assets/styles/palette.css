@@ -1,0 +1,73 @@
+/* Private named colors do not override Adwaita or system-owned dialogs. */
+.line-theme { background: @line_window; color: @line_text; }
+.line-theme .line-shell { background: @line_window; color: @line_text; }
+.line-theme headerbar, .line-theme .line-chat-bar, .line-theme .line-media-header { background: @line_header; color: @line_text; border-color: @line_border; }
+.line-theme .line-sidebar { background: @line_sidebar; color: @line_text; }
+.line-theme .line-chat-list { background: transparent; color: @line_text; }
+.line-theme .line-conversation { color: @line_text; }
+.line-theme .line-composer, .line-theme .line-composer-box, .line-theme .line-composer-input,
+.line-theme entry, .line-theme textview, .line-theme textview text { background: @line_window; color: @line_text; border-color: @line_border; }
+.line-theme preferencesgroup list, .line-theme .boxed-list { background: @line_window; color: @line_text; }
+.line-theme .line-secondary-text, .line-theme .line-msg-time, .line-theme .line-msg-status,
+.line-theme .line-message-sender, .line-theme .line-chat-status, .line-theme .subtitle,
+.line-theme .line-sidebar .dim-label { color: @line_secondary; opacity: 1; }
+.line-theme textview text selection, .line-theme entry selection { background: @line_selection; color: @line_on_selection; }
+.line-theme .line-chat-list row:selected, .line-theme .line-chat-list row:selected:hover { background: @line_active_row; color: @line_on_active_row; }
+.line-theme .line-chat-list row:selected label { color: @line_on_active_row; opacity: 1; }
+.line-theme .line-chat-list row:hover { background: alpha(@line_selection, 0.15); }
+.line-theme .line-sidebar-compact .line-chat-list row:selected .line-avatar-frame { box-shadow: 0 0 0 2px @line_focus; }
+.line-theme .suggested-action, .line-theme .line-send-btn, .line-theme .line-new-sep-badge, .line-theme .line-unread, .line-theme .line-reaction-check { background: @line_accent; color: @line_on_accent; }
+.line-theme button:not(.line-draw-swatch):hover { background-image: image(alpha(@line_text, 0.07)); }
+.line-theme button:not(.line-draw-swatch):active { background-image: image(alpha(@line_text, 0.14)); }
+/* :focus-visible also matches ancestors; ring only the focused widget. Entry
+   text is ringed by its entry, as in Adwaita. */
+.line-theme :focus:focus-visible:not(text) { outline-color: @line_focus; outline-style: solid; outline-width: 2px; outline-offset: 2px; }
+/* Adwaita draws these rings on a focus-within ancestor at half opacity. */
+.line-theme entry:focus-within, .line-theme spinbutton:focus-within,
+.line-theme row.entry.focused, .line-theme row.spin.focused { outline-color: @line_focus; }
+.line-theme .line-chat-bar, .line-theme .line-composer-bar, .line-theme separator { border-color: @line_border; }
+.line-theme .line-day-sep { background: @line_window; color: @line_secondary; border-color: @line_border; }
+.line-theme .line-day-sep-rule { background: @line_border; }
+.line-theme link, .line-theme .line-read-pause.line-read-paused, .line-theme .line-msg-status-read { color: @line_link; }
+.line-theme .error, .line-theme .line-history-missed .line-history-icon,
+.line-theme .line-history-missed .line-history-title { color: @line_error; }
+.line-theme .line-history-missed .line-history-icon { background: alpha(@line_error, 0.10); }
+.line-theme .success { color: @line_success; }
+.line-theme .line-bubble-in { background: @line_incoming; color: @line_on_incoming; border-color: @line_border; }
+.line-theme .line-bubble-out { background: @line_outgoing; color: @line_on_outgoing; border-color: @line_border; }
+/* Explicit text classes preserve duration badges and intentional image overlays. */
+.line-theme .line-bubble-in .line-reply-excerpt, .line-theme .line-bubble-in .line-link-preview-title, .line-theme .line-bubble-in .line-link-preview-description, .line-theme .line-bubble-in .line-link-preview-domain,
+.line-theme .line-bubble-in .line-bubble-text, .line-theme .line-bubble-in .line-emoji-text, .line-theme .line-bubble-in .line-emoji-text text,
+.line-theme .line-bubble-in link, .line-theme .line-bubble-in .line-reply-author { color: @line_on_incoming; }
+.line-theme .line-bubble-out .line-reply-excerpt, .line-theme .line-bubble-out .line-link-preview-title, .line-theme .line-bubble-out .line-link-preview-description, .line-theme .line-bubble-out .line-link-preview-domain,
+.line-theme .line-bubble-out .line-bubble-text, .line-theme .line-bubble-out .line-emoji-text, .line-theme .line-bubble-out .line-emoji-text text,
+.line-theme .line-bubble-out link, .line-theme .line-bubble-out .line-reply-author { color: @line_on_outgoing; }
+.line-theme .line-bubble textview, .line-theme .line-bubble textview text { background: transparent; }
+.line-theme .line-bubble .line-reply-excerpt, .line-theme .line-bubble .line-link-preview-description, .line-theme .line-bubble .line-link-preview-domain { opacity: 1; }
+.line-theme .line-bubble link { text-decoration: underline; }
+.line-theme .line-bubble-in .line-reply-quote { background: transparent; border-left-color: @line_on_incoming; }
+.line-theme .line-bubble-out .line-reply-quote { background: transparent; border-left-color: @line_on_outgoing; }
+.line-theme .line-bubble .line-link-preview { background: transparent; border-color: @line_border; }
+.line-theme .line-reply-preview { background: @line_window; color: @line_text; border-color: @line_accent; }
+.line-theme .line-reply-preview .line-reply-author { color: @line_text; }
+.line-theme .line-reaction-chip { background: alpha(@line_text, 0.07); color: @line_text; }
+.line-theme .line-reaction-mine { background: @line_selection; color: @line_on_selection; }
+
+.line-theme .line-wallpaper-text-shadow .line-msg-time,
+.line-theme .line-wallpaper-text-shadow .line-msg-status,
+.line-theme .line-wallpaper-text-shadow .line-message-sender {
+    text-shadow: -1px 0 @line_window, 1px 0 @line_window, 0 -1px @line_window, 0 1px @line_window;
+    opacity: 1;
+}
+
+.line-theme .line-wallpaper-active .line-wallpaper-note,
+.line-theme .line-wallpaper-active .line-history-sentinel {
+    background-color: @line_window;
+    box-shadow: 0 0 0 2px @line_window;
+    color: @line_text;
+    opacity: 1;
+}
+.line-theme .line-wallpaper-active .line-bubble-in {
+    background-color: @line_window;
+    background-image: linear-gradient(@line_incoming, @line_incoming);
+}

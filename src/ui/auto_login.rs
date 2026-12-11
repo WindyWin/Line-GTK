@@ -193,6 +193,7 @@ pub(super) fn open_settings(state: &AppState, parent: &gtk::Window) {
         .destroy_with_parent(true)
         .default_width(440)
         .build();
+    crate::ui::theme::scope(&win);
     let body = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(12)

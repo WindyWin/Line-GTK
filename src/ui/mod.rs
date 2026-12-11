@@ -15,6 +15,8 @@ mod composer_drafts;
 mod composer_media;
 mod contact_blocks;
 mod conversation_settings;
+#[cfg(test)]
+mod custom_colors_test;
 mod diagnostics;
 mod downloads;
 mod emojis;
@@ -57,6 +59,8 @@ mod sticker_image_editor;
 mod sticker_library;
 mod sticker_preview;
 mod sticker_suggest;
+pub(crate) mod theme;
+pub(in crate::ui) mod theme_icons;
 mod unread_sync;
 mod unsend;
 mod user_profile;
@@ -64,7 +68,7 @@ mod video;
 mod video_frames;
 mod virtual_list;
 
-use crate::config::{AppConfig, apply_animations, apply_font, apply_theme};
+use crate::config::AppConfig;
 use crate::protocol::{ChatInfo, FlexAction, MessageInfo, Profile, ProtocolEvent};
 use crate::sidecar::Sidecar;
 use anyhow::Result;
@@ -87,6 +91,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
+use theme::apply_animations;
 
 pub fn run(repo_root: PathBuf, data_dir: PathBuf, background: bool) -> Result<()> {
     let app = Application::builder()
@@ -140,9 +145,17 @@ fn build_ui(
     shell::load_css();
     register_app_icons(&repo_root);
     let config = Rc::new(RefCell::new(AppConfig::load(&data_dir)));
-    apply_theme(&config.borrow().theme);
-    apply_font(&config.borrow().font_family, config.borrow().font_scale);
-    apply_animations(config.borrow().animations);
+    theme::backgrounds::configure(&data_dir);
+    theme_icons::configure(&data_dir);
+    theme::apply(&config.borrow());
+    {
+        // Reclaim theme files that no setting or saved set uses any more.
+        let data_dir = data_dir.clone();
+        std::thread::spawn(move || {
+            let day = std::time::Duration::from_secs(24 * 60 * 60);
+            crate::theme::sets::sweep(&data_dir, day);
+        });
+    }
 
     let sidecar = Rc::new(Sidecar::spawn(&repo_root, &data_dir)?);
     crate::i18n::set_lang(&repo_root, &config.borrow().language);
@@ -154,6 +167,7 @@ fn build_ui(
         .default_width(1180)
         .default_height(760)
         .build();
+    crate::ui::theme::scope(&window);
     window.set_icon_name(Some("line-gtk"));
     window.set_size_request(WINDOW_MIN_W, WINDOW_MIN_H);
 
@@ -198,7 +212,7 @@ fn build_ui(
     toast_overlay.set_child(Some(&stack));
     window.set_content(Some(&toast_overlay));
     // Apply again after the display/window exist so ForceLight/ForceDark sticks.
-    apply_theme(&config.borrow().theme);
+    theme::apply_appearance(&config.borrow());
     // Start in the tray only when there is a tray to restore the window from;
     // that is confirmed after `sync_tray` below.
     let start_hidden = background && config.borrow().tray_enabled;

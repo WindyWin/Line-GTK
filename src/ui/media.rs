@@ -410,6 +410,7 @@ impl MediaViewer {
             .default_height(def_h)
             .css_classes(["line-media-viewer"])
             .build();
+        crate::ui::theme::scope(&win);
         let root = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .css_classes(["line-media-viewer-root"])
@@ -1923,6 +1924,7 @@ pub(super) fn wrap_video_thumb(
         .valign(gtk::Align::Center)
         .css_classes(["line-video-play-badge"])
         .build();
+    super::theme_icons::image(&badge, crate::theme::icons::Key::Play);
     overlay.add_overlay(&badge);
     wire_media_open_click_widget(state, overlay.upcast_ref::<gtk::Widget>(), msg);
     overlay
@@ -1956,6 +1958,9 @@ pub(super) fn append_video_placeholder(
         .pixel_size(28)
         .css_classes(["line-video-play-badge"])
         .build();
+    if failed {
+        super::theme_icons::image(&icon, crate::theme::icons::Key::Play);
+    }
     let label = gtk::Label::builder()
         .label(if failed {
             crate::i18n::t("video_unavailable")

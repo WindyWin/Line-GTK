@@ -253,16 +253,16 @@ fn group_settings_picker_refresh_failure_and_stale_responses() {
     );
     user_profile::close();
     roster.search.set_text("");
-    crate::config::apply_theme("light");
+    super::theme::apply_theme("light");
     screenshot(&roster.window, "members-light");
-    crate::config::apply_theme("dark");
+    super::theme::apply_theme("dark");
     screenshot(&roster.window, "members-dark");
     roster.window.set_default_size(380, 520);
     settle();
     assert_eq!(roster.window.width(), 380);
     screenshot(&roster.window, "members-narrow");
     roster.window.set_default_size(480, 620);
-    crate::config::apply_theme("light");
+    super::theme::apply_theme("light");
 
     let overflow = descendants(&jamie)
         .into_iter()

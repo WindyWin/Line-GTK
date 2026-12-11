@@ -31,16 +31,16 @@ pub(super) fn button(state: &AppState, path: &Path) -> gtk::Button {
         .child(&picture)
         .css_classes(["line-video-wrap", "line-video-staged"])
         .build();
-    overlay.add_overlay(
-        &gtk::Image::builder()
-            .icon_name("media-playback-start-symbolic")
-            .pixel_size(20)
-            .halign(gtk::Align::Center)
-            .valign(gtk::Align::Center)
-            .can_target(false)
-            .css_classes(["line-video-play-badge", "line-video-staged-badge"])
-            .build(),
-    );
+    let play_badge = gtk::Image::builder()
+        .icon_name("media-playback-start-symbolic")
+        .pixel_size(20)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .can_target(false)
+        .css_classes(["line-video-play-badge", "line-video-staged-badge"])
+        .build();
+    super::theme_icons::image(&play_badge, crate::theme::icons::Key::Play);
+    overlay.add_overlay(&play_badge);
     let length = gtk::Label::builder()
         .halign(gtk::Align::End)
         .valign(gtk::Align::End)

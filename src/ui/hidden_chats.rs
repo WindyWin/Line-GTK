@@ -184,6 +184,7 @@ pub(super) fn open(state: &AppState, parent: &gtk::Window) {
         .default_width(480)
         .default_height(460)
         .build();
+    crate::ui::theme::scope(&window);
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .build();

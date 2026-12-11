@@ -1,12 +1,10 @@
-use gtk::CssProvider;
 use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-fn default_font_family(language: &str) -> &'static str {
+pub fn default_font_family(language: &str) -> &'static str {
     match language {
         "ja" => "Noto Sans CJK JP",
         "th" => "Noto Sans Thai",
@@ -42,6 +40,23 @@ pub fn next_message_cache_limit(current: u32) -> u32 {
         .unwrap_or(0)
 }
 
+fn deserialize_font_selection<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<FontSelection>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    // Damaged/future typography fields must not discard unrelated settings.
+    Ok(serde_json::from_value(value).ok())
+}
+
+/// `None` in older settings is migrated using the former default-font behavior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FontSelection {
+    Automatic,
+    System,
+    Installed,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
@@ -65,12 +80,23 @@ pub struct AppConfig {
     /// While typing, suggest owned stickers whose keywords match the text.
     /// A suggestion is sent only when it is clicked. On by default.
     pub sticker_suggestions: bool,
-    pub theme: String,    // system | dark | light
+    pub theme: String, // system | dark | light
+    /// Independent from appearance mode; unknown IDs fall back at runtime.
+    pub theme_set_id: String,
+    /// Personal semantic overrides, independent of appearance mode.
+    #[serde(deserialize_with = "crate::theme::deserialize_custom_colors")]
+    pub custom_colors: crate::theme::CustomColors,
+    pub chat_backgrounds: crate::theme::Backgrounds,
+    pub custom_icons: crate::theme::icons::Icons,
     pub language: String, // vi | en | th | ja
-    pub font_scale: f64,  // UI scale 0.60 .. 1.40 (1.0 = 100%)
+    pub font_scale: f64,  // Text scale 0.60 .. 1.40 (1.0 = 100%)
     /// Any installed font family name, e.g. "Noto Sans", "Inter", "Sarasa Gothic"
     #[serde(default = "legacy_font_family")]
     pub font_family: String,
+    /// Separate intent from the family name: an explicitly selected default
+    /// family must survive language changes and settings reloads.
+    #[serde(default, deserialize_with = "deserialize_font_selection")]
+    pub font_selection: Option<FontSelection>,
     /// UI motion: page crossfades, message enter, hover easing. Off = instant.
     pub animations: bool,
     /// Cache retention: smart | day | week | month | forever
@@ -148,9 +174,14 @@ impl Default for AppConfig {
             sticker_preview_size: DEFAULT_STICKER_PREVIEW_SIZE,
             sticker_suggestions: true,
             theme: "system".into(),
+            theme_set_id: crate::theme::DEFAULT_THEME_ID.into(),
+            custom_colors: crate::theme::CustomColors::default(),
+            chat_backgrounds: crate::theme::Backgrounds::default(),
+            custom_icons: crate::theme::icons::Icons::default(),
             language: "vi".into(),
             font_scale: 1.0,
             font_family: default_font_family("vi").into(),
+            font_selection: None,
             animations: true,
             cache_retention: "smart".into(),
             avatar_refresh_hours: DEFAULT_AVATAR_REFRESH_HOURS,
@@ -455,13 +486,67 @@ impl AppConfig {
         Ok(())
     }
 
-    pub fn set_language(&mut self, language: &str) {
-        // 標準フォントだけを言語に合わせる。利用者が指定したフォントは維持する。
-        let previous_default = default_font_family(&self.language);
-        if self.font_family == previous_default {
-            self.font_family = default_font_family(language).into();
+    pub fn font_selection(&self) -> FontSelection {
+        self.font_selection.unwrap_or_else(|| {
+            if self.font_family.is_empty() {
+                FontSelection::System
+            } else if self.font_family == default_font_family(&self.language)
+                || self.font_family == legacy_font_family()
+            {
+                FontSelection::Automatic
+            } else {
+                FontSelection::Installed
+            }
+        })
+    }
+
+    pub fn effective_font_family(&self) -> &str {
+        match self.font_selection() {
+            FontSelection::Automatic => default_font_family(&self.language),
+            FontSelection::System => "",
+            FontSelection::Installed => &self.font_family,
         }
+    }
+
+    pub fn set_font_selection(&mut self, selection: FontSelection, family: &str) {
+        self.font_selection = Some(selection);
+        self.font_family = match selection {
+            FontSelection::Automatic => default_font_family(&self.language).into(),
+            FontSelection::System => String::new(),
+            FontSelection::Installed => family.trim().into(),
+        };
+    }
+
+    pub fn set_font(
+        &mut self,
+        data_dir: &Path,
+        selection: FontSelection,
+        family: &str,
+    ) -> std::io::Result<()> {
+        let previous = (self.font_selection, self.font_family.clone());
+        self.set_font_selection(selection, family);
+        if let Err(error) = self.save_atomic(data_dir) {
+            (self.font_selection, self.font_family) = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn set_text_scale(&mut self, data_dir: &Path, scale: f64) -> std::io::Result<()> {
+        let previous = self.font_scale;
+        self.font_scale = finite_or(scale, 1.0).clamp(0.60, 1.40);
+        if let Err(error) = self.save_atomic(data_dir) {
+            self.font_scale = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn set_language(&mut self, language: &str) {
+        let selection = self.font_selection();
         self.language = language.into();
+        let family = self.font_family.clone();
+        self.set_font_selection(selection, &family);
     }
 
     pub fn path(data_dir: &std::path::Path) -> PathBuf {
@@ -485,6 +570,164 @@ impl AppConfig {
         if let Err(error) = self.save_atomic(data_dir) {
             tracing::error!(?data_dir, %error, "failed to save settings");
         }
+    }
+
+    /// Select an immutable preset without replacing personal appearance components.
+    pub fn set_theme_selection(
+        &mut self,
+        data_dir: &Path,
+        selection: crate::theme::presets::Selection,
+    ) -> std::io::Result<()> {
+        let previous = (self.theme.clone(), self.theme_set_id.clone());
+        self.theme = selection.mode().into();
+        // Changing only the mode stays on the saved set being used.
+        if selection.id() != crate::theme::DEFAULT_THEME_ID
+            || !crate::theme::sets::valid_id(&self.theme_set_id)
+        {
+            self.theme_set_id = selection.id().into();
+        }
+        if let Err(error) = self.save_atomic(data_dir) {
+            (self.theme, self.theme_set_id) = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Applying personal colors leaves the preset so the saved edit is visible.
+    /// Retain preferences changed while the editor was open.
+    pub fn set_custom_colors(
+        &mut self,
+        data_dir: &Path,
+        colors: crate::theme::CustomColors,
+    ) -> std::io::Result<()> {
+        let previous = std::mem::replace(&mut self.custom_colors, colors);
+        let previous_id = self.theme_set_id.clone();
+        if crate::theme::presets::palette(&self.theme_set_id).is_some() {
+            self.theme_set_id = crate::theme::DEFAULT_THEME_ID.into();
+        }
+        if let Err(error) = self.save_atomic(data_dir) {
+            self.custom_colors = previous;
+            self.theme_set_id = previous_id;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn set_chat_backgrounds(
+        &mut self,
+        data_dir: &Path,
+        backgrounds: crate::theme::Backgrounds,
+    ) -> std::io::Result<()> {
+        let previous = std::mem::replace(&mut self.chat_backgrounds, backgrounds);
+        if let Err(error) = self.save_atomic(data_dir) {
+            self.chat_backgrounds = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn set_custom_icons(
+        &mut self,
+        data_dir: &Path,
+        icons: crate::theme::icons::Icons,
+    ) -> std::io::Result<()> {
+        let previous = std::mem::replace(&mut self.custom_icons, icons);
+        if let Err(error) = self.save_atomic(data_dir) {
+            self.custom_icons = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Personal appearance as stored, ignoring any selected preset.
+    pub fn personal_look(&self) -> crate::theme::sets::Look {
+        use crate::theme::sets::Font;
+        crate::theme::sets::Look {
+            colors: self.custom_colors.clone(),
+            backgrounds: self.chat_backgrounds.clone(),
+            icons: self.custom_icons.clone(),
+            font: match self.font_selection() {
+                FontSelection::Automatic => Font::Automatic,
+                FontSelection::System => Font::System,
+                FontSelection::Installed => Font::Installed {
+                    family: self.font_family.clone(),
+                },
+            },
+        }
+    }
+
+    /// What is on screen: the personal appearance, with a selected preset's
+    /// colors in its variant.
+    pub fn visible_look(&self) -> (Option<crate::theme::sets::Mode>, crate::theme::sets::Look) {
+        use crate::theme::{presets, sets::Mode};
+        let mut look = self.personal_look();
+        let mut mode = Mode::from_setting(&self.theme);
+        if let (Some(palette), Some(dark)) = (
+            presets::palette(&self.theme_set_id),
+            presets::is_dark(&self.theme_set_id),
+        ) {
+            *look.colors.variant_mut(dark) = palette.clone();
+            mode = Some(if dark { Mode::Dark } else { Mode::Light });
+        }
+        (mode, look)
+    }
+
+    fn replace_appearance(
+        &mut self,
+        data_dir: &Path,
+        look: &crate::theme::sets::Look,
+        mode: &str,
+        theme_set_id: &str,
+    ) -> std::io::Result<()> {
+        use crate::theme::sets::Font;
+        let previous = self.clone();
+        self.theme = mode.into();
+        self.theme_set_id = theme_set_id.into();
+        self.custom_colors = look.colors.clone();
+        self.chat_backgrounds = look.backgrounds.clone();
+        self.custom_icons = look.icons.clone();
+        match &look.font {
+            Font::Automatic => self.set_font_selection(FontSelection::Automatic, ""),
+            Font::System => self.set_font_selection(FontSelection::System, ""),
+            Font::Installed { family } => self.set_font_selection(FontSelection::Installed, family),
+        }
+        if let Err(error) = self.save_atomic(data_dir) {
+            *self = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Copy a saved set into the personal appearance, so the editors change a
+    /// working copy and never the saved set. Text scale is not affected.
+    pub fn use_theme_set(
+        &mut self,
+        data_dir: &Path,
+        set: &crate::theme::sets::ThemeSet,
+    ) -> std::io::Result<()> {
+        let mode = set.mode.map(|mode| mode.setting().to_string());
+        let mode = mode.unwrap_or_else(|| self.theme.clone());
+        self.replace_appearance(data_dir, &set.look, &mode, &set.id)
+    }
+
+    /// Return to the built-in appearance.
+    pub fn reset_appearance(&mut self, data_dir: &Path) -> std::io::Result<()> {
+        self.replace_appearance(
+            data_dir,
+            &Default::default(),
+            "system",
+            crate::theme::DEFAULT_THEME_ID,
+        )
+    }
+
+    /// Record which saved set the personal appearance belongs to.
+    pub fn set_theme_set_id(&mut self, data_dir: &Path, id: &str) -> std::io::Result<()> {
+        let previous = std::mem::replace(&mut self.theme_set_id, id.into());
+        if let Err(error) = self.save_atomic(data_dir) {
+            self.theme_set_id = previous;
+            return Err(error);
+        }
+        Ok(())
     }
 
     fn save_atomic(&self, data_dir: &Path) -> std::io::Result<()> {
@@ -524,10 +767,9 @@ impl AppConfig {
         if !matches!(self.language.as_str(), "vi" | "en" | "th" | "ja") {
             self.language = "vi".into();
         }
-        // Older versions used the Thai default for Vietnamese and English too.
-        if self.font_family == legacy_font_family() {
-            self.font_family = default_font_family(&self.language).into();
-        }
+        let selection = self.font_selection();
+        let family = self.font_family.clone();
+        self.set_font_selection(selection, &family);
         if !matches!(
             self.cache_retention.as_str(),
             "smart" | "day" | "week" | "month" | "forever"
@@ -868,6 +1110,327 @@ mod tests {
     use super::*;
 
     #[test]
+    fn theme_presets_preserve_personal_settings_and_roll_back_failed_saves() {
+        use crate::theme::presets::Selection;
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = AppConfig {
+            theme: "light".into(),
+            language: "ja".into(),
+            font_family: "Inter".into(),
+            font_scale: 1.25,
+            animations: false,
+            ..AppConfig::default()
+        };
+        config.custom_colors.dark.text = Some(crate::theme::Color::parse("#abcdef").unwrap());
+        config.chat_backgrounds.dark = crate::theme::Background::Solid {
+            color: crate::theme::Color::parse("#123456").unwrap(),
+        };
+        config.normalize();
+        let mut expected = serde_json::to_value(&config).unwrap();
+        expected.as_object_mut().unwrap().remove("theme");
+        expected.as_object_mut().unwrap().remove("theme_set_id");
+        for selection in Selection::ALL {
+            config.set_theme_selection(dir.path(), selection).unwrap();
+            let loaded = AppConfig::load(dir.path());
+            assert_eq!(loaded.theme, selection.mode());
+            assert_eq!(loaded.theme_set_id, selection.id());
+            let mut actual = serde_json::to_value(&loaded).unwrap();
+            actual.as_object_mut().unwrap().remove("theme");
+            actual.as_object_mut().unwrap().remove("theme_set_id");
+            assert_eq!(actual, expected);
+        }
+        let saved = serde_json::to_value(&config).unwrap();
+        fs::create_dir(dir.path().join(".settings.json.tmp")).unwrap();
+        assert!(
+            config
+                .set_theme_selection(dir.path(), Selection::Light)
+                .is_err()
+        );
+        assert_eq!(serde_json::to_value(&config).unwrap(), saved);
+        assert_eq!(
+            serde_json::to_value(AppConfig::load(dir.path())).unwrap(),
+            saved
+        );
+        assert!(
+            config
+                .set_custom_colors(dir.path(), crate::theme::CustomColors::default())
+                .is_err()
+        );
+        assert_eq!(serde_json::to_value(&config).unwrap(), saved);
+        fs::remove_dir(dir.path().join(".settings.json.tmp")).unwrap();
+        config
+            .set_custom_colors(dir.path(), config.custom_colors.clone())
+            .unwrap();
+        assert_eq!(config.theme_set_id, crate::theme::DEFAULT_THEME_ID);
+        config.theme_set_id = "unavailable-personal-set".into();
+        config
+            .set_custom_colors(dir.path(), config.custom_colors.clone())
+            .unwrap();
+        assert_eq!(
+            AppConfig::load(dir.path()).theme_set_id,
+            "unavailable-personal-set"
+        );
+    }
+
+    #[test]
+    fn theme_foundation_preserves_legacy_appearance_and_unknown_sets() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            AppConfig::path(dir.path()),
+            r#"{"theme":"dark","language":"ja","font_family":"Inter","font_scale":1.25,"animations":false}"#,
+        )
+        .unwrap();
+        let mut config = AppConfig::load(dir.path());
+        assert_eq!(config.theme_set_id, crate::theme::DEFAULT_THEME_ID);
+        assert_eq!(config.theme, "dark");
+        assert_eq!(config.font_family, "Inter");
+        assert_eq!(config.font_scale, 1.25);
+        assert!(!config.animations);
+        config.theme_set_id = "personal-unavailable".into();
+        config.save_atomic(dir.path()).unwrap();
+        let restored = AppConfig::load(dir.path());
+        assert_eq!(restored.theme_set_id, "personal-unavailable");
+        assert_eq!(restored.theme, "dark");
+        assert_eq!(restored.language, "ja");
+        assert_eq!(restored.font_family, "Inter");
+        assert_eq!(restored.font_scale, 1.25);
+        assert!(!restored.animations);
+        assert_eq!(crate::theme::resolve(&restored.theme_set_id).id, "default");
+    }
+
+    #[test]
+    fn damaged_custom_colors_preserve_unrelated_settings_and_valid_fields() {
+        for damaged in [
+            serde_json::Value::Null,
+            serde_json::json!(42),
+            serde_json::json!("broken"),
+            serde_json::json!([]),
+            serde_json::json!({
+                "light": {"accent": "#123456", "text": "url(unsafe)", "border": 42},
+                "dark": {"accent": "#abcdef"},
+            }),
+            serde_json::json!({"light": false, "dark": {"accent": "#abcdef"}}),
+        ] {
+            let value = serde_json::json!({
+                "theme": "dark", "language": "ja", "font_family": "Inter",
+                "font_scale": 1.25, "animations": false, "custom_colors": damaged,
+            });
+            let config: AppConfig = serde_json::from_value(value).unwrap();
+            assert_eq!(config.theme, "dark");
+            assert_eq!(config.language, "ja");
+            assert_eq!(config.font_family, "Inter");
+            assert_eq!(config.font_scale, 1.25);
+            assert!(!config.animations);
+            if damaged.is_object() {
+                assert_eq!(config.custom_colors.dark.accent.unwrap().css(), "#abcdef");
+                assert!(config.custom_colors.light.text.is_none());
+                assert!(config.custom_colors.light.border.is_none());
+                if damaged["light"].is_object() {
+                    assert_eq!(config.custom_colors.light.accent.unwrap().css(), "#123456");
+                } else {
+                    assert!(config.custom_colors.light.is_empty());
+                }
+            } else {
+                assert_eq!(config.custom_colors, crate::theme::CustomColors::default());
+            }
+        }
+    }
+
+    #[test]
+    fn icons_commit_only_icons_and_rollback_failed_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = AppConfig {
+            theme: "dark".into(),
+            language: "ja".into(),
+            font_scale: 1.25,
+            animations: false,
+            ..AppConfig::default()
+        };
+        config.custom_colors.light.accent = Some(crate::theme::Color::parse("#123456").unwrap());
+        config.chat_backgrounds.light = crate::theme::Background::Solid {
+            color: crate::theme::Color::parse("#abcdef").unwrap(),
+        };
+        let icons = serde_json::from_value(
+            serde_json::json!({"send":{"asset":"icon-test.png","rendering":"symbolic"}}),
+        )
+        .unwrap();
+        config.set_custom_icons(dir.path(), icons).unwrap();
+        let loaded = AppConfig::load(dir.path());
+        assert_eq!(loaded.custom_icons, config.custom_icons);
+        assert_eq!(loaded.custom_colors, config.custom_colors);
+        assert_eq!(loaded.chat_backgrounds, config.chat_backgrounds);
+        assert_eq!(loaded.theme, "dark");
+        assert_eq!(loaded.language, "ja");
+        assert_eq!(loaded.font_scale, 1.25);
+        assert!(!loaded.animations);
+        std::fs::create_dir(dir.path().join(".settings.json.tmp")).unwrap();
+        assert!(
+            config
+                .set_custom_icons(dir.path(), crate::theme::icons::Icons::default())
+                .is_err()
+        );
+        assert_eq!(config.custom_icons, loaded.custom_icons);
+        assert_eq!(
+            AppConfig::load(dir.path()).custom_icons,
+            loaded.custom_icons
+        );
+    }
+
+    #[test]
+    fn backgrounds_preserve_preferences_and_rollback_failed_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = AppConfig {
+            theme: "dark".into(),
+            language: "ja".into(),
+            font_scale: 1.25,
+            animations: false,
+            ..AppConfig::default()
+        };
+        let backgrounds=serde_json::from_value(serde_json::json!({"light":{"kind":"solid","color":"#123456"},"dark":{"kind":"image","asset":"wallpaper-test.png","fit":"tile","dim":200}})).unwrap();
+        config
+            .set_chat_backgrounds(dir.path(), backgrounds)
+            .unwrap();
+        let loaded = AppConfig::load(dir.path());
+        assert_eq!(loaded.theme, "dark");
+        assert_eq!(loaded.language, "ja");
+        assert_eq!(loaded.font_scale, 1.25);
+        assert!(!loaded.animations);
+        assert!(matches!(
+            loaded.chat_backgrounds.dark,
+            crate::theme::Background::Image { dim: 100, .. }
+        ));
+        fs::create_dir(dir.path().join(".settings.json.tmp")).unwrap();
+        let before = config.chat_backgrounds.clone();
+        assert!(
+            config
+                .set_chat_backgrounds(dir.path(), crate::theme::Backgrounds::default())
+                .is_err()
+        );
+        assert_eq!(config.chat_backgrounds, before);
+        assert_eq!(
+            AppConfig::load(dir.path()).chat_backgrounds,
+            loaded.chat_backgrounds
+        );
+        let recovered:AppConfig=serde_json::from_value(serde_json::json!({"language":"ja","font_scale":1.25,"chat_backgrounds":{"light":{"kind":"image","asset":"../escape"},"dark":{"kind":"solid","color":"#112233"}}})).unwrap();
+        assert_eq!(recovered.language, "ja");
+        assert_eq!(
+            recovered.chat_backgrounds.light,
+            crate::theme::Background::Default
+        );
+        assert!(matches!(
+            recovered.chat_backgrounds.dark,
+            crate::theme::Background::Solid { .. }
+        ));
+    }
+    #[test]
+    fn custom_colors_save_only_palettes_and_roll_back_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = AppConfig {
+            theme: "dark".into(),
+            language: "ja".into(),
+            font_family: "Inter".into(),
+            font_scale: 1.25,
+            animations: false,
+            ..AppConfig::default()
+        };
+        let colors = serde_json::from_value(serde_json::json!({
+            "light": {"text": "#123456"}, "dark": {"text": "#abcdef"}
+        }))
+        .unwrap();
+        config.set_custom_colors(dir.path(), colors).unwrap();
+        let loaded = AppConfig::load(dir.path());
+        assert_eq!(loaded.custom_colors, config.custom_colors);
+        assert_eq!(loaded.theme, "dark");
+        assert_eq!(loaded.language, "ja");
+        assert_eq!(loaded.font_family, "Inter");
+        assert_eq!(loaded.font_scale, 1.25);
+        assert!(!loaded.animations);
+        // Block staging after a valid file exists; neither disk nor memory may change.
+        fs::create_dir(dir.path().join(".settings.json.tmp")).unwrap();
+        assert!(
+            config
+                .set_custom_colors(dir.path(), crate::theme::CustomColors::default())
+                .is_err()
+        );
+        assert_eq!(config.custom_colors, loaded.custom_colors);
+        assert_eq!(
+            AppConfig::load(dir.path()).custom_colors,
+            loaded.custom_colors
+        );
+        assert_eq!(config.theme, "dark");
+        assert_eq!(config.font_family, "Inter");
+        assert_eq!(config.font_scale, 1.25);
+    }
+
+    #[test]
+    fn typography_saves_are_atomic_and_restore_failed_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = AppConfig::default();
+        config
+            .set_font(dir.path(), FontSelection::Installed, "Noto Sans")
+            .unwrap();
+        config.set_text_scale(dir.path(), 1.4).unwrap();
+        let restored = AppConfig::load(dir.path());
+        assert_eq!(restored.font_selection(), FontSelection::Installed);
+        assert_eq!(restored.font_scale, 1.4);
+        let blocked = dir.path().join("blocked");
+        std::fs::write(&blocked, "not a directory").unwrap();
+        assert!(
+            config
+                .set_font(&blocked, FontSelection::System, "")
+                .is_err()
+        );
+        assert_eq!(config.font_family, "Noto Sans");
+        assert_eq!(config.font_selection(), FontSelection::Installed);
+        assert!(config.set_text_scale(&blocked, 0.6).is_err());
+        assert_eq!(config.font_scale, 1.4);
+        assert_eq!(AppConfig::load(dir.path()).font_scale, 1.4);
+    }
+
+    #[test]
+    fn explicit_default_fonts_survive_language_changes_and_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        for (language, family) in [
+            ("vi", "Noto Sans"),
+            ("th", "Noto Sans Thai"),
+            ("ja", "Noto Sans CJK JP"),
+        ] {
+            let mut config = AppConfig::default();
+            config.set_language(language);
+            config.set_font_selection(FontSelection::Installed, family);
+            config.set_language("en");
+            config.normalize();
+            config.save_atomic(dir.path()).unwrap();
+            let restored = AppConfig::load(dir.path());
+            assert_eq!(restored.font_selection(), FontSelection::Installed);
+            assert_eq!(restored.effective_font_family(), family);
+        }
+        let mut config = AppConfig::default();
+        config.set_font_selection(FontSelection::Automatic, "");
+        config.set_language("ja");
+        assert_eq!(config.effective_font_family(), "Noto Sans CJK JP");
+        config.set_font_selection(FontSelection::System, "");
+        config.set_language("th");
+        assert_eq!(config.effective_font_family(), "");
+    }
+
+    #[test]
+    fn malformed_font_selection_preserves_other_settings_and_infers_legacy_intent() {
+        for selection in [
+            serde_json::json!("future"),
+            serde_json::json!(42),
+            serde_json::json!({"invalid":true}),
+        ] {
+            let mut config: AppConfig = serde_json::from_value(serde_json::json!({"font_selection": selection, "font_family": "Inter", "theme": "dark", "language": "ja", "font_scale": 1.25})).unwrap();
+            config.normalize();
+            assert_eq!(config.font_selection(), FontSelection::Installed);
+            assert_eq!(config.effective_font_family(), "Inter");
+            assert_eq!(config.theme, "dark");
+            assert_eq!(config.font_scale, 1.25);
+        }
+    }
+
+    #[test]
     fn japanese_font_follows_language_and_preserves_custom_fonts() {
         let mut cfg = AppConfig::default();
         cfg.set_language("ja");
@@ -875,6 +1438,7 @@ mod tests {
         cfg.set_language("th");
         assert_eq!(cfg.font_family, "Noto Sans Thai");
         for family in ["Sarasa Gothic J", ""] {
+            cfg.font_selection = None;
             cfg.font_family = family.into();
             cfg.set_language("ja");
             cfg.normalize();
@@ -918,6 +1482,7 @@ mod tests {
             }
         }
         for font in ["Inter", ""] {
+            cfg.font_selection = None;
             cfg.font_family = font.into();
             cfg.set_language("vi");
             cfg.normalize();
@@ -1202,128 +1767,4 @@ mod tests {
         }
         fs::remove_dir_all(dir).expect("remove test directory");
     }
-}
-
-pub fn apply_theme(theme: &str) {
-    let mgr = libadwaita::StyleManager::default();
-    let scheme = match theme {
-        "dark" => libadwaita::ColorScheme::ForceDark,
-        "light" => libadwaita::ColorScheme::ForceLight,
-        _ => libadwaita::ColorScheme::Default,
-    };
-    mgr.set_color_scheme(scheme);
-}
-
-pub fn apply_font(family: &str, scale: f64) {
-    let scale = scale.clamp(0.60, 1.40);
-    let family = family.trim();
-    let size = 11.0 * scale;
-    let css = if family.is_empty() {
-        format!(
-            ".line-shell, .line-shell label, .line-shell entry, .line-shell textview, .line-shell textview text {{ font-size: {size}pt; }}"
-        )
-    } else {
-        let escaped = family.replace('\\', "\\\\").replace('"', "\\\"");
-        format!(
-            ".line-shell, .line-shell label, .line-shell entry, .line-shell textview, .line-shell textview text {{ font-family: \"{escaped}\", \"Noto Sans\", sans-serif; font-size: {size}pt; }}"
-        )
-    };
-    FONT_PROVIDER.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if slot.is_none() {
-            let provider = CssProvider::new();
-            if let Some(display) = gtk::gdk::Display::default() {
-                gtk::style_context_add_provider_for_display(
-                    &display,
-                    &provider,
-                    gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 10,
-                );
-            }
-            *slot = Some(provider);
-        }
-        let provider = slot.as_ref().expect("font provider");
-        provider.load_from_string(&css);
-    });
-}
-
-thread_local! {
-    static FONT_PROVIDER: RefCell<Option<CssProvider>> = const { RefCell::new(None) };
-    static MOTION_PROVIDER: RefCell<Option<CssProvider>> = const { RefCell::new(None) };
-}
-
-const MOTION_CSS: &str = r#"
-@keyframes line-msg-in {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-@keyframes line-chat-bump {
-  0%   { background-color: alpha(@accent_bg_color, 0.0); }
-  35%  { background-color: alpha(@accent_bg_color, 0.22); }
-  100% { background-color: alpha(@accent_bg_color, 0.0); }
-}
-@keyframes line-badge-pop {
-  0%   { opacity: 0.4; }
-  100% { opacity: 1; }
-}
-@keyframes line-fade-in {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-
-.line-anim .line-msg-enter {
-  animation: line-msg-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.line-anim .line-chat-bump {
-  animation: line-chat-bump 320ms ease-out;
-}
-.line-anim .line-unread {
-  animation: line-badge-pop 180ms ease-out;
-}
-.line-anim .line-chat-list row {
-  transition: background-color 140ms ease;
-}
-.line-anim .line-friend-list row {
-  transition: background-color 140ms ease;
-}
-.line-anim button.circular,
-.line-anim button.pill,
-.line-anim button.flat {
-  transition: opacity 120ms ease, background-color 120ms ease;
-}
-.line-anim .line-composer-entry {
-  transition: box-shadow 160ms ease, background-color 160ms ease;
-}
-.line-anim .line-jump-banner {
-  transition: opacity 160ms ease;
-}
-.line-anim .line-bubble {
-  transition: background-color 120ms ease;
-}
-.line-anim .line-day-sep {
-  animation: line-fade-in 200ms ease-out;
-}
-"#;
-
-/// Load or clear motion CSS (keyframes / transitions). Widget transitions are applied separately.
-pub fn apply_animations(enabled: bool) {
-    MOTION_PROVIDER.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if slot.is_none() {
-            let provider = CssProvider::new();
-            if let Some(display) = gtk::gdk::Display::default() {
-                gtk::style_context_add_provider_for_display(
-                    &display,
-                    &provider,
-                    gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 25,
-                );
-            }
-            *slot = Some(provider);
-        }
-        let provider = slot.as_ref().expect("motion provider");
-        if enabled {
-            provider.load_from_string(MOTION_CSS);
-        } else {
-            provider.load_from_string("/* animations disabled */");
-        }
-    });
 }

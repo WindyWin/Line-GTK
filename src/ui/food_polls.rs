@@ -68,6 +68,7 @@ fn open(state: &AppState, mid: &str) {
         .default_width(620)
         .default_height(720)
         .build();
+    crate::ui::theme::scope(&window);
     let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
     root.set_margin_top(16);
     root.set_margin_bottom(16);
