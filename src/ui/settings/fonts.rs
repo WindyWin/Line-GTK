@@ -12,7 +12,7 @@ use std::rc::Rc;
 pub(super) fn group(
     deps: &SettingsDeps,
     language: &libadwaita::ComboRow,
-) -> libadwaita::PreferencesGroup {
+) -> (libadwaita::PreferencesGroup, Rc<dyn Fn()>) {
     let group = libadwaita::PreferencesGroup::builder()
         .title(i18n::t("features_font"))
         .description(i18n::t("features_font_desc"))
@@ -129,6 +129,7 @@ pub(super) fn group(
             refresh();
         });
     }
+    let external = refresh.clone();
     language.connect_selected_notify(move |_| refresh());
     group.add(&row);
     group.add(&status);
@@ -218,7 +219,7 @@ pub(super) fn group(
     }
     scale_box.append(&scale);
     group.add(&scale_box);
-    group
+    (group, external)
 }
 
 #[cfg(test)]

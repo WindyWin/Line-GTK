@@ -146,6 +146,14 @@ fn build_ui(
     theme::backgrounds::configure(&data_dir);
     theme_icons::configure(&data_dir);
     theme::apply(&config.borrow());
+    {
+        // Reclaim theme files that no setting or saved set uses any more.
+        let data_dir = data_dir.clone();
+        std::thread::spawn(move || {
+            let day = std::time::Duration::from_secs(24 * 60 * 60);
+            crate::theme::sets::sweep(&data_dir, day);
+        });
+    }
 
     let sidecar = Rc::new(Sidecar::spawn(&repo_root, &data_dir)?);
     crate::i18n::set_lang(&repo_root, &config.borrow().language);

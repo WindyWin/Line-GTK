@@ -51,7 +51,7 @@ fn editor(
         toast: Rc::new(move |text| toasts.borrow_mut().push(text.into())),
     };
     let language = libadwaita::ComboRow::new();
-    let group = group(&deps, &language);
+    let (group, _) = group(&deps, &language);
     let page = libadwaita::PreferencesPage::new();
     page.add(&group);
     let window = libadwaita::PreferencesWindow::builder()

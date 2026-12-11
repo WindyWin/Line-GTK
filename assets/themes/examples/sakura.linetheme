@@ -1,0 +1,78 @@
+{
+  "format": "line-gtk-theme",
+  "schema_version": 1,
+  "id": "set-example-sakura",
+  "name": "Sakura",
+  "font": {
+    "selection": "automatic"
+  },
+  "colors": {
+    "light": {
+      "accent": "#a8275c",
+      "on_accent": "#ffffff",
+      "window": "#fff7f9",
+      "sidebar": "#fbe9ef",
+      "header": "#fbe9ef",
+      "conversation": "#fff7f9",
+      "incoming": "#ffffff",
+      "on_incoming": "#3b2330",
+      "outgoing": "#f7cfdd",
+      "on_outgoing": "#3b2330",
+      "text": "#3b2330",
+      "secondary": "#6b4a59",
+      "border": "#e4bfcd",
+      "selection": "#a8275c",
+      "on_selection": "#ffffff",
+      "active_row": "#f4cbda",
+      "on_active_row": "#3b2330",
+      "focus": "#a8275c",
+      "link": "#1f5fae",
+      "error": "#b3261e",
+      "success": "#2c6e3f"
+    },
+    "dark": {
+      "accent": "#f2a7c3",
+      "on_accent": "#2a1620",
+      "window": "#24171e",
+      "sidebar": "#1c1117",
+      "header": "#1c1117",
+      "conversation": "#24171e",
+      "incoming": "#3a2630",
+      "on_incoming": "#f7e4ec",
+      "outgoing": "#5a3446",
+      "on_outgoing": "#f7e4ec",
+      "text": "#f7e4ec",
+      "secondary": "#d3b3c1",
+      "border": "#6a4a58",
+      "selection": "#f2a7c3",
+      "on_selection": "#2a1620",
+      "active_row": "#4a2d3b",
+      "on_active_row": "#f7e4ec",
+      "focus": "#f2a7c3",
+      "link": "#9cc4ff",
+      "error": "#ff9d94",
+      "success": "#97d8a6"
+    }
+  },
+  "backgrounds": {
+    "light": {
+      "kind": "image",
+      "asset": "wallpaper-sakura-light.png",
+      "fit": "tile",
+      "dim": 0
+    },
+    "dark": {
+      "kind": "image",
+      "asset": "wallpaper-sakura-dark.png",
+      "fit": "tile",
+      "dim": 0
+    },
+    "light_text_shadow": false,
+    "dark_text_shadow": false
+  },
+  "icons": {},
+  "assets": {
+    "wallpaper-sakura-light.png": "iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAIAAAC2BqGFAAADvUlEQVR42u2dYW/aMBCG/f//40Q1dYIiCqyFwTQGu5AuhJA4IT6TC36kU1VFfAgP57vz2X7tTrvf2APMgQDQgMYADWhAQwHQgMYADWhAQwHQgMYADeiR2HGzO643p+0e0BHt7+Lnn2/TzCaz4/uHQJcnx9UnoFV9+ePXF+X/rIv/D9/n5kFv9zISYwxGfXeer69AX5u4tgHQZ5oVlOIgh9dF+V0PP97loV3Qs5UP9Hw9JGgJZDKsLihf3uRJ/rzpjfMPWLOKT6i/dhDow3RZ+05l9DUmecaYX9+6hSTAq4fB7+wiDTS/SQwxHp2zYmO9qXjPAKCl7ulNOTfjHl0fPTa7R4P2J+hOLy3J01SMbgiDWs7RE7SM/ScD/VUmNeOWUDkE6LYcPa7QUTMzLPHNqtLgSmmY0CGJJSTeRZ1elUumwNpZIxlWZqu9TPFr6LIWv5Z30w1u/cs7f5iWmUsn154uaZN6PXr1We653EaGbFIuuaVDzlTpjT0n6EolX0u5+LDn99BqjD0t6NawUEQ3/09ivAIZGHQWNLpE3nM/77Zaqv9hDLf0BgMdPifEo4cBLYEI0I8AbbM9bSBGa0xVLu78uqCOjtjouHSlzS8kDjph2e5bq2NP1Sy/k5QlBrt3JjfQSPOll1+nUMnprxkKNcmNuXVapJjM2BL2iIXkdFpIcUG3TLhlIdlmD3qMmxwbA4i9LQaj300qfl2zQSlhX4689248W+7YHw1oDNCABjQUAA1oDNCABjQUAA1oDNCABjQGaEBjgAY0oDFAAxoDNKABjQEa0BigAQ1oDNCAxgB96iH5OZllpx+jnUxIGnSN+Fq0szbpgm5UD5DDkBGOg6QL2qOjE0NwwSUoe54f9W2XOFON2imB7nd+XaI2Gv/3xQq/qrX/CHtw1HbplHFBopNhAv8JgQ6UBw5X93SKScay1oknOkvqa02PA4POL+GRv0XlX5FxHIUOd6GD7/H68Hzogq6HqRP8san65ZG4KOJvk1OriHo69cFoVv3E59TTpecGDpUx6qJEPasBJJPwvFN2S+uLOJWCSfTZK7eFmJUNvBd0eGEX7NGlsZaBvg5wNtXOe6gjal0Z0x/0GOWTOsosx0g5Tr37FbV9Ht7uGEo6Nai8q2VtXKSqy8U2MdTancrdoUWGGYGy3fUFIJfJ4U1Bols76d1nKBeHjkVuVC4Ama9z3BliuTIoB3q+GESyXxb9tKsmVsFZBQc0BmhAAxoEgAY0BmhAAxoKgAY0BmhAAxoKgAY0BmhAp23/AC45S9q0Rg60AAAAAElFTkSuQmCC",
+    "wallpaper-sakura-dark.png": "iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAIAAAC2BqGFAAADpUlEQVR42u2d7U7jMBBF/RbLwraU3RYo7Pe+/7vtRZaskKRuGo/rCTnSFUJpf7gn4/HYca7D/tMWXUEBBIAGNAI0oAENBUADGgEa0ICGAqABjQAN6IXo8Wb3fPtwuLkHdEW93u3/PbxKf3cvL3ffBF1XjrdfAW2pp8+7SDmxTv//vj96B60+qJ5YozOa6/uXfRd0Twrt9qAjzR5KBciv7XO3rT+3T7roF/TmkAGt29AStBKZulVqzZ/dUVfi9VMtjl/wpl5MmDe7CPSPzeNom7roh1Lu8xbXw7DQANi9WN7mUKmj5aUc4jw7KyMrGfaipwFo1T2zKUc5j+hR6VdfG3R+gJ4ixYsr1qfSoFVwzAStvv/BQMcyKYNbqbIB6LNj9LJSx3Bm2OWrqCqvlNqkDg0sJfmu6vSqWzIV1s4GoHuz1Xky/Bm2rBXXapttcptf3uXTtGYuU1grJ7JMmpPq+e6ayzAzKC4U9VPGTJO1sY8JulfJj1JOX87cD6uFsQ8L+mxaSNktf0ucVyCNQaunT8m8cT1vWC2NyvOSXjPQ5XNCIroNaCUiQF8DtM/l6fagTaYqSZrKU0dXXOhIq9L+HyS2BC06Z6vjTNWs+6SyxOHqnceZoVjPi+s1VHL2zwxFTWNj1JSHFOoHbAm7xoPk9Swh1QWdn3ArnH2uQS9yk+OpBOJwi8Hid5MqrocblNYcy3X33i1oyx37owGNAA1oQEMB0IBGgAY0oKEAaEAjQAMa0AjQgEaABjSgEaABjQANaEAjQAMaARrQgEaABjQC9P5yy0+9/KF3meq9mbBq0EPztXrv2qwX9Cn3ALGu8TrIekFnfHRqGC6EFdqex1d9z1qc2WbtFYGe9/66cOPxf5nyrtZ51uVZO6ynjCuxFik0+F8R6EJ74HJ3z2A4yHj2OslkZw19Z4fHxqDjITz6myr/no3jIny4kw9+JurLx8NQEsKjhj8+Xb8yFhcp/54KahNTz2DeGd26n2SCWh9lTuAw6aOhRtZzm0AUvJfabln9kGBSMMmfvXdaiFvbwEtBlxd2paC7fe0N9PsE59PtfIY7otWRMfNBL9E+aaLNco0hJ5ivflVdPi9f7mhlnVpU3o2ydm5SNeVgmxpu7cHk7NA0wvh3tusdAJImh8OCxLZ2MjvPUF1sKXajaq3G6oj7bf69OUSg8WAQjX4KF/OqiafgPAUHNAI0oAENAkADGgEa0ICGAqABjQANaEBDAdCARoAG9Lr1Hx/IKKO+KVm7AAAAAElFTkSuQmCC"
+  }
+}

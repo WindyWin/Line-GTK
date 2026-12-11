@@ -580,7 +580,12 @@ impl AppConfig {
     ) -> std::io::Result<()> {
         let previous = (self.theme.clone(), self.theme_set_id.clone());
         self.theme = selection.mode().into();
-        self.theme_set_id = selection.id().into();
+        // Changing only the mode stays on the saved set being used.
+        if selection.id() != crate::theme::DEFAULT_THEME_ID
+            || !crate::theme::sets::valid_id(&self.theme_set_id)
+        {
+            self.theme_set_id = selection.id().into();
+        }
         if let Err(error) = self.save_atomic(data_dir) {
             (self.theme, self.theme_set_id) = previous;
             return Err(error);
@@ -629,6 +634,97 @@ impl AppConfig {
         let previous = std::mem::replace(&mut self.custom_icons, icons);
         if let Err(error) = self.save_atomic(data_dir) {
             self.custom_icons = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Personal appearance as stored, ignoring any selected preset.
+    pub fn personal_look(&self) -> crate::theme::sets::Look {
+        use crate::theme::sets::Font;
+        crate::theme::sets::Look {
+            colors: self.custom_colors.clone(),
+            backgrounds: self.chat_backgrounds.clone(),
+            icons: self.custom_icons.clone(),
+            font: match self.font_selection() {
+                FontSelection::Automatic => Font::Automatic,
+                FontSelection::System => Font::System,
+                FontSelection::Installed => Font::Installed {
+                    family: self.font_family.clone(),
+                },
+            },
+        }
+    }
+
+    /// What is on screen: the personal appearance, with a selected preset's
+    /// colors in its variant.
+    pub fn visible_look(&self) -> (Option<crate::theme::sets::Mode>, crate::theme::sets::Look) {
+        use crate::theme::{presets, sets::Mode};
+        let mut look = self.personal_look();
+        let mut mode = Mode::from_setting(&self.theme);
+        if let (Some(palette), Some(dark)) = (
+            presets::palette(&self.theme_set_id),
+            presets::is_dark(&self.theme_set_id),
+        ) {
+            *look.colors.variant_mut(dark) = palette.clone();
+            mode = Some(if dark { Mode::Dark } else { Mode::Light });
+        }
+        (mode, look)
+    }
+
+    fn replace_appearance(
+        &mut self,
+        data_dir: &Path,
+        look: &crate::theme::sets::Look,
+        mode: &str,
+        theme_set_id: &str,
+    ) -> std::io::Result<()> {
+        use crate::theme::sets::Font;
+        let previous = self.clone();
+        self.theme = mode.into();
+        self.theme_set_id = theme_set_id.into();
+        self.custom_colors = look.colors.clone();
+        self.chat_backgrounds = look.backgrounds.clone();
+        self.custom_icons = look.icons.clone();
+        match &look.font {
+            Font::Automatic => self.set_font_selection(FontSelection::Automatic, ""),
+            Font::System => self.set_font_selection(FontSelection::System, ""),
+            Font::Installed { family } => self.set_font_selection(FontSelection::Installed, family),
+        }
+        if let Err(error) = self.save_atomic(data_dir) {
+            *self = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Copy a saved set into the personal appearance, so the editors change a
+    /// working copy and never the saved set. Text scale is not affected.
+    pub fn use_theme_set(
+        &mut self,
+        data_dir: &Path,
+        set: &crate::theme::sets::ThemeSet,
+    ) -> std::io::Result<()> {
+        let mode = set.mode.map(|mode| mode.setting().to_string());
+        let mode = mode.unwrap_or_else(|| self.theme.clone());
+        self.replace_appearance(data_dir, &set.look, &mode, &set.id)
+    }
+
+    /// Return to the built-in appearance.
+    pub fn reset_appearance(&mut self, data_dir: &Path) -> std::io::Result<()> {
+        self.replace_appearance(
+            data_dir,
+            &Default::default(),
+            "system",
+            crate::theme::DEFAULT_THEME_ID,
+        )
+    }
+
+    /// Record which saved set the personal appearance belongs to.
+    pub fn set_theme_set_id(&mut self, data_dir: &Path, id: &str) -> std::io::Result<()> {
+        let previous = std::mem::replace(&mut self.theme_set_id, id.into());
+        if let Err(error) = self.save_atomic(data_dir) {
+            self.theme_set_id = previous;
             return Err(error);
         }
         Ok(())

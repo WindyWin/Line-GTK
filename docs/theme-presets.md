@@ -25,7 +25,7 @@ Values come from the official Catppuccin palette. Roles map as follows: accent, 
 - The other theme fixtures (`fixture_theme_runtime`, `fixture_custom_icons`, colors, backgrounds, fonts and viewport stability) still pass. `fixture_picker_and_import_dialogs` (sticker library) also fails on the unchanged base commit and is unrelated. The narrow-settings fixture now remaps the window after setting its 420px default size, because a size requested after mapping was occasionally ignored under load; it passed four consecutive runs.
 - `cargo fmt --all -- --check`, strict Clippy, `cargo test --all-targets --all-features` and the Deno checks pass. The pre-existing `clippy::let_and_return` in `src/ui/sticker_library/tests.rs` was fixed so strict Clippy is clean.
 
-Presets are a step toward milestone 6: they are not editable, exportable or duplicable. Saved personal sets, a preview gallery and import/export remain future work.
+Presets are immutable. The [theme set gallery](theme-sets.md) can duplicate one into an editable, exportable set.
 
 ## Screenshots
 

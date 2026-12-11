@@ -3,6 +3,8 @@ pub(in crate::ui) mod backgrounds;
 mod fonts;
 pub(in crate::ui) mod icons;
 mod presets;
+mod sets;
+mod sets_preview;
 mod storage;
 
 use super::theme::{apply_animations, apply_font};
@@ -125,6 +127,38 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
         });
     }
     look.add(&icons);
+    let theme_sets = libadwaita::ActionRow::builder()
+        .title(i18n::t("theme_sets"))
+        .subtitle(i18n::t("theme_sets_subtitle"))
+        .activatable(true)
+        .build();
+    theme_sets.set_widget_name("theme-sets-settings");
+    theme_sets.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    // Filled in once the font group below exists.
+    let refresh_fonts = Rc::new(std::cell::OnceCell::<Rc<dyn Fn()>>::new());
+    {
+        let config = deps.config.clone();
+        let data_dir = deps.data_dir.clone();
+        let parent = win.downgrade();
+        let theme_row = theme_row.downgrade();
+        let refresh_fonts = refresh_fonts.clone();
+        theme_sets.connect_activated(move |_| {
+            let Some(parent) = parent.upgrade() else {
+                return;
+            };
+            let (config_now, theme_row, refresh_fonts) =
+                (config.clone(), theme_row.clone(), refresh_fonts.clone());
+            sets::open(&parent, config.clone(), data_dir.clone(), move || {
+                if let Some(row) = theme_row.upgrade() {
+                    presets::refresh(&row, &config_now.borrow());
+                }
+                if let Some(refresh) = refresh_fonts.get() {
+                    refresh();
+                }
+            });
+        });
+    }
+    look.add(&theme_sets);
 
     let lang_row = libadwaita::ComboRow::builder()
         .title(i18n::t("language"))
@@ -401,7 +435,9 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
     appearance.add(&desktop_grp);
     appearance.add(&discord_grp);
 
-    appearance.add(&fonts::group(&deps, &lang_row));
+    let (font_group, font_refresh) = fonts::group(&deps, &lang_row);
+    let _ = refresh_fonts.set(font_refresh);
+    appearance.add(&font_group);
     win.add(&appearance);
 
     // ---- Features ----

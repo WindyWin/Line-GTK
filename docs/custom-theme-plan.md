@@ -1,6 +1,6 @@
 # Custom theme sets: implementation plan
 
-Status: foundation implemented on 2026-12-08; custom colors (milestone 2) implemented and validated in the isolated `feat/custom-theme-colors` worktree on 2026-12-09. Chat backgrounds (milestone 3) are implemented and validated in the isolated `feat/custom-theme-backgrounds` worktree. Typography (milestone 4) is implemented and validated in the isolated `feat/custom-theme-fonts` worktree. Interface icons (milestone 5) are implemented and validated in the isolated `feat/custom-theme-icons` worktree. Built-in Catppuccin Latte/Mocha/Frappé presets, a first step toward milestone 6, are implemented and validated in the isolated `feat/theme-presets` worktree; later milestones remain proposed. See [theme-foundation.md](theme-foundation.md), [theme-colors.md](theme-colors.md), [theme-backgrounds.md](theme-backgrounds.md), [theme-fonts.md](theme-fonts.md), [theme-icons.md](theme-icons.md), and [theme-presets.md](theme-presets.md) for scope, validation, screenshots, and remaining limits.
+Status: foundation implemented on 2026-12-08; custom colors (milestone 2) implemented and validated in the isolated `feat/custom-theme-colors` worktree on 2026-12-09. Chat backgrounds (milestone 3) are implemented and validated in the isolated `feat/custom-theme-backgrounds` worktree. Typography (milestone 4) is implemented and validated in the isolated `feat/custom-theme-fonts` worktree. Interface icons (milestone 5) are implemented and validated in the isolated `feat/custom-theme-icons` worktree. Built-in Catppuccin Latte/Mocha/Frappé presets and saved sets with import/export (milestone 6) are implemented and validated in the isolated `feat/theme-presets` worktree; milestone 7 remains proposed. See [theme-foundation.md](theme-foundation.md), [theme-colors.md](theme-colors.md), [theme-backgrounds.md](theme-backgrounds.md), [theme-fonts.md](theme-fonts.md), [theme-icons.md](theme-icons.md), [theme-presets.md](theme-presets.md), and [theme-sets.md](theme-sets.md) for scope, validation, screenshots, and remaining limits.
 
 Build customization step by step, ending with named, reusable sets containing colors, backgrounds, fonts, and interface icons. Each milestone below should be independently reviewable.
 
@@ -107,17 +107,17 @@ Implemented: partial icon sets, live existing/new widgets, dynamic mute/play/pau
 
 ### 6. Saved sets and import/export
 
-Started: an immutable built-in preset selector (System/Dark/Light plus Catppuccin Latte, Mocha and Frappé) keeps personal colors, backgrounds, fonts and icons separate and restores them when switching back. See [theme-presets.md](theme-presets.md).
-
-- [ ] Add create/duplicate/rename/delete and a gallery with honest previews of each set.
-- [ ] Save a draft as a new set or explicitly update the current personal set; keep the built-in set immutable.
-- [ ] Specify a portable package containing a versioned manifest and relative assets; exclude account data and machine-specific absolute paths.
-- [ ] Stage and validate imports before installation. Bound archive/file sizes and reject path traversal, escaping symlinks, unsupported schema versions, and external asset URLs.
-- [ ] Resolve duplicate IDs with an explicit replace-or-copy flow. Keep the previous working revision until replacement succeeds.
-- [ ] Apply manifest/config changes atomically where possible and roll back partial failures; delete assets only after no saved set or active preview references them.
-- [ ] Document the format and include one example set with both light and dark variants.
+- [x] Add create/duplicate/rename/delete and a gallery with honest previews of each set.
+- [x] Save a draft as a new set or explicitly update the current personal set; keep the built-in set immutable.
+- [x] Specify a portable package containing a versioned manifest and relative assets; exclude account data and machine-specific absolute paths.
+- [x] Stage and validate imports before installation. Bound archive/file sizes and reject path traversal, escaping symlinks, unsupported schema versions, and external asset URLs.
+- [x] Resolve duplicate IDs with an explicit replace-or-copy flow. Keep the previous working revision until replacement succeeds.
+- [x] Apply manifest/config changes atomically where possible and roll back partial failures; delete assets only after no saved set or active preview references them.
+- [x] Document the format and include one example set with both light and dark variants.
 
 Done when a set can be exported, imported into a fresh data directory, applied, and reset with matching visuals. Missing installed fonts use the documented fallback.
+
+Implemented: a gallery with previews of saved and built-in sets, copy-on-use so edits never change a saved set until explicitly updated, a single-file `.linetheme` JSON package with embedded assets (no archive paths to traverse), staged validation, replace-or-copy conflicts, atomic writes with rollback, startup cleanup of unreferenced files, and an example set. Built-in Catppuccin presets keep personal appearance untouched. See [theme-sets.md](theme-sets.md) and [theme-presets.md](theme-presets.md).
 
 ### 7. Optional later extensions
 

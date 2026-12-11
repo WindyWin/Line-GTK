@@ -71,7 +71,8 @@ pub fn resolve(requested_id: &str) -> &'static ThemeManifest {
         presets::FRAPPE_ID => return &FRAPPE,
         _ => {}
     }
-    if requested_id != BUILTIN.id {
+    // A saved set was copied into the personal appearance when it was used.
+    if requested_id != BUILTIN.id && !sets::valid_id(requested_id) {
         tracing::warn!(
             requested_id,
             "theme unavailable; using the built-in appearance"
@@ -123,3 +124,4 @@ pub use backgrounds::{Background, Backgrounds, Fit};
 
 pub mod icons;
 pub mod presets;
+pub mod sets;
