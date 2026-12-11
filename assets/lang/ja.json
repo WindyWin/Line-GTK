@@ -131,6 +131,8 @@
   "keep_received_unsent": "相手が取り消したメッセージを保持",
   "keep_received_unsent_subtitle": "相手から受信したテキストと写真を、オンにした後に受信したものに限り、このPCにのみ保存します。自分で取り消したメッセージは従来どおり消えます。オフにすると新しいメッセージの保存を直ちに停止します。",
   "message_unsent_retained": "送信者が取り消し",
+  "unsent_show": "表示",
+  "unsent_hide": "隠す",
   "keep_received_unsent_off_title": "保存済みのメッセージも削除しますか？",
   "keep_received_unsent_off_body": "保存をオフにしました。このPCに保存済みの、現在のアカウントのメッセージも削除しますか？",
   "keep_received_unsent_keep": "残す",

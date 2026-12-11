@@ -131,6 +131,8 @@
   "keep_received_unsent": "Keep messages the sender unsent",
   "keep_received_unsent_subtitle": "Keeps the text and photos of messages others send you, only on this computer and only for messages received after this is on. Messages you unsend still disappear. Turning it off stops keeping new messages at once.",
   "message_unsent_retained": "Unsent by sender",
+  "unsent_show": "Show",
+  "unsent_hide": "Hide",
   "keep_received_unsent_off_title": "Delete the messages already kept?",
   "keep_received_unsent_off_body": "Keeping is now off. Also delete the messages already kept on this computer for the current account?",
   "keep_received_unsent_keep": "Keep them",

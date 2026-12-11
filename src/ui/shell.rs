@@ -1331,6 +1331,16 @@ pub fn load_css() {
         .line-bubble-pending {
             opacity: 0.92;
         }
+        .line-unsent-concealed > * {
+            filter: blur(10px);
+        }
+        .line-unsent-concealed picture {
+            filter: blur(40px);
+        }
+        .line-unsent-toggle {
+            min-height: 0;
+            padding: 0 8px;
+        }
         .line-record-bar {
             min-height: 0;
             padding: 4px 8px;

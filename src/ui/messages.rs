@@ -747,7 +747,7 @@ fn append_message_rows(state: &AppState, msg: &MessageInfo, live: bool) {
     row.append(&outer);
     if msg.unsent_retained {
         // Added after the bubble exists, so its reply and reaction buttons can be hidden.
-        unsend::retained_notice(&row);
+        unsend::retained_notice(&row, &bubble);
     }
     if is_pending {
         row.add_css_class("line-msg-pending-row");

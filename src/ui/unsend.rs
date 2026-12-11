@@ -67,23 +67,80 @@ pub(super) fn masked(state: &AppState, message: &MessageInfo) -> MessageInfo {
     message
 }
 
-/// Marks a kept row as kept, and hides its reply and reaction buttons.
-pub(super) fn retained_notice(row: &gtk::Box) {
+const CONCEALED: &str = "line-unsent-concealed";
+
+/// Blurs or shows a kept message's content. While blurred it cannot be selected,
+/// copied, opened or read out.
+fn set_concealed(bubble: &gtk::Box, toggle: &gtk::Button, concealed: bool) {
+    if concealed {
+        bubble.add_css_class(CONCEALED);
+        bubble.set_overflow(gtk::Overflow::Hidden);
+    } else {
+        bubble.remove_css_class(CONCEALED);
+        bubble.set_overflow(gtk::Overflow::Visible);
+    }
+    bubble.set_can_target(!concealed);
+    bubble.set_can_focus(!concealed);
+    bubble.update_state(&[gtk::accessible::State::Hidden(concealed)]);
+    if let Some(holder) = bubble.parent() {
+        holder.set_cursor_from_name(concealed.then_some("pointer"));
+    }
+    toggle.set_label(&crate::i18n::t(if concealed {
+        "unsent_show"
+    } else {
+        "unsent_hide"
+    }));
+}
+
+/// Marks a kept row as kept, hides its reply and reaction buttons, and blurs its
+/// content until the user asks to see it.
+pub(super) fn retained_notice(row: &gtk::Box, bubble: &gtk::Box) {
     if row.has_css_class("line-unsent-retained-row") {
         return;
     }
     row.add_css_class("line-unsent-retained-row");
     row.set_orientation(gtk::Orientation::Vertical);
-    row.prepend(
+    let note = gtk::Box::builder()
+        .spacing(6)
+        .margin_start(8)
+        .margin_top(4)
+        .css_classes(["line-unsent-retained-note"])
+        .build();
+    note.append(
         &gtk::Label::builder()
             .label(crate::i18n::t("message_unsent_retained"))
             .xalign(0.0)
             .wrap(true)
-            .css_classes(["caption", "dim-label", "line-unsent-retained-note"])
-            .margin_start(8)
-            .margin_top(4)
+            .css_classes(["caption", "dim-label"])
             .build(),
     );
+    let toggle = gtk::Button::builder()
+        .valign(gtk::Align::Center)
+        .css_classes(["flat", "caption", "line-unsent-toggle"])
+        .build();
+    note.append(&toggle);
+    row.prepend(&note);
+    set_concealed(bubble, &toggle, true);
+    let weak = bubble.downgrade();
+    toggle.connect_clicked(move |toggle| {
+        if let Some(bubble) = weak.upgrade() {
+            set_concealed(&bubble, toggle, !bubble.has_css_class(CONCEALED));
+        }
+    });
+    // A blurred bubble takes no clicks itself, so its parent listens for them.
+    if let Some(holder) = bubble.parent() {
+        let click = gtk::GestureClick::new();
+        let bubble = bubble.downgrade();
+        let toggle = toggle.downgrade();
+        click.connect_released(move |_, _, _, _| {
+            if let (Some(bubble), Some(toggle)) = (bubble.upgrade(), toggle.upgrade())
+                && bubble.has_css_class(CONCEALED)
+            {
+                set_concealed(&bubble, &toggle, false);
+            }
+        });
+        holder.add_controller(click);
+    }
     fn hide_actions(widget: &gtk::Widget) {
         if widget.has_css_class("line-reply-button") || widget.has_css_class("line-react-button") {
             widget.set_visible(false);
@@ -317,5 +374,26 @@ mod tests {
         plain.unsent_retained = false;
         assert!(!is_kept(&plain, "u-self"));
         assert!(!eligible(&message), "a kept copy cannot be unsent again");
+    }
+
+    #[test]
+    #[ignore = "requires a GTK display; run with --ignored --test-threads=1"]
+    fn kept_content_starts_blurred_and_the_button_toggles_it() {
+        libadwaita::init().unwrap();
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        let bubble = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        row.append(&bubble);
+        retained_notice(&row, &bubble);
+        let toggle = row
+            .first_child()
+            .and_then(|note| note.last_child())
+            .and_downcast::<gtk::Button>()
+            .unwrap();
+        let hidden = || bubble.has_css_class(CONCEALED) && !bubble.can_target();
+        assert!(hidden());
+        toggle.emit_clicked();
+        assert!(!hidden() && bubble.can_target() && bubble.can_focus());
+        toggle.emit_clicked();
+        assert!(hidden() && !bubble.can_focus());
     }
 }
