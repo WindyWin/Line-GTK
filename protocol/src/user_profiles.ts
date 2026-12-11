@@ -110,5 +110,11 @@ export function createUserProfiles(runtime: Runtime) {
     return await task;
   }
 
-  return { get };
+  /** Drop a cached profile after it was changed here. */
+  function forget(mid: string) {
+    cache.delete(mid);
+    inflight.delete(mid);
+  }
+
+  return { get, forget };
 }

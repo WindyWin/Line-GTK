@@ -327,7 +327,7 @@ struct PackChoice {
     icon_path: Option<String>,
 }
 
-fn pack_selector(packs: &[StickerPack]) -> gtk::DropDown {
+pub(super) fn pack_selector(packs: &[StickerPack]) -> gtk::DropDown {
     let model = gio::ListStore::new::<glib::BoxedAnyObject>();
     for pack in packs {
         model.append(&glib::BoxedAnyObject::new(PackChoice {

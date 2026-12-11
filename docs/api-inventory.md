@@ -14,6 +14,7 @@ These methods are dispatched by [`protocol/src/main.ts`](../protocol/src/main.ts
 | --- | --- |
 | Session | `login_qr`, `login_email`, `login_token`, `logout` |
 | Chats and contacts | `list_chats`, `get_chat_members`, `list_friends`, `add_friend`, `get_user_profile`, `get_blocked_contacts`, `set_contact_blocked`, `mute_chat` |
+| Own profile | `get_my_profile`, `get_my_cover`, `get_my_cover_video`, `get_my_avatar_video`, `update_my_profile`, `prepare_my_avatar`, `set_my_avatar`, `discard_my_avatar` |
 | Message history | `load_cached_messages`, `fetch_messages`, `fetch_older_messages`, `fetch_newer_messages` |
 | Sending and removing messages | `send_message`, `send_audio`, `send_media`, `send_sticker`, `send_postback`, `unsend_message` |
 | Text operation status (M0) | `message_operation_status`, `cancel_message_operation` |

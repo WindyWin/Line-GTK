@@ -1,5 +1,6 @@
 //! GIF/meme search with the user's own provider key. Choosing a result only
-//! stages it as an attachment; the normal Send action delivers it.
+//! stages it as an attachment; the normal Send action delivers it. The profile
+//! editor uses the same search to pick a picture.
 
 mod gallery;
 
@@ -26,6 +27,8 @@ struct Picker {
     /// older value are dropped.
     generation: Cell<u64>,
     downloading: Cell<bool>,
+    /// Takes the downloaded file in place of the composer.
+    chosen: Option<Rc<dyn Fn(PathBuf)>>,
 }
 
 impl Picker {
@@ -83,6 +86,15 @@ pub(super) fn open(state: &AppState) {
         toast(state, &t("select_chat_first"));
         return;
     }
+    present(state, None);
+}
+
+/// The same search, handing the downloaded file to `chosen`.
+pub(super) fn pick(state: &AppState, chosen: Rc<dyn Fn(PathBuf)>) {
+    present(state, Some(chosen));
+}
+
+fn present(state: &AppState, chosen: Option<Rc<dyn Fn(PathBuf)>>) {
     if !*state.session_ready.borrow() {
         toast(state, &t("still_restoring"));
         return;
@@ -134,6 +146,7 @@ pub(super) fn open(state: &AppState) {
         query: RefCell::new(String::new()),
         generation: Cell::new(0),
         downloading: Cell::new(false),
+        chosen,
     });
     for (button, provider) in [(&klipy, Provider::Klipy), (&giphy, Provider::Giphy)] {
         let picker = picker.clone();
@@ -398,11 +411,17 @@ fn choose(picker: &Rc<Picker>, url: String, status: &gtk::Label) {
                 return;
             };
             match saved {
-                Ok(path) => {
-                    composer_drafts::stage(&picker.state, &picker.scope, path);
-                    dialog.close();
-                    picker.state.composer.grab_focus();
-                }
+                Ok(path) => match &picker.chosen {
+                    Some(chosen) => {
+                        dialog.close();
+                        chosen(path);
+                    }
+                    None => {
+                        composer_drafts::stage(&picker.state, &picker.scope, path);
+                        dialog.close();
+                        picker.state.composer.grab_focus();
+                    }
+                },
                 Err(error) => status.set_text(&error_text(error)),
             }
         },

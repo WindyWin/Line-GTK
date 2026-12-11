@@ -363,6 +363,16 @@ fn open_profile(state: &AppState, mid: &str, parent: &gtk::Window, name: Option<
         });
     }
     buttons.append(&message);
+    if is_self {
+        let edit = gtk::Button::with_label(&crate::i18n::t("my_profile_edit"));
+        edit.add_css_class("suggested-action");
+        let state = state.clone();
+        edit.connect_clicked(move |_| {
+            close();
+            profile_edit::open(&state);
+        });
+        buttons.append(&edit);
+    }
     let block = gtk::Button::with_label(&crate::i18n::t("block_contact"));
     block.add_css_class("destructive-action");
     {

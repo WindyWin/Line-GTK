@@ -862,6 +862,10 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
                 sticker_library::response(state, &request, ok, &result, error.as_deref());
                 return;
             }
+            if let Some(Pending::MyProfile(request)) = pending {
+                profile_edit::response(state, &request, ok, &result, error.as_deref());
+                return;
+            }
             if let Some(Pending::ConversationSettings {
                 account,
                 chat_mid,
@@ -1244,6 +1248,7 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
                     Pending::MentionMembers { .. }
                     | Pending::NotificationReply { .. }
                     | Pending::StickerLibrary(_)
+                    | Pending::MyProfile(_)
                     | Pending::ConversationSettings { .. }
                     | Pending::Album { .. }
                     | Pending::SharedMedia { .. }

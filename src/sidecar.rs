@@ -39,6 +39,9 @@ fn request_timeout(method: &str) -> Duration {
         Duration::from_secs(600)
     } else if matches!(method, "preview_sticker_pack" | "prepare_sticker_image") {
         Duration::from_secs(120)
+    } else if matches!(method, "prepare_my_avatar" | "set_my_avatar") {
+        // Video conversion and a multi-megabyte upload.
+        Duration::from_secs(300)
     } else {
         REQUEST_TIMEOUT
     }

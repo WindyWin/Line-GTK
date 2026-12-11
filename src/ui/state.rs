@@ -62,6 +62,7 @@ pub(super) struct AppState {
     pub contact_blocks: Rc<RefCell<super::contact_blocks::BlockState>>,
     pub login: Rc<login::LoginWidgets>,
     pub session_device: Rc<RefCell<String>>,
+    pub profile_button: gtk::Button,
     pub profile_label: gtk::Label,
     pub profile_avatar: gtk::Picture,
     pub brand_label: gtk::Label,
@@ -342,6 +343,7 @@ pub(super) enum Pending {
         mention_draft: Option<super::mentions::MentionDraft>,
     },
     StickerLibrary(Rc<super::sticker_library::Request>),
+    MyProfile(Rc<super::profile_edit::Request>),
     /// A keyword lookup for the composer. Its answer is used only while
     /// `generation`, the signed-in `account` and the composer `query` still match.
     SuggestStickers {

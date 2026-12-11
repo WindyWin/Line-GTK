@@ -33,6 +33,7 @@ pub struct ShellWidgets {
     pub read_pause_box: gtk::Box,
     pub read_once_btn: gtk::Button,
     pub last_read_btn: gtk::Button,
+    pub profile_button: gtk::Button,
     pub profile_label: gtk::Label,
     pub profile_avatar: gtk::Picture,
     pub brand_label: gtk::Label,
@@ -147,7 +148,12 @@ pub fn build_shell_page() -> ShellWidgets {
         .build();
     profile_title.append(&avatars::wrap(&profile_avatar, "", 26));
     profile_title.append(&profile_label);
-    header.set_title_widget(Some(&profile_title));
+    let profile_button = gtk::Button::builder()
+        .child(&profile_title)
+        .halign(gtk::Align::Center)
+        .css_classes(["flat"])
+        .build();
+    header.set_title_widget(Some(&profile_button));
 
     let status = gtk::Label::builder()
         .css_classes(["line-secondary-text", "caption"])
@@ -834,6 +840,7 @@ pub fn build_shell_page() -> ShellWidgets {
         read_pause_switch,
         read_pause_label,
         read_pause_box,
+        profile_button,
         profile_label,
         profile_avatar,
         brand_label,
@@ -1051,6 +1058,45 @@ pub fn load_css() {
         }
         .line-title-name {
             font-weight: 600;
+        }
+        .line-profile-cover {
+            background-image: linear-gradient(135deg, #06c755, #0b8f86 55%, #31475e);
+        }
+        .line-profile-header windowcontrols button > image,
+        .line-profile-header button.close > image {
+            background: alpha(black, 0.45);
+            color: white;
+        }
+        .line-profile-info {
+            padding: 72px 0 36px 0;
+            background-image: linear-gradient(
+                to bottom,
+                transparent,
+                alpha(black, 0.35) 35%,
+                alpha(black, 0.7)
+            );
+        }
+        .line-profile-text {
+            color: white;
+            text-shadow: 0 1px 3px alpha(black, 0.5);
+        }
+        button.line-profile-text:hover {
+            background: alpha(white, 0.18);
+        }
+        .line-profile-avatar > button {
+            padding: 3px;
+            border-radius: 999px;
+            background: white;
+        }
+        .line-profile-avatar > button:hover {
+            box-shadow: 0 0 0 3px alpha(@accent_bg_color, 0.55);
+        }
+        .line-profile-badge {
+            padding: 7px;
+            border-radius: 999px;
+            background: @dialog_bg_color;
+            color: @dialog_fg_color;
+            box-shadow: 0 1px 4px alpha(black, 0.35);
         }
         .line-avatar-frame {
             border-radius: 999px;

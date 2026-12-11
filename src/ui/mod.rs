@@ -40,6 +40,7 @@ mod notification_reply;
 mod notifications;
 mod pinned_chats;
 mod poll_create;
+mod profile_edit;
 mod reactions;
 mod read_details;
 mod read_pause;
@@ -60,6 +61,7 @@ mod unread_sync;
 mod unsend;
 mod user_profile;
 mod video;
+mod video_frames;
 mod virtual_list;
 
 use crate::config::{AppConfig, apply_animations, apply_font, apply_theme};
@@ -239,6 +241,7 @@ fn build_ui(
         read_pause_label: shell.read_pause_label,
         read_pause_box: shell.read_pause_box,
         login,
+        profile_button: shell.profile_button,
         profile_label: shell.profile_label,
         profile_avatar: shell.profile_avatar,
         brand_label: shell.brand_label,
@@ -397,6 +400,12 @@ fn build_ui(
     apply_ui_motion(&state);
     wire_sidebar(&state);
     user_profile::wire_header(&state, &state.chat_header);
+    {
+        let s = state.clone();
+        state
+            .profile_button
+            .connect_clicked(move |_| profile_edit::open(&s));
+    }
     wire_actions(&state);
     replies::wire(&state);
     sticker_suggest::wire(&state);

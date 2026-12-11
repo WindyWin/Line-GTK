@@ -54,6 +54,9 @@ import { createLinePollService, type PollClient } from "./line_polls.ts";
 import { patchMediaDecryption } from "./media_crypto.ts";
 import { patchGroupKeyRecovery } from "./group_key_recovery.ts";
 import { createMediaCache } from "./media_cache.ts";
+import { createMyProfile } from "./my_profile.ts";
+import { createProfileCover } from "./profile_cover.ts";
+import { createProfileVideo } from "./profile_video.ts";
 import { createStickerLibrary } from "./sticker_library.ts";
 import { createStickerService } from "./stickers.ts";
 import { createStickerSuggestService } from "./sticker_suggest.ts";
@@ -571,7 +574,10 @@ const refreshSelf = createSelfRefresh({
   getClient: () => authDead ? null : client,
   replaceAvatar: (mid, picturePath) =>
     hydrateAvatars([{ mid, picturePath, avatarPath: null }], true),
-  describe: myProfilePayload,
+  describe: (profile) => {
+    userProfiles.forget(profile.mid);
+    return myProfilePayload(profile);
+  },
   emit: emitEvent,
 });
 
@@ -645,6 +651,50 @@ const userProfiles = createUserProfiles({
       undefined,
     ),
   emit: emitEvent,
+});
+
+const profileCover = createProfileCover({
+  getClient: () => authDead ? null : client,
+  selfMid: myMid,
+  workDir: mediaDir,
+});
+
+const profileVideo = createProfileVideo({
+  getClient: () => authDead ? null : client,
+  selfMid: myMid,
+  workDir: mediaDir,
+});
+
+const myProfile = createMyProfile({
+  getClient: () => authDead ? null : client,
+  selfMid: myMid,
+  workDir: mediaDir,
+  stickerImage: (stickerId) => stickers.ensureImage(stickerId),
+  changed: async (mid, jpeg) => {
+    userProfiles.forget(mid);
+    const current = client;
+    if (!current) return;
+    if (jpeg) {
+      const path = join(avatarDir, `${mid}.jpg`);
+      await Deno.mkdir(avatarDir, { recursive: true });
+      await writeImageFile(path, jpeg);
+      emitEvent("avatar_ready", { mid, avatarPath: path });
+    }
+    const profile = await current.getMyProfile();
+    if (client !== current || myMid() !== mid) return;
+    if (jpeg) {
+      // Stored paths still point at the previous picture.
+      const picturePath = picturePathOf(
+        profile as unknown as Record<string, unknown>,
+      );
+      const contact = contactIndex.get(mid);
+      if (contact) contact.picturePath = picturePath;
+      const row = chatCache?.chats.find((x) => x.mid === mid);
+      if (row) row.picturePath = picturePath;
+      if (current.base.profile) Object.assign(current.base.profile, profile);
+    }
+    await myProfilePayload(profile);
+  },
 });
 
 /**
@@ -2710,6 +2760,31 @@ async function handle(req: Json) {
       case "get_blocked_contacts":
         ok(id, await contactBlocks.refresh());
         break;
+      case "get_my_avatar_video":
+        ok(id, await profileVideo.get());
+        break;
+      case "get_my_cover_video":
+        ok(id, await profileCover.video());
+        break;
+      case "get_my_cover":
+        ok(id, await profileCover.get());
+        break;
+      case "get_my_profile":
+        ok(id, await myProfile.get());
+        break;
+      case "update_my_profile":
+        ok(id, await myProfile.update(params));
+        break;
+      case "prepare_my_avatar":
+        ok(id, await myProfile.prepare(params));
+        break;
+      case "set_my_avatar":
+        ok(id, await myProfile.apply(params.token));
+        break;
+      case "discard_my_avatar":
+        await myProfile.discard();
+        ok(id, {});
+        break;
       case "get_user_profile":
         ok(id, await userProfiles.get(params.mid, params.force === true));
         break;
@@ -3477,6 +3552,7 @@ async function handle(req: Json) {
         cancelBackgroundWork();
         stickers.resetOwnedCache();
         stickerSuggest.reset();
+        await myProfile.discard();
         try {
           await clearAuth();
         } catch { /* ignore */ }
