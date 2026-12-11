@@ -35,6 +35,9 @@ pub(super) fn resolved(widget: &impl IsA<gtk::Widget>, palette: &Palette, role: 
         Role::Outgoing => get("window_bg_color").mix(get("accent_bg_color"), 0.19),
         Role::Secondary => get("window_bg_color").mix(get("window_fg_color"), 0.76),
         Role::Sidebar => get("window_bg_color"), // 96% over the same built-in window surface.
+        Role::ActiveRow => resolved(widget, palette, Role::Sidebar)
+            .mix(resolved(widget, palette, Role::Accent), 0.28),
+        Role::OnActiveRow => resolved(widget, palette, Role::Text),
         _ => get(name),
     }
 }
@@ -64,6 +67,7 @@ pub(super) fn feedback(
         (Role::OnIncoming, Role::Incoming),
         (Role::OnOutgoing, Role::Outgoing),
         (Role::OnSelection, Role::Selection),
+        (Role::OnActiveRow, Role::ActiveRow),
         (Role::Link, Role::Conversation),
         (Role::Link, Role::Window),
         (Role::Link, Role::Header),

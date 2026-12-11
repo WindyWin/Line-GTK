@@ -145,10 +145,20 @@ fn fixture_theme_presets_live_rendering_and_narrow_settings() {
             let later = gtk::Window::new();
             theme::scope(&later);
             let label = gtk::Label::new(Some("New window"));
-            later.set_child(Some(&label));
+            // Stock Adwaita accents must follow the preset, not the desktop accent.
+            let accent = gtk::Label::new(Some("Accent"));
+            accent.add_css_class("accent");
+            let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            column.append(&label);
+            column.append(&accent);
+            later.set_child(Some(&column));
             later.present();
             settle();
             assert_eq!(rgba(&label), text);
+            let focus = crate::theme::presets::palette(selection.id())
+                .and_then(|palette| palette.focus)
+                .unwrap();
+            assert_eq!(rgba(&accent), focus.css(), "{name}: Adwaita accent");
             later.close();
             // Verify actual rendered conversation pixels, rather than CSS strings.
             let image = image::open(conversation).unwrap().to_rgb8();
@@ -310,4 +320,87 @@ fn fixture_theme_presets_personal_preview_restore_and_failed_save() {
     let _ = state.sidecar.request("fixture_exit", None);
     state.window.close();
     let _ = std::fs::remove_dir_all(root);
+}
+
+/// Stock Adwaita controls under each preset, for visual review of accent and
+/// focus colors. `LINE_GTK_CONTROLS_DIR` redirects output, e.g. for before/after.
+#[test]
+#[ignore = "requires an isolated GTK display and fixture sidecar"]
+fn fixture_theme_presets_stock_controls() {
+    let (state, _root) = fixture("theme-preset-controls");
+    let pictures = std::env::var_os("LINE_GTK_CONTROLS_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(pictures);
+    std::fs::create_dir_all(&pictures).unwrap();
+    for (id, mode, name) in [
+        (LATTE_ID, "light", "latte"),
+        (MOCHA_ID, "dark", "mocha"),
+        (FRAPPE_ID, "dark", "frappe"),
+    ] {
+        {
+            let mut config = state.config.borrow_mut();
+            config.theme_set_id = id.into();
+            config.theme = mode.into();
+        }
+        theme::apply(&state.config.borrow());
+        let window = gtk::Window::new();
+        theme::scope(&window);
+        window.set_default_size(360, 0);
+        let column = gtk::Box::new(gtk::Orientation::Vertical, 14);
+        for side in ["top", "bottom", "start", "end"] {
+            column.set_property(&format!("margin-{side}"), 18);
+        }
+        let row = |label: &str, widget: &gtk::Widget| {
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+            let text = gtk::Label::new(Some(label));
+            text.set_hexpand(true);
+            text.set_xalign(0.0);
+            line.append(&text);
+            line.append(widget);
+            column.append(&line);
+        };
+        let switch = gtk::Switch::new();
+        switch.set_active(true);
+        row("Switch on", switch.upcast_ref());
+        let check = gtk::CheckButton::new();
+        check.set_active(true);
+        row("Check", check.upcast_ref());
+        let toggle = gtk::ToggleButton::with_label("Toggled");
+        toggle.set_active(true);
+        row("Toggle button", toggle.upcast_ref());
+        let suggested = gtk::Button::with_label("Primary");
+        suggested.add_css_class("suggested-action");
+        row("Suggested action", suggested.upcast_ref());
+        let accent = gtk::Label::new(Some("Accent text"));
+        accent.add_css_class("accent");
+        row("Accent label", accent.upcast_ref());
+        let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.1);
+        scale.set_value(0.6);
+        scale.set_size_request(140, -1);
+        row("Slider", scale.upcast_ref());
+        let progress = gtk::ProgressBar::new();
+        progress.set_fraction(0.6);
+        progress.set_valign(gtk::Align::Center);
+        progress.set_size_request(140, -1);
+        row("Progress", progress.upcast_ref());
+        let focused = gtk::Button::with_label("Focused");
+        row("Keyboard focus", focused.upcast_ref());
+        let entry = gtk::Entry::new();
+        entry.set_placeholder_text(Some("Focused entry"));
+        column.append(&entry);
+        window.set_child(Some(&column));
+        window.present();
+        window.set_focus_visible(true);
+        settle();
+        entry.grab_focus();
+        settle();
+        screenshot(
+            &window,
+            &pictures.join(format!("controls-{name}-entry.png")),
+        );
+        focused.grab_focus();
+        settle();
+        screenshot(&window, &pictures.join(format!("controls-{name}.png")));
+        window.close();
+    }
 }

@@ -970,6 +970,8 @@
   "color_border": "Đường viền",
   "color_selection": "Vùng chọn",
   "color_on_selection": "Chữ được chọn",
+  "color_active_row": "Cuộc trò chuyện đang mở",
+  "color_on_active_row": "Chữ cuộc trò chuyện đang mở",
   "color_focus": "Tiêu điểm bàn phím",
   "color_link": "Liên kết và trạng thái đã đọc",
   "color_error": "Trạng thái lỗi",

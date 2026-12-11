@@ -970,6 +970,8 @@
   "color_border": "境界線",
   "color_selection": "選択範囲",
   "color_on_selection": "選択中の文字",
+  "color_active_row": "開いているトーク",
+  "color_on_active_row": "開いているトークの文字",
   "color_focus": "キーボードフォーカス",
   "color_link": "リンクと既読表示",
   "color_error": "エラー表示",

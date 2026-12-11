@@ -970,6 +970,8 @@
   "color_border": "Borders",
   "color_selection": "Selection",
   "color_on_selection": "Selected text",
+  "color_active_row": "Active conversation",
+  "color_on_active_row": "Active conversation text",
   "color_focus": "Keyboard focus",
   "color_link": "Links and read status",
   "color_error": "Error status",

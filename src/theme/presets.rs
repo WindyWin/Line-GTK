@@ -92,6 +92,8 @@ fn catppuccin(flavor: Flavor, dark: bool) -> Palette {
     } else {
         (flavor.crust, flavor.surface0)
     };
+    // Latte's Text on a 28% tint is 4.44:1, so the light flavor tints less.
+    let active_tint = if dark { 0.28 } else { 0.2 };
     Palette {
         accent: color(flavor.mauve),
         on_accent: color(flavor.base),
@@ -108,6 +110,14 @@ fn catppuccin(flavor: Flavor, dark: bool) -> Palette {
         border: color(flavor.surface2),
         selection: color(flavor.mauve),
         on_selection: color(flavor.base),
+        // The open chat is a soft Mauve tint of the sidebar with ordinary text,
+        // like the built-in theme, rather than a solid accent block.
+        active_row: Some(
+            Color::parse(flavor.mantle)
+                .unwrap()
+                .mix(Color::parse(flavor.mauve).unwrap(), active_tint),
+        ),
+        on_active_row: color(flavor.text),
         focus: color(flavor.mauve),
         link: color(flavor.blue),
         error: color(flavor.red),
@@ -208,6 +218,7 @@ mod tests {
                 (palette.on_outgoing, palette.outgoing),
                 (palette.on_accent, palette.accent),
                 (palette.on_selection, palette.selection),
+                (palette.on_active_row, palette.active_row),
             ] {
                 assert!(
                     foreground.unwrap().contrast(background.unwrap()) >= 4.5,

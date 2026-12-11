@@ -111,6 +111,8 @@ pub(in crate::ui) fn build(
                 | Role::Border
                 | Role::Selection
                 | Role::OnSelection
+                | Role::ActiveRow
+                | Role::OnActiveRow
                 | Role::Focus
                 | Role::Link
                 | Role::Error

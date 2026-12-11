@@ -87,7 +87,8 @@ macro_rules! palette_roles {
 palette_roles!(Accent => accent, OnAccent => on_accent, Window => window, Sidebar => sidebar,
     Header => header, Conversation => conversation, Incoming => incoming, OnIncoming => on_incoming,
     Outgoing => outgoing, OnOutgoing => on_outgoing, Text => text, Secondary => secondary,
-    Border => border, Selection => selection, OnSelection => on_selection, Focus => focus,
+    Border => border, Selection => selection, OnSelection => on_selection,
+    ActiveRow => active_row, OnActiveRow => on_active_row, Focus => focus,
     Link => link, Error => error, Success => success);
 
 fn optional_palette<'de, D: serde::Deserializer<'de>>(

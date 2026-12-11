@@ -11,15 +11,20 @@
 .line-theme .line-secondary-text, .line-theme .line-msg-time, .line-theme .line-msg-status,
 .line-theme .line-message-sender, .line-theme .line-chat-status, .line-theme .subtitle,
 .line-theme .line-sidebar .dim-label { color: @line_secondary; opacity: 1; }
-.line-theme .line-chat-list row:selected, .line-theme .line-chat-list row:selected:hover,
 .line-theme textview text selection, .line-theme entry selection { background: @line_selection; color: @line_on_selection; }
-.line-theme .line-chat-list row:selected label { color: @line_on_selection; opacity: 1; }
+.line-theme .line-chat-list row:selected, .line-theme .line-chat-list row:selected:hover { background: @line_active_row; color: @line_on_active_row; }
+.line-theme .line-chat-list row:selected label { color: @line_on_active_row; opacity: 1; }
 .line-theme .line-chat-list row:hover { background: alpha(@line_selection, 0.15); }
 .line-theme .line-sidebar-compact .line-chat-list row:selected .line-avatar-frame { box-shadow: 0 0 0 2px @line_focus; }
 .line-theme .suggested-action, .line-theme .line-send-btn, .line-theme .line-new-sep-badge, .line-theme .line-unread, .line-theme .line-reaction-check { background: @line_accent; color: @line_on_accent; }
 .line-theme button:not(.line-draw-swatch):hover { background-image: image(alpha(@line_text, 0.07)); }
 .line-theme button:not(.line-draw-swatch):active { background-image: image(alpha(@line_text, 0.14)); }
-.line-theme :focus-visible { outline-color: @line_focus; outline-style: solid; outline-width: 2px; outline-offset: 2px; }
+/* :focus-visible also matches ancestors; ring only the focused widget. Entry
+   text is ringed by its entry, as in Adwaita. */
+.line-theme :focus:focus-visible:not(text) { outline-color: @line_focus; outline-style: solid; outline-width: 2px; outline-offset: 2px; }
+/* Adwaita draws these rings on a focus-within ancestor at half opacity. */
+.line-theme entry:focus-within, .line-theme spinbutton:focus-within,
+.line-theme row.entry.focused, .line-theme row.spin.focused { outline-color: @line_focus; }
 .line-theme .line-chat-bar, .line-theme .line-composer-bar, .line-theme separator { border-color: @line_border; }
 .line-theme .line-day-sep { background: @line_window; color: @line_secondary; border-color: @line_border; }
 .line-theme .line-day-sep-rule { background: @line_border; }

@@ -897,6 +897,8 @@
   "color_border": "เส้นขอบ",
   "color_selection": "ส่วนที่เลือก",
   "color_on_selection": "ข้อความที่เลือก",
+  "color_active_row": "แชทที่เปิดอยู่",
+  "color_on_active_row": "ข้อความของแชทที่เปิดอยู่",
   "color_focus": "โฟกัสแป้นพิมพ์",
   "color_link": "ลิงก์และสถานะอ่านแล้ว",
   "color_error": "สถานะข้อผิดพลาด",
