@@ -694,6 +694,23 @@ pub(super) fn is_detached(state: &AppState) -> bool {
     state.history.borrow().has_more_newer
 }
 
+/// The reader is leaving this window for the newest messages. Drop the pages
+/// and navigation still in flight: either would pull the view back up when it
+/// lands, and an older page would also trim the newest rows away.
+pub(super) fn cancel_paging(state: &AppState) {
+    let navigation = {
+        let mut history = state.history.borrow_mut();
+        history.older_request = None;
+        history.newer_request = None;
+        history.held.clear();
+        history.navigation.take()
+    };
+    // Dismissing its toast runs GTK code, so do it outside the borrow.
+    drop(navigation);
+    stop_momentum(&state.message_scroll);
+    restore_sentinels(state);
+}
+
 /// Newest messages are not in the list, so a live row would land in a gap.
 /// Reload the latest page instead.
 pub(super) fn reload_latest(state: &AppState) {

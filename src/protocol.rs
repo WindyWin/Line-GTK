@@ -368,6 +368,19 @@ pub struct ChatEventInfo {
 
 #[derive(Debug, Clone)]
 pub enum ProtocolEvent {
+    /// This account left, or was removed from, a chat.
+    ChatRemoved {
+        account_mid: String,
+        chat_mid: String,
+    },
+    /// This account's profile was edited on another device.
+    SelfProfile {
+        mid: String,
+        display_name: String,
+        status_message: String,
+        avatar_path: Option<String>,
+        picture_url: Option<String>,
+    },
     ChatEvent {
         account_mid: String,
         message: Box<MessageInfo>,

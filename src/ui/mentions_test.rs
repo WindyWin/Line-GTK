@@ -306,3 +306,69 @@ fn fixture_picker_scroll_loading_avatars_retry_and_stale_responses() {
     let _ = state.sidecar.request("fixture_exit", None);
     println!("Mention picker screenshots: {}", root.display());
 }
+
+#[test]
+#[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
+fn fixture_membership_change_drops_cached_members() {
+    let (state, _) = history::integration_tests::fixture_state("membership");
+    *state.session_ready.borrow_mut() = true;
+    *state.current_chat.borrow_mut() = None;
+    let chat: ChatInfo = serde_json::from_value(serde_json::json!({
+        "mid": "c-group", "name": "Group", "kind": "group",
+    }))
+    .unwrap();
+    state.chats.borrow_mut().push(chat.clone());
+    open_chat(&state, &chat);
+    settle();
+    state.composer.set_text("hi @Mina ");
+    let load = || {
+        state.mentions.borrow_mut().members = Some(vec![Member {
+            mid: "u-mina".into(),
+            name: "Mina".into(),
+            all: false,
+            avatar_path: None,
+        }]);
+        restore(
+            &state,
+            &[Mention {
+                start: 3,
+                end: 8,
+                mid: "u-mina".into(),
+                all: false,
+            }],
+        );
+        conversation_settings::update_count(&state, "c-group", 3);
+    };
+    let event = |id: u32, to: &str, kind: &str| {
+        handle_event(
+            &state,
+            ProtocolEvent::ChatEvent {
+                account_mid: "u-fixture".into(),
+                message: serde_json::from_value(serde_json::json!({
+                    "id": format!("event:{id}"), "to": to, "from": "u-new",
+                    "createdTime": id, "contentType": "CHAT_EVENT",
+                    "chatEvent": {"kind": kind, "actorMid": "u-new", "targetMids": []},
+                }))
+                .unwrap(),
+            },
+        );
+    };
+
+    load();
+    event(1, "c-other", "joined");
+    event(2, "c-group", "renamed");
+    assert!(state.mentions.borrow().members.is_some());
+    assert_eq!(state.group_member_count.get(), Some(3));
+
+    for (id, kind) in [(3, "joined"), (4, "left"), (5, "removed")] {
+        load();
+        event(id, "c-group", kind);
+        assert!(state.mentions.borrow().members.is_none(), "{kind}");
+        assert_eq!(state.group_member_count.get(), None, "{kind}");
+        // What is being typed, including its mention, stays.
+        assert_eq!(state.composer.text(), "hi @Mina ");
+        assert_eq!(snapshot(&state).len(), 1);
+    }
+    state.window.destroy();
+    let _ = state.sidecar.request("fixture_exit", None);
+}

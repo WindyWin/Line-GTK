@@ -46,6 +46,7 @@ export async function fetchGroupProfiles(
   talk: GroupApi,
   recentMids: string[],
   onFailure: () => void,
+  onMembers?: (mids: string[]) => void,
 ): Promise<GroupProfile[]> {
   const mids = new Set(recentMids.filter((mid) => mid.startsWith("c")));
   try {
@@ -53,6 +54,7 @@ export async function fetchGroupProfiles(
       request: { withMemberChats: true },
       syncReason: "INTERNAL",
     });
+    onMembers?.(joined.memberChatMids ?? []);
     for (const mid of joined.memberChatMids ?? []) {
       if (mid.startsWith("c")) mids.add(mid);
     }
@@ -90,4 +92,59 @@ export async function fetchGroupProfiles(
     }
   }
   return profiles;
+}
+
+export type GroupChange =
+  | "renamed"
+  | "picture_changed"
+  | "notification_changed"
+  | "joined";
+
+type RefreshRuntime = {
+  getClient: () => Client | null;
+  remember: (profile: GroupProfile) => Promise<void>;
+  upsertChat: (mid: string) => Promise<void>;
+  replaceAvatar: (mid: string, picturePath: string) => Promise<void>;
+};
+
+/** Re-reads a changed group, bypassing the cached name and picture. */
+export function createGroupRefresh(runtime: RefreshRuntime) {
+  const cancelled = new Map<string, number>();
+  async function refresh(mid: string, change: GroupChange): Promise<void> {
+    const departures = cancelled.get(mid);
+    const client = runtime.getClient();
+    if (!client) return;
+    try {
+      const profile = groupProfile(
+        await client.base.talk.getChat({
+          chatMid: mid,
+          withMembers: false,
+          withInvitees: false,
+        }),
+      );
+      if (
+        runtime.getClient() !== client || cancelled.get(mid) !== departures ||
+        !profile
+      ) return;
+      // A name equal to the MID is the placeholder for a missing name.
+      if (profile.name !== mid) {
+        await runtime.remember(profile);
+        await runtime.upsertChat(mid);
+      }
+      if (
+        change === "picture_changed" && profile.picturePath &&
+        runtime.getClient() === client
+      ) {
+        await runtime.replaceAvatar(mid, profile.picturePath);
+      }
+    } catch {
+      console.error("[groups] 変更されたグループ情報を取得できませんでした。");
+    }
+  }
+  return Object.assign(refresh, {
+    /** The user left, so a refresh still in flight must not restore the chat. */
+    cancel(mid: string) {
+      cancelled.set(mid, (cancelled.get(mid) ?? 0) + 1);
+    },
+  });
 }

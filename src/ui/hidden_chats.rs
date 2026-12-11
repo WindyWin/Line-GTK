@@ -54,26 +54,31 @@ fn hide(state: &AppState, mid: &str) {
     }
     // 別のトークを自動で開くと既読が付くため、選択のない画面へ戻す。
     if state.current_chat.borrow().as_deref() == Some(mid) {
-        finish_voice_record(state, false);
-        *state.current_chat.borrow_mut() = None;
-        clear_messages(state);
-        *state.msg_list_fp.borrow_mut() = None;
-        hide_upload_progress(state);
-        state.chat_list.unselect_all();
-        state.chat_title.set_text(&crate::i18n::t("select_chat"));
-        user_profile::update_header(state, None);
-        conversation_settings::set_header(state, None);
-        state.chat_subtitle.set_text(&crate::i18n::t("pick_chat"));
+        close_open_chat(state);
         state.status.set_text(&crate::i18n::t("hidden_chat_done"));
-        state.mute_btn.set_sensitive(false);
-        set_msg_state(state, "idle", None);
-        refresh_call_controls(state);
-        sync_discord_rpc(state);
     }
     chat_filter::refresh(state);
     refresh_tray_menu(state);
     refresh(state);
     toast(state, &crate::i18n::t("hidden_chat_done"));
+}
+
+/// Leave the conversation view with nothing selected.
+pub(super) fn close_open_chat(state: &AppState) {
+    finish_voice_record(state, false);
+    *state.current_chat.borrow_mut() = None;
+    clear_messages(state);
+    *state.msg_list_fp.borrow_mut() = None;
+    hide_upload_progress(state);
+    state.chat_list.unselect_all();
+    state.chat_title.set_text(&crate::i18n::t("select_chat"));
+    user_profile::update_header(state, None);
+    conversation_settings::set_header(state, None);
+    state.chat_subtitle.set_text(&crate::i18n::t("pick_chat"));
+    state.mute_btn.set_sensitive(false);
+    set_msg_state(state, "idle", None);
+    refresh_call_controls(state);
+    sync_discord_rpc(state);
 }
 
 pub(super) fn wire_context(state: &AppState, row: &gtk::ListBoxRow, chat: &ChatInfo) {

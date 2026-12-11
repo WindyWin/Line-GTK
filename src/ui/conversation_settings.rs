@@ -25,6 +25,12 @@ pub(super) fn update_count(state: &AppState, chat_mid: &str, count: usize) {
     }
 }
 
+/// Membership changed, so the open chat's count is no longer known.
+pub(super) fn forget_count(state: &AppState) {
+    state.group_member_count.set(None);
+    set_menu(state, state.current_chat.borrow().as_deref());
+}
+
 pub(super) fn localize_header(state: &AppState) {
     let label = crate::i18n::t("conversation_actions");
     state.conversation_menu.set_tooltip_text(Some(&label));

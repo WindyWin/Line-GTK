@@ -704,3 +704,73 @@ fn fixture_typography_runtime_preserves_reading_anchor_and_remeasures() {
     state.window.destroy();
     let _ = state.sidecar.request("fixture_exit", None);
 }
+
+fn assert_at_newest(tag: &str, state: &AppState, newest: &str) {
+    let adj = state.message_scroll.vadjustment();
+    let bottom = (adj.upper() - adj.page_size()).max(0.0);
+    assert!(
+        (adj.value() - bottom).abs() < 2.0,
+        "{tag}: the view stopped at {} instead of {bottom}",
+        adj.value()
+    );
+    assert!(!is_detached(state), "{tag}: the newest rows were dropped");
+    assert!(
+        !is_navigating(state),
+        "{tag}: a navigation outlived the jump"
+    );
+    assert!(
+        *state.stick_bottom.borrow(),
+        "{tag}: the view is not pinned"
+    );
+    assert!(
+        state
+            .message_rows
+            .borrow()
+            .get(newest)
+            .is_some_and(|row| row.is_mapped()),
+        "{tag}: the newest message {newest} is not shown"
+    );
+}
+
+/// An older page requested before the jump must not pull the view back up or
+/// trim the newest rows away once it arrives.
+#[test]
+#[ignore = "needs a display; see scripts/test-gtk-fixtures.sh"]
+fn frames_stay_at_the_newest_message_when_an_older_page_lands_after_jumping() {
+    let (state, root) = open_list("scroll-latest-page", 301..=500);
+    let page_size = state.message_scroll.vadjustment().page_size();
+    scroll_to(&state, page_size);
+    let (id, pending) = request_older(&state);
+    jump_to_latest(&state);
+    response(&state, id, pending, true, &page(251..301));
+    for _ in 0..6 {
+        settle();
+    }
+    assert_at_newest("older page", &state, "500");
+    close(state, root);
+}
+
+/// A reply jump still paging toward its original must end when the reader
+/// asks for the newest messages instead.
+#[test]
+#[ignore = "needs a display; see scripts/test-gtk-fixtures.sh"]
+fn frames_stay_at_the_newest_message_when_jumping_during_a_reply_search() {
+    let (state, root) = open_list("scroll-latest-nav", 301..=360);
+    let adj = state.message_scroll.vadjustment();
+    scroll_to(&state, (adj.upper() - adj.page_size()) * 0.5);
+    jump_to_message(&state, "280");
+    settle();
+    let id = state
+        .history
+        .borrow()
+        .older_request
+        .expect("the missing original must be requested");
+    let pending = state.pending.borrow_mut().remove(&id).unwrap();
+    jump_to_latest(&state);
+    response(&state, id, pending, true, &page(251..301));
+    for _ in 0..6 {
+        settle();
+    }
+    assert_at_newest("reply search", &state, "360");
+    close(state, root);
+}

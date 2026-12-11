@@ -41,3 +41,23 @@ export function contactChatRow(
     muted: info.muted,
   };
 }
+
+export function messageChatRow(
+  mid: string,
+  info: ContactInfo,
+  avatarPath: string | null,
+  lastActivity: number,
+  preview: string,
+): ChatRow {
+  return {
+    mid,
+    name: info.name,
+    kind: info.kind,
+    picturePath: info.picturePath,
+    avatarPath,
+    lastActivity,
+    unread: 0,
+    preview,
+    muted: info.muted,
+  };
+}

@@ -50,6 +50,7 @@ fn apply_messages_inner(state: &AppState, mut messages: Vec<MessageInfo>) {
     }
     clear_messages(state);
     history::reset_for_latest(state, !messages.is_empty());
+    update_jump_banner(state);
     state
         .reply_messages
         .borrow_mut()
@@ -1924,10 +1925,15 @@ pub(super) fn update_jump_banner(state: &AppState) {
 }
 
 pub(super) fn jump_to_latest(state: &AppState) {
+    history::cancel_paging(state);
     *state.pending_new_below.borrow_mut() = 0;
     update_jump_banner(state);
     if history::is_detached(state) {
         history::reload_latest(state);
+        // The banner stays until the newest page replaces the list.
+        state
+            .jump_banner_label
+            .set_text(&crate::i18n::t("jump_loading_latest"));
         return;
     }
     pin_messages_to_latest(state);

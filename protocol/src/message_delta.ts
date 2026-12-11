@@ -18,12 +18,19 @@ export function newestMessage(messages: Json[]): Json | undefined {
   return newest;
 }
 
+/** A live message received after the receiver may have missed others. */
+export function isUnverified(message: Json): boolean {
+  return message.liveUnverified === true;
+}
+
 /** The stored history already ends at the newest message the server has. */
 export function reachesCursor(
   messages: Json[],
   cursorId: unknown,
 ): boolean {
   if (cursorId === undefined || cursorId === null) return false;
+  // Messages may be missing before an unverified live message.
+  if (messages.some(isUnverified)) return false;
   const newest = newestMessage(messages);
   return !!newest && String(newest.id) === String(cursorId);
 }
@@ -39,7 +46,10 @@ export function mergeDelta(
   limit: number,
 ): Json[] | null {
   if (!stored.length || !batch.length) return null;
-  const known = new Set(stored.map((m) => String(m.id)));
+  // Only verified messages prove the batch joins without a gap.
+  const known = new Set(
+    stored.filter((m) => !isUnverified(m)).map((m) => String(m.id)),
+  );
   if (!batch.some((m) => known.has(String(m.id)))) return null;
   return mergeMessages(stored, batch).slice(-limit);
 }

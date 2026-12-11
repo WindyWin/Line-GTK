@@ -402,6 +402,8 @@ fn show_pack(state: &AppState, panel: &gtk::Box, pack: &StickerPack, browse: &Rc
         "sticker_library_native"
     })));
     let hint = label(&crate::i18n::t("sticker_library_send_hint"));
+    hint.set_max_width_chars(40);
+    hint.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     hint.add_css_class("line-secondary-text");
     panel.append(&hint);
     if pack.incomplete && pack.source == "line_store" {
@@ -810,12 +812,20 @@ fn preview_sticker(state: &AppState, button: &gtk::Button, path: &str) {
     let origin = button.downgrade();
     let picker = state.sticker_popover.downgrade();
     popover.connect_closed(move |popover| {
-        detach_closed_popover(popover);
-        if let Some(origin) = origin.upgrade().filter(WidgetExt::is_mapped)
-            && picker.upgrade().is_some_and(|picker| picker.is_visible())
-        {
-            origin.grab_focus();
-        }
+        let popover = popover.clone();
+        let origin = origin.clone();
+        let picker = picker.clone();
+        glib::idle_add_local_once(move || {
+            if popover.parent().is_some() {
+                popover.unparent();
+            }
+            // Wait for the closing popover to release its keyboard grab.
+            if let Some(origin) = origin.upgrade().filter(WidgetExt::is_mapped)
+                && picker.upgrade().is_some_and(|picker| picker.is_mapped())
+            {
+                origin.grab_focus();
+            }
+        });
     });
     popover.popup();
     done.grab_focus();

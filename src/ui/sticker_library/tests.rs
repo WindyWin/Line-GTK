@@ -455,8 +455,13 @@ for line in sys.stdin:
     screenshot(&preview, &root.join("sticker-keyboard-preview-light.png"));
     button(&preview, "Done").emit_clicked();
     settle();
-    assert!(!preview.is_mapped() && send_gif.has_focus());
-    assert!(state.sticker_popover.is_mapped());
+    assert!(!preview.is_mapped(), "Done left the preview open");
+    assert!(state.sticker_popover.is_mapped(), "Done closed the picker");
+    assert!(
+        send_gif.has_focus(),
+        "Done did not return focus to the original tile: {:?}",
+        send_gif.root().and_then(|root| root.focus())
+    );
     let menu = context_menu(&send_gif);
     let labels: Vec<_> = descendants(&menu)
         .into_iter()

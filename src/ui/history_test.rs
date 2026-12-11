@@ -1492,3 +1492,152 @@ fn fixture_custom_backgrounds_older_history_anchor() {
     screenshot(&state.window, &path.join("older-history-resized.png"));
     state.window.destroy();
 }
+
+#[test]
+#[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
+fn fixture_group_rename_updates_open_header() {
+    let (state, _) = fixture_state("group-rename");
+    *state.session_ready.borrow_mut() = true;
+    *state.current_chat.borrow_mut() = None;
+    let chat = |mid: &str, name: &str| -> ChatInfo {
+        serde_json::from_value(serde_json::json!({ "mid": mid, "name": name, "kind": "group" }))
+            .unwrap()
+    };
+    let group = chat("c-weekend", "Old name");
+    apply_chats(&state, vec![group.clone(), chat("c-other", "Other")], false);
+    open_chat(&state, &group);
+    assert_eq!(state.chat_title.text(), "Old name");
+
+    upsert_chat_row(&state, chat("c-other", "Other renamed"));
+    assert_eq!(state.chat_title.text(), "Old name");
+
+    upsert_chat_row(&state, chat("c-weekend", "New name"));
+    assert_eq!(state.chat_title.text(), "New name");
+
+    // A rename missed while offline arrives with the next full chat list.
+    apply_chats(
+        &state,
+        vec![chat("c-weekend", "Newer name"), chat("c-other", "Other")],
+        false,
+    );
+    assert_eq!(state.chat_title.text(), "Newer name");
+    state.window.destroy();
+    let _ = state.sidecar.request("fixture_exit", None);
+}
+
+#[test]
+#[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
+fn fixture_mute_change_from_another_device_applies() {
+    let (state, _) = fixture_state("remote-mute");
+    *state.session_ready.borrow_mut() = true;
+    *state.current_chat.borrow_mut() = None;
+    let chat = |mid: &str, muted: bool| -> ChatInfo {
+        serde_json::from_value(serde_json::json!({
+            "mid": mid, "name": mid, "kind": "group", "muted": muted
+        }))
+        .unwrap()
+    };
+    let group = chat("c-weekend", false);
+    apply_chats(&state, vec![group.clone(), chat("c-other", false)], false);
+    open_chat(&state, &group);
+    let muted = |mid: &str| state.chats.borrow().iter().any(|c| c.mid == mid && c.muted);
+    let icon = || state.mute_btn.icon_name().unwrap().to_string();
+
+    upsert_chat_row(&state, chat("c-other", true));
+    assert!(muted("c-other"));
+    assert_eq!(icon(), "audio-volume-high-symbolic");
+
+    upsert_chat_row(&state, chat("c-weekend", true));
+    assert!(muted("c-weekend"));
+    assert_eq!(icon(), "audio-volume-muted-symbolic");
+
+    upsert_chat_row(&state, chat("c-weekend", false));
+    assert!(!muted("c-weekend"));
+    assert_eq!(icon(), "audio-volume-high-symbolic");
+    state.window.destroy();
+    let _ = state.sidecar.request("fixture_exit", None);
+}
+
+#[test]
+#[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
+fn fixture_departed_group_leaves_the_sidebar() {
+    let (state, _) = fixture_state("departed-group");
+    *state.session_ready.borrow_mut() = true;
+    *state.current_chat.borrow_mut() = None;
+    let chat = |mid: &str| -> ChatInfo {
+        serde_json::from_value(serde_json::json!({ "mid": mid, "name": mid, "kind": "group" }))
+            .unwrap()
+    };
+    apply_chats(
+        &state,
+        vec![chat("c-weekend"), chat("c-other"), chat("c-third")],
+        false,
+    );
+    open_chat(&state, &chat("c-weekend"));
+    let remove = |account: &str, mid: &str| {
+        handle_event(
+            &state,
+            ProtocolEvent::ChatRemoved {
+                account_mid: account.into(),
+                chat_mid: mid.into(),
+            },
+        )
+    };
+    let listed = || -> Vec<String> {
+        let chats = state.chats.borrow();
+        let rows = (0..)
+            .map_while(|index| state.chat_list.row_at_index(index))
+            .count();
+        assert_eq!(rows, chats.len(), "rows follow the chat list");
+        chats.iter().map(|c| c.mid.clone()).collect()
+    };
+
+    remove("u-another-account", "c-other");
+    assert_eq!(listed().len(), 3);
+
+    remove("u-fixture", "c-other");
+    assert_eq!(listed(), ["c-weekend", "c-third"]);
+    assert_eq!(state.current_chat.borrow().as_deref(), Some("c-weekend"));
+    assert_eq!(state.chat_title.text(), "c-weekend");
+
+    remove("u-fixture", "c-weekend");
+    assert_eq!(listed(), ["c-third"]);
+    assert_eq!(state.current_chat.borrow().as_deref(), None);
+    assert_eq!(state.chat_title.text(), crate::i18n::t("select_chat"));
+    state.window.destroy();
+    let _ = state.sidecar.request("fixture_exit", None);
+}
+
+#[test]
+#[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
+fn fixture_own_profile_edit_from_another_device_applies() {
+    let (state, _) = fixture_state("self-profile");
+    *state.session_ready.borrow_mut() = true;
+    state.profile_label.set_text("Old me");
+    let edit = |mid: &str, name: &str, status: &str| {
+        handle_event(
+            &state,
+            ProtocolEvent::SelfProfile {
+                mid: mid.into(),
+                display_name: name.into(),
+                status_message: status.into(),
+                avatar_path: None,
+                picture_url: None,
+            },
+        )
+    };
+
+    edit("u-another-account", "Someone else", "");
+    assert_eq!(state.profile_label.text(), "Old me");
+    assert_eq!(state.self_mid.borrow().as_deref(), Some("u-fixture"));
+
+    edit("u-fixture", "New me", "On holiday");
+    assert_eq!(state.profile_label.text(), "New me");
+    assert_eq!(*state.self_display_name.borrow(), "New me");
+    assert_eq!(
+        state.profile_label.tooltip_text().as_deref(),
+        Some("On holiday")
+    );
+    state.window.destroy();
+    let _ = state.sidecar.request("fixture_exit", None);
+}

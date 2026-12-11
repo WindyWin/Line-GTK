@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { contactChatRow } from "../src/chat_rows.ts";
+import { contactChatRow, messageChatRow } from "../src/chat_rows.ts";
 
 const contact = {
   name: "Alice",
@@ -52,4 +52,18 @@ Deno.test("profile changes do not classify a legacy conversation as an empty con
   assertEquals(updated.contactOnly, undefined);
   assertEquals(updated.lastActivity, 123);
   assertEquals(updated.preview, "Hello");
+});
+
+Deno.test("a row created by a new message keeps the muted setting", () => {
+  const row = messageChatRow(
+    "c-group",
+    { ...contact, kind: "group", muted: true },
+    null,
+    123,
+    "Hello",
+  );
+  assertEquals(row.muted, true);
+  assertEquals(row.lastActivity, 123);
+  assertEquals(row.preview, "Hello");
+  assertEquals(row.unread, 0);
 });

@@ -68,6 +68,10 @@ export type CommandRuntime = {
     mid: string,
     value?: { messageId?: unknown; deliveredTime?: unknown } | null,
   ) => void;
+  /** The chat's stored history was just checked against the server. */
+  confirmHistory?: (chatMid: string) => void;
+  /** A message appended without a server check, as it should be stored. */
+  liveEntry?: (chatMid: string, message: Json) => Json;
   existingFile: (path: string) => Promise<string | null>;
   loadDiskContacts: () => Promise<void>;
   saveDiskContacts: () => Promise<void>;
@@ -79,6 +83,8 @@ export type CommandRuntime = {
   updateChatPreview: (chatMid: string, messages: Json[]) => Promise<void>;
   refreshReadReceipts: (chatMid: string) => Promise<void>;
   reconcileUnread?: (chats: ChatRow[]) => void;
+  /** Chats this account left, given the ones the server says it is in. */
+  departedChats?: (memberMids: string[]) => Promise<ReadonlySet<string>>;
   readReceiptPermission: (chatMid: string) => Promise<ReadPermission>;
   recordOwnRead?: (chatMid: string, through: string) => void;
   bumpMediaEpoch: (chatMid: string) => number;
@@ -560,12 +566,18 @@ export function createCommandService(runtime: CommandRuntime) {
       }
 
       // グループは専用APIで小分けに取得し、次回起動時にも名前を表示する。
+      let memberMids: string[] = [];
       try {
-        const chats = await fetchGroupProfiles(client!.base.talk, [
-          ...byMid.keys(),
-        ], () => {
-          console.error("[groups] 一部のグループ情報を取得できませんでした。");
-        });
+        const chats = await fetchGroupProfiles(
+          client!.base.talk,
+          [...byMid.keys()],
+          () => {
+            console.error(
+              "[groups] 一部のグループ情報を取得できませんでした。",
+            );
+          },
+          (mids) => memberMids = mids,
+        );
         for (const chat of chats) {
           const prev = byMid.get(chat.mid);
           const cached = contactIndex.get(chat.mid);
@@ -590,6 +602,10 @@ export function createCommandService(runtime: CommandRuntime) {
         await runtime.saveDiskContacts();
       } catch (e) {
         console.error("[list_chats] groups", e);
+      }
+
+      for (const mid of await runtime.departedChats?.(memberMids) ?? []) {
+        byMid.delete(mid);
       }
 
       const chats = [...byMid.values()].sort((a, b) => {
@@ -709,6 +725,7 @@ export function createCommandService(runtime: CommandRuntime) {
       const cursorId = boxCursor.get(chatMid)?.messageId;
       if (canExtend && reachesCursor(stored!, cursorId)) {
         // Nothing newer exists on the server, so skip the network round trip.
+        runtime.confirmHistory?.(chatMid);
         const current = stored!.slice(-limit);
         msgCache.set(chatMid, { at: Date.now(), messages: current });
         ok(id, {
@@ -758,6 +775,7 @@ export function createCommandService(runtime: CommandRuntime) {
             }
             const merged = mergeDelta(stored!, batch, limit);
             if (merged) {
+              runtime.confirmHistory?.(chatMid);
               msgCache.set(chatMid, { at: Date.now(), messages: merged });
               await saveDiskMessages(chatMid, batch, { contiguous: true });
               await updateChatPreview(chatMid, merged);
@@ -885,6 +903,7 @@ export function createCommandService(runtime: CommandRuntime) {
           );
         }
         out.sort((a, b) => Number(a.createdTime) - Number(b.createdTime));
+        runtime.confirmHistory?.(chatMid);
         msgCache.set(chatMid, { at: Date.now(), messages: out });
         await saveDiskMessages(chatMid, out);
         await updateChatPreview(chatMid, out);
@@ -915,7 +934,8 @@ export function createCommandService(runtime: CommandRuntime) {
   }
 
   /** Keep the stored history and the newest-message marker in step with a send. */
-  function recordSent(chatMid: string, message: Json) {
+  function recordSent(chatMid: string, sent: Json) {
+    const message = runtime.liveEntry?.(chatMid, sent) ?? sent;
     const cached = msgCache.get(chatMid);
     if (cached) {
       msgCache.set(chatMid, {
