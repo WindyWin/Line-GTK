@@ -2,7 +2,7 @@ use super::avatars;
 use gtk::prelude::*;
 
 pub struct ShellWidgets {
-    pub page: gtk::Box,
+    pub page: super::theme::backgrounds::Wallpaper,
     pub chat_list: gtk::ListBox,
     pub message_list: super::virtual_list::VirtualMessageList,
     pub message_scroll: gtk::ScrolledWindow,
@@ -83,14 +83,14 @@ pub struct ShellWidgets {
 }
 
 pub fn build_shell_page() -> ShellWidgets {
-    let page = gtk::Box::builder()
+    let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .hexpand(true)
         .vexpand(true)
-        .css_classes(["line-shell"])
         .build();
 
     let header = libadwaita::HeaderBar::new();
+    header.add_css_class("line-shell-header");
 
     let brand_icon = gtk::Image::builder()
         .icon_name("line-gtk")
@@ -192,12 +192,6 @@ pub fn build_shell_page() -> ShellWidgets {
     read_pause_box.append(&read_pause_label);
     read_pause_box.append(&read_pause_switch);
     header.pack_end(&read_pause_box);
-
-    let body = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .hexpand(true)
-        .vexpand(true)
-        .build();
 
     // ---- Sidebar ----
     let sidebar = gtk::Box::builder()
@@ -508,12 +502,18 @@ pub fn build_shell_page() -> ShellWidgets {
     let msg_empty = gtk::Label::builder()
         .label(crate::i18n::t("no_messages"))
         .css_classes(["dim-label", "title-4"])
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .wrap(true)
         .justify(gtk::Justification::Center)
         .build();
 
     let msg_idle = gtk::Label::builder()
         .label(crate::i18n::t("select_chat_start"))
         .css_classes(["dim-label", "title-4"])
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .wrap(true)
         .justify(gtk::Justification::Center)
         .build();
 
@@ -734,7 +734,7 @@ pub fn build_shell_page() -> ShellWidgets {
     sticker_popover.set_parent(&sticker_btn);
 
     conversation.append(&chat_bar);
-    conversation.append(&super::theme::backgrounds::viewport(&msg_stack));
+    conversation.append(&msg_stack);
     conversation.append(&jump_banner);
     conversation.append(&upload_revealer);
     let reply_title = gtk::Label::builder()
@@ -786,6 +786,7 @@ pub fn build_shell_page() -> ShellWidgets {
     let attachment_preview = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(4)
+        .css_classes(["line-attachment-preview"])
         .margin_start(12)
         .margin_end(12)
         .margin_top(4)
@@ -809,9 +810,22 @@ pub fn build_shell_page() -> ShellWidgets {
     sidebar_paned.set_end_child(Some(&conversation));
     sidebar_paned.set_position(320);
 
-    body.append(&sidebar_paned);
-    page.append(&header);
-    page.append(&body);
+    content.append(&header);
+    content.append(&sidebar_paned);
+    let page = super::theme::backgrounds::backdrop(
+        &content,
+        &[
+            (header.upcast_ref(), 0.0),
+            (sidebar.upcast_ref(), 0.0),
+            (chat_bar.upcast_ref(), 0.0),
+            (composer_row.upcast_ref(), 16.0),
+            (record_bar.upcast_ref(), 16.0),
+            (reply_bar.upcast_ref(), 10.0),
+            (upload_box.upcast_ref(), 10.0),
+            (attachment_preview.upcast_ref(), 10.0),
+        ],
+    );
+    page.add_css_class("line-shell");
 
     use crate::theme::icons::Key;
     for (button, key) in [

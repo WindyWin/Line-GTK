@@ -1388,6 +1388,7 @@ fn fixture_custom_backgrounds_older_history_anchor() {
         asset,
         fit: crate::theme::Fit::Cover,
         dim: 20,
+        blur: 12,
     };
     let backgrounds = crate::theme::Backgrounds {
         light: background.clone(),

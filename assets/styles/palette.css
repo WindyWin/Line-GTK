@@ -53,6 +53,31 @@
 .line-theme .line-reaction-chip { background: alpha(@line_text, 0.07); color: @line_text; }
 .line-theme .line-reaction-mine { background: @line_selection; color: @line_on_selection; }
 
+.line-theme .line-shell.line-wallpaper-active {
+    background: @line_conversation;
+}
+.line-theme .line-shell.line-wallpaper-active .line-conversation {
+    background: transparent;
+}
+.line-theme .line-wallpaper-active .line-shell-header,
+.line-theme .line-wallpaper-active .line-chat-bar {
+    background: alpha(@line_header, 0.82);
+}
+.line-theme .line-wallpaper-active .line-sidebar {
+    background: alpha(@line_sidebar, 0.82);
+}
+.line-theme .line-wallpaper-active .line-composer,
+.line-theme .line-wallpaper-active .line-record-bar,
+.line-theme .line-wallpaper-active .line-reply-preview,
+.line-theme .line-wallpaper-active .line-upload-box,
+.line-theme .line-wallpaper-active .line-attachment-preview {
+    background-color: alpha(@line_window, 0.82);
+}
+.line-theme .line-wallpaper-active .line-composer-text,
+.line-theme .line-wallpaper-active .line-composer-text text {
+    background: transparent;
+}
+
 .line-theme .line-wallpaper-text-shadow .line-msg-time,
 .line-theme .line-wallpaper-text-shadow .line-msg-status,
 .line-theme .line-wallpaper-text-shadow .line-message-sender {

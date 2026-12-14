@@ -1,6 +1,7 @@
 //! Independent background draft: Preview is temporary; only Apply writes settings.
 use crate::config::AppConfig;
 use crate::i18n;
+use crate::theme::backgrounds::MAX_PANEL_BLUR;
 use crate::theme::{Background, Backgrounds, Color, Fit};
 use gtk::prelude::*;
 use libadwaita::prelude::*;
@@ -26,6 +27,7 @@ struct Controls {
     fit: glib::WeakRef<libadwaita::ComboRow>,
     shadow: glib::WeakRef<libadwaita::SwitchRow>,
     dim: glib::WeakRef<libadwaita::SpinRow>,
+    blur: glib::WeakRef<libadwaita::SpinRow>,
     error: glib::WeakRef<gtk::Label>,
     preview: glib::WeakRef<gtk::Button>,
     apply: glib::WeakRef<gtk::Button>,
@@ -81,6 +83,12 @@ impl Controls {
             row.set_visible(image);
             if let Background::Image { dim, .. } = background {
                 row.set_value(f64::from(*dim));
+            }
+        }
+        if let Some(row) = self.blur.upgrade() {
+            row.set_visible(image);
+            if let Background::Image { blur, .. } = background {
+                row.set_value(f64::from(*blur));
             }
         }
         draft.updating.set(false);
@@ -186,7 +194,6 @@ fn build_editor(
     let sample_group = libadwaita::PreferencesGroup::builder()
         .title(i18n::t("colors_sample"))
         .build();
-    let stack = gtk::Stack::new();
     let sample = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(8)
@@ -220,11 +227,17 @@ fn build_editor(
         .css_classes(["line-msg-time"])
         .build();
     sample.append(&time);
-    stack.add_named(&sample, Some("sample"));
-    let viewport = crate::ui::theme::backgrounds::viewport(&stack);
-    viewport.set_size_request(-1, 170);
-    viewport.add_css_class("line-conversation");
-    sample_group.add(&viewport);
+    let composer = gtk::Label::builder()
+        .label(i18n::t("type_message"))
+        .xalign(0.0)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .css_classes(["line-composer", "line-secondary-text"])
+        .build();
+    sample.append(&composer);
+    let preview =
+        crate::ui::theme::backgrounds::backdrop(&sample, &[(composer.upcast_ref(), 16.0)]);
+    preview.add_css_class("line-conversation");
+    sample_group.add(&preview);
     page.add(&sample_group);
     let options = libadwaita::PreferencesGroup::builder()
         .description(format!(
@@ -269,6 +282,11 @@ fn build_editor(
     dim.set_title(&i18n::t("background_dim"));
     dim.set_widget_name("background-dim");
     options.add(&dim);
+    let blur = libadwaita::SpinRow::with_range(0.0, f64::from(MAX_PANEL_BLUR), 1.0);
+    blur.set_title(&i18n::t("background_panel_blur"));
+    blur.set_subtitle(&i18n::t("background_panel_blur_hint"));
+    blur.set_widget_name("background-blur");
+    options.add(&blur);
     let shadow = libadwaita::SwitchRow::builder()
         .title(i18n::t("background_text_shadow"))
         .build();
@@ -351,6 +369,7 @@ fn build_editor(
         image: image.downgrade(),
         fit: fit.downgrade(),
         dim: dim.downgrade(),
+        blur: blur.downgrade(),
         shadow: shadow.downgrade(),
         error: error.downgrade(),
         preview: preview.downgrade(),
@@ -396,6 +415,7 @@ fn build_editor(
                     asset: String::new(),
                     fit: Fit::Cover,
                     dim: 0,
+                    blur: 0,
                 },
                 _ => Background::Default,
             };
@@ -469,6 +489,17 @@ fn build_editor(
                     draft.backgrounds.borrow_mut().variant_mut(draft.dark.get())
             {
                 *dim = row.value() as u8;
+            }
+        });
+    }
+    {
+        let draft = draft.clone();
+        blur.connect_value_notify(move |row| {
+            if !draft.updating.get()
+                && let Background::Image { blur, .. } =
+                    draft.backgrounds.borrow_mut().variant_mut(draft.dark.get())
+            {
+                *blur = row.value() as u8;
             }
         });
     }

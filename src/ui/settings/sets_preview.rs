@@ -81,43 +81,35 @@ fn variant(context: &cairo::Context, look: &Look, art: &Art, dark: bool, width: 
     context.clip();
     source(context, color(Role::Conversation));
     let _ = context.paint();
-    match look.backgrounds.variant(dark) {
-        Background::Default => {}
+    let has_wallpaper = match look.backgrounds.variant(dark) {
+        Background::Default => false,
         Background::Solid { color } => {
             source(context, *color);
             let _ = context.paint();
+            true
         }
-        Background::Image { fit, dim, .. } => {
-            if let Some(image) = &art.wallpapers[usize::from(dark)] {
+        Background::Image { fit, dim, .. } => match &art.wallpapers[usize::from(dark)] {
+            Some(image) => {
                 let _ = context.save();
-                context.translate(sidebar, header);
-                context.rectangle(0.0, 0.0, width - sidebar, height - header);
-                context.clip();
-                wallpaper(context, image, width - sidebar, height - header, *fit);
+                wallpaper(context, image, width, height, *fit);
                 context.set_source_rgba(0.0, 0.0, 0.0, f64::from(*dim) / 100.0);
                 let _ = context.paint();
                 let _ = context.restore();
+                true
             }
-        }
-    }
-    fill(
-        context,
-        color(Role::Sidebar),
-        0.0,
-        0.0,
-        sidebar,
-        height,
-        0.0,
-    );
-    fill(
-        context,
-        color(Role::Header),
-        sidebar,
-        0.0,
-        width - sidebar,
-        header,
-        0.0,
-    );
+            None => false,
+        },
+    };
+    let panel = |role, x, y, w, h, radius| {
+        let _ = context.save();
+        rounded(context, x, y, w, h, radius);
+        context.clip();
+        source(context, color(role));
+        let _ = context.paint_with_alpha(if has_wallpaper { 0.82 } else { 1.0 });
+        let _ = context.restore();
+    };
+    panel(Role::Sidebar, 0.0, 0.0, sidebar, height, 0.0);
+    panel(Role::Header, sidebar, 0.0, width - sidebar, header, 0.0);
     fill(
         context,
         color(Role::ActiveRow),
@@ -185,9 +177,8 @@ fn variant(context: &cairo::Context, look: &Look, art: &Art, dark: bool, width: 
     text(x + 8.0, 71.0, Role::OnOutgoing, "Abc");
 
     let button = 16.0;
-    fill(
-        context,
-        color(Role::Window),
+    panel(
+        Role::Window,
         sidebar + 6.0,
         height - 20.0,
         width - sidebar - 30.0,

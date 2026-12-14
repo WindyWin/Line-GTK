@@ -592,6 +592,7 @@ fn fixture_custom_backgrounds_frames_hold_older_page() {
         asset,
         fit: crate::theme::Fit::Cover,
         dim: 30,
+        blur: 12,
     };
     super::theme::backgrounds::apply(&crate::theme::Backgrounds {
         light: background.clone(),

@@ -28,6 +28,7 @@ fn full_look(data_dir: &Path) -> Look {
         asset: wallpaper,
         fit: Fit::Tile,
         dim: 20,
+        blur: 12,
     };
     look.backgrounds.dark = Background::Solid {
         color: Color::parse("#221122").unwrap(),

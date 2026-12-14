@@ -12,6 +12,7 @@ static DECODER: Mutex<()> = Mutex::new(());
 pub const MAX_BYTES: u64 = 12 * 1024 * 1024;
 pub const MAX_EDGE: u32 = 4096;
 pub const MAX_PIXELS: u64 = 12_000_000;
+pub const MAX_PANEL_BLUR: u8 = 24;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -36,20 +37,37 @@ pub enum Background {
         fit: Fit,
         #[serde(default)]
         dim: u8,
+        #[serde(default, deserialize_with = "deserialize_panel_blur")]
+        blur: u8,
     },
 }
 impl Background {
     fn normalize(self) -> Self {
         match self {
-            Self::Image { asset, fit, dim } if valid_asset(&asset) => Self::Image {
+            Self::Image {
+                asset,
+                fit,
+                dim,
+                blur,
+            } if valid_asset(&asset) => Self::Image {
                 asset,
                 fit,
                 dim: dim.min(100),
+                blur,
             },
             Self::Image { .. } => Self::Default,
             other => other,
         }
     }
+}
+fn deserialize_panel_blur<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<u8, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value
+        .as_u64()
+        .unwrap_or_default()
+        .min(u64::from(MAX_PANEL_BLUR)) as u8)
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Backgrounds {

@@ -63,7 +63,7 @@ fn wait_until(check: impl Fn() -> bool) {
     while !check() && Instant::now() < deadline {
         settle();
     }
-    assert!(check(), "async wallpaper job timed out");
+    assert!(check(), "GTK state did not settle before deadline");
 }
 fn pictures() -> PathBuf {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/screenshots/custom-backgrounds");
@@ -146,17 +146,49 @@ fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
     assert_eq!(state.config.borrow().chat_backgrounds, saved);
     assert!((adj.value() - value).abs() < 2.0);
     assert!((adj.upper() - upper).abs() < 2.0);
-    let layer = find(&state.window, "chat-wallpaper").unwrap();
-    assert!(!layer.can_target());
-    assert!(!layer.is_focusable());
-    let viewport = find(&state.window, "chat-wallpaper-viewport")
-        .unwrap()
-        .downcast::<gtk::Overlay>()
-        .unwrap();
-    assert!(viewport.has_css_class("line-wallpaper-text-shadow"));
-    assert!(viewport.is_measure_overlay(&state.msg_stack));
-    assert!(viewport.is_clip_overlay(&state.msg_stack));
-    assert!(layer.height() <= state.message_scroll.height() + 1);
+    let workspace = state.stack.child_by_name("shell").unwrap();
+    assert!(workspace.has_css_class("line-wallpaper-text-shadow"));
+    let content = workspace.first_child().unwrap();
+    assert!(content.next_sibling().is_none());
+    assert!(state.sidebar.is_ancestor(&content));
+    assert!(state.msg_stack.is_ancestor(&content));
+    assert!(state.composer.is_ancestor(&content));
+    assert_eq!(content.width(), workspace.width());
+    assert_eq!(content.height(), workspace.height());
+    let render = root.join("workspace.png");
+    screenshot(&workspace, &render);
+    let sharp = image::open(&render).unwrap().into_rgb8();
+    let blur = named::<libadwaita::SpinRow>(&window, "background-blur");
+    assert_eq!(blur.value(), 0.0);
+    blur.set_value(18.0);
+    assert!(matches!(
+        theme::backgrounds::active(),
+        Background::Image { blur: 0, .. }
+    ));
+    click(&window, "preview");
+    assert!(matches!(
+        theme::backgrounds::active(),
+        Background::Image { blur: 18, .. }
+    ));
+    assert!((adj.value() - value).abs() < 2.0);
+    screenshot(&workspace, &render);
+    let blurred = image::open(&render).unwrap().into_rgb8();
+    let sidebar = state.sidebar.compute_bounds(&workspace).unwrap();
+    let x = sidebar.x() as u32 + 8;
+    let y = sidebar.y() as u32 + 240;
+    assert!(
+        (y..y + 80)
+            .any(|y| (x..x + 70).any(|x| { sharp.get_pixel(x, y) != blurred.get_pixel(x, y) })),
+        "wallpaper pixels behind the sidebar should soften"
+    );
+    let timeline = state.message_scroll.compute_bounds(&workspace).unwrap();
+    let x = timeline.x() as u32 + 10;
+    let y = timeline.y() as u32 + 20;
+    assert!(
+        (y..y + 80)
+            .all(|y| (x..x + 70).all(|x| { sharp.get_pixel(x, y) == blurred.get_pixel(x, y) })),
+        "wallpaper pixels in the conversation should stay sharp"
+    );
     // Hit-testing must reach the real message subtree through the decoration.
     let row = rows
         .values()
@@ -179,7 +211,6 @@ fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
         "wallpaper intercepted message hit test: {}",
         picked.type_().name()
     );
-    assert_ne!(picked, layer);
 
     for (id, row) in &rows {
         assert_eq!(state.message_rows.borrow().get(id), Some(row));
@@ -208,11 +239,29 @@ fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
     }
     named::<libadwaita::ComboRow>(&window, "background-variant").set_selected(1);
     named::<libadwaita::ComboRow>(&window, "background-kind").set_selected(1);
+    assert!(!blur.is_visible());
     named::<libadwaita::EntryRow>(&window, "background-color").set_text("#163047");
     click(&window, "preview");
     assert!(libadwaita::StyleManager::default().is_dark());
     assert!(!shadow.is_active());
-    assert!(!viewport.has_css_class("line-wallpaper-text-shadow"));
+    assert!(!workspace.has_css_class("line-wallpaper-text-shadow"));
+    assert!(workspace.has_css_class("line-wallpaper-active"));
+    for (widget, x, y) in [
+        (state.sidebar.clone().upcast::<gtk::Widget>(), 8, 220),
+        (find_class(&workspace, "line-shell-header").unwrap(), 12, 1),
+        (find_class(&workspace, "line-chat-bar").unwrap(), 5, 12),
+        (state.composer_row.clone().upcast(), 150, 24),
+    ] {
+        let render = root.join("translucent-surface.png");
+        screenshot(&widget, &render);
+        let rgba = image::open(&render).unwrap().into_rgba8();
+        let alpha = rgba.get_pixel(x, y).0[3];
+        assert!(
+            (190..250).contains(&alpha),
+            "{} should show some wallpaper through its background, got alpha {alpha}",
+            widget.css_name()
+        );
+    }
     screenshot(&window, &pictures.join("editor-dark.png"));
     screenshot(&state.window, &pictures.join("conversation-solid-dark.png"));
     named::<libadwaita::EntryRow>(&window, "background-color").set_text("bad");
@@ -223,6 +272,10 @@ fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
     assert!(!window.is_visible());
     let reloaded = AppConfig::load(&state.data_dir);
     assert_eq!(reloaded.chat_backgrounds, *draft.backgrounds.borrow());
+    assert!(matches!(
+        reloaded.chat_backgrounds.light,
+        Background::Image { blur: 18, .. }
+    ));
     assert_eq!(reloaded.font_scale, 1.15);
     assert_eq!(reloaded.theme, "light");
     wait_until(theme::backgrounds::loaded);
@@ -238,7 +291,7 @@ fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
     theme::backgrounds::apply(&reloaded.chat_backgrounds);
     settle();
     assert!(!theme::backgrounds::loaded());
-    assert!(!viewport.has_css_class("line-wallpaper-active"));
+    assert!(!workspace.has_css_class("line-wallpaper-active"));
     theme::backgrounds::apply(&Backgrounds::default());
     std::fs::write(&asset_path, b"corrupt").unwrap();
     theme::backgrounds::apply(&reloaded.chat_backgrounds);
@@ -263,6 +316,9 @@ fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
     );
     wait_until(|| !image_draft.busy.get());
     named::<libadwaita::SpinRow>(&image_editor, "background-dim").set_value(0.0);
+    let dark_blur = named::<libadwaita::SpinRow>(&image_editor, "background-blur");
+    assert_eq!(dark_blur.value(), 0.0);
+    dark_blur.set_value(6.0);
     click(&image_editor, "preview");
     wait_until(theme::backgrounds::loaded);
 
@@ -292,6 +348,10 @@ fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
     screenshot(&state.window, &pictures.join("conversation-image-dark.png"));
     image_editor.close();
     settle();
+    assert!(matches!(
+        theme::backgrounds::active(),
+        Background::Image { blur: 18, .. }
+    ));
     // Cancel a preview, then finalize that old window after a newer preview.
     let old = build(&state.window, state.config.clone(), state.data_dir.clone());
     old.present();
@@ -358,6 +418,22 @@ fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
         ),
         "Draft stays here"
     );
+    wait_until(|| {
+        let Some(input) = state.composer.compute_bounds(&state.window) else {
+            return false;
+        };
+        state
+            .window
+            .pick(
+                f64::from(input.x() + input.width() / 2.0),
+                f64::from(input.y() + input.height() / 2.0),
+                gtk::PickFlags::DEFAULT,
+            )
+            .is_some_and(|picked| {
+                picked == *state.composer.upcast_ref::<gtk::Widget>()
+                    || picked.is_ancestor(&state.composer)
+            })
+    });
     state.window.destroy();
 }
 #[test]
@@ -420,8 +496,10 @@ fn fixture_custom_backgrounds_high_contrast() {
     };
     theme::backgrounds::apply(&backgrounds);
     settle();
+    let workspace = state.stack.child_by_name("shell").unwrap();
     if libadwaita::StyleManager::default().is_high_contrast() {
         assert_eq!(theme::backgrounds::active(), Background::Default);
+        assert!(!workspace.has_css_class("line-wallpaper-active"));
         screenshot(
             &state.window,
             &pictures().join("conversation-high-contrast.png"),
@@ -434,6 +512,7 @@ fn fixture_custom_backgrounds_high_contrast() {
         editor.close();
     } else {
         assert_eq!(theme::backgrounds::active(), backgrounds.light);
+        assert!(workspace.has_css_class("line-wallpaper-active"));
     }
     state.window.destroy();
 }
@@ -448,6 +527,7 @@ fn fixture_custom_backgrounds_health_swatch_and_inactive_validation() {
             asset: asset.clone(),
             fit: Fit::Cover,
             dim: 0,
+            blur: 16,
         },
         dark: Background::Solid {
             color: Color::parse("#123456").unwrap(),

@@ -4,7 +4,7 @@ Milestone 3 adds independent light and dark conversation backgrounds under Setti
 
 ## Editing
 
-The editor keeps a draft. Editing, choosing an image, changing fit/dimming, and Reset all do not change saved settings. Preview applies both draft variants and temporarily selects the edited mode. The editor's conversation sample uses the same renderer as the real conversation. Cover fills/crops centrally; Contain centers the complete image over the conversation surface; Tile repeats at image-pixel size. Dimming adds black over the background viewport only (0–100%). Reset all clears both draft variants; Apply saves that reset.
+The editor keeps a draft. Preview applies both draft variants and temporarily selects the edited mode. The editor's conversation sample uses the same renderer as the chat window. Cover fills the window and crops from the center. Contain centers the complete image. Tile repeats at image-pixel size. Dimming adds black over the wallpaper (0–100%). Image variants also offer **Panel blur** from 0 to 24 px. Each variant remembers its own value. Reset all clears both draft variants. Apply saves the draft.
 
 Apply writes only `chat_backgrounds`, retaining other preferences changed while the editor was open. It restores the saved appearance mode and closes on success. A save failure rolls back memory/runtime, keeps the draft open, and displays an error beside the actions. Cancel, Escape, hiding, destruction and closing restore the latest saved background/mode once. An older closed editor cannot undo a newer preview when finalized later.
 
@@ -17,7 +17,7 @@ Image selection/import errors are visible. Incomplete Image variants block Previ
 ```json
 {
   "chat_backgrounds": {
-    "light": { "kind": "image", "asset": "wallpaper-example.png", "fit": "cover", "dim": 20 },
+    "light": { "kind": "image", "asset": "wallpaper-example.png", "fit": "cover", "dim": 20, "blur": 12 },
     "dark": { "kind": "solid", "color": "#163047" }
   }
 }
@@ -35,7 +35,7 @@ Import, saved-asset checks and runtime decoding run on workers and share one dec
 
 The rendering choice follows a source/API comparison, not a separate runnable CSS prototype. A CSS `url()` background would delegate image loading/decoding outside the bounded worker path. A dedicated drawing layer gives explicit Cover/Contain/Tile geometry, shares the editor/conversation renderer and keeps image dimensions independent of content measurement.
 
-A non-targetable, non-focusable drawing area sits behind the measured message stack in a GTK Overlay. Its natural minimum is zero; the stack remains the measured child. The layer covers only the message viewport, independently of the message list's virtual height. Header, composer, upload and reply controls keep their surfaces. Dimming never changes the opacity of messages or media.
+The shell draws the wallpaper behind its content. The wallpaper stays fixed as messages scroll. When a custom background is active, the header, chat list, composer, and auxiliary controls use translucent theme colors. Panel blur softens the wallpaper through those surfaces. Conversation wallpaper, text, and controls stay sharp.
 
 Sender names, timestamps and send/read status have transparent backgrounds. For busy wallpapers, enable **Text shadow for names, times and status** in the background editor. Light and dark modes remember this setting independently. Empty, loading and history notices keep their opaque backgrounds. Incoming Adwaita cards can be translucent in dark mode; wallpaper-active incoming bubbles composite that tint over an opaque window surface. Explicit opaque incoming palette colors still take precedence. Photos, stickers, avatars, reaction artwork and other message content retain their original rendering.
 

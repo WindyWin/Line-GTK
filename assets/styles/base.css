@@ -805,6 +805,29 @@
             border-radius: 8px;
         }
 
+.line-shell.line-wallpaper-active .line-conversation {
+    background: transparent;
+}
+.line-wallpaper-active .line-shell-header,
+.line-wallpaper-active .line-chat-bar {
+    background: alpha(@headerbar_bg_color, 0.82);
+}
+.line-wallpaper-active .line-sidebar,
+.line-wallpaper-active .line-composer,
+.line-wallpaper-active .line-record-bar,
+.line-wallpaper-active .line-reply-preview,
+.line-wallpaper-active .line-upload-box,
+.line-wallpaper-active .line-attachment-preview {
+    background: alpha(@window_bg_color, 0.82);
+}
+.line-wallpaper-active .line-upload-box,
+.line-wallpaper-active .line-attachment-preview {
+    border-radius: 10px;
+}
+.line-wallpaper-active .line-record-bar {
+    background-image: image(alpha(@destructive_bg_color, 0.14));
+}
+
 /* Backplates draw outside allocation so wallpaper cannot change row measurements. */
 .line-wallpaper-text-shadow .line-msg-time,
 .line-wallpaper-text-shadow .line-msg-status,

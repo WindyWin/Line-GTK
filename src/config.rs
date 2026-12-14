@@ -1286,7 +1286,10 @@ mod tests {
             animations: false,
             ..AppConfig::default()
         };
-        let backgrounds=serde_json::from_value(serde_json::json!({"light":{"kind":"solid","color":"#123456"},"dark":{"kind":"image","asset":"wallpaper-test.png","fit":"tile","dim":200}})).unwrap();
+        let backgrounds = serde_json::from_value(serde_json::json!({
+            "light": {"kind": "solid", "color": "#123456"},
+            "dark": {"kind": "image", "asset": "wallpaper-test.png", "fit": "tile", "dim": 200, "blur": 300}
+        })).unwrap();
         config
             .set_chat_backgrounds(dir.path(), backgrounds)
             .unwrap();
@@ -1297,7 +1300,11 @@ mod tests {
         assert!(!loaded.animations);
         assert!(matches!(
             loaded.chat_backgrounds.dark,
-            crate::theme::Background::Image { dim: 100, .. }
+            crate::theme::Background::Image {
+                dim: 100,
+                blur: crate::theme::backgrounds::MAX_PANEL_BLUR,
+                ..
+            }
         ));
         fs::create_dir(dir.path().join(".settings.json.tmp")).unwrap();
         let before = config.chat_backgrounds.clone();
