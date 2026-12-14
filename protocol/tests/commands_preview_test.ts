@@ -355,6 +355,28 @@ Deno.test("startup separates contacts from conversations and persists the catego
   }
 });
 
+Deno.test("chat list includes friends with no message box when contact refresh fails", async () => {
+  const fixture = commandFixture("通信");
+  fixture.runtime.saveChatCache = () => Promise.resolve();
+  fixture.runtime.refreshContactIndex = () =>
+    Promise.reject(new Error("contact refresh failed"));
+  fixture.runtime.getClient()!.fetchUsers = () =>
+    Promise.resolve([
+      { mid: "u-friend", raw: { contact: { displayName: "Mina" } } },
+      {
+        mid: fixture.chat.mid,
+        raw: { contact: { displayName: "Existing friend" } },
+      },
+    ] as never);
+
+  await createCommandService(fixture.runtime).listChats(1, true);
+  const chats = fixture.runtime.getChatCache()!.chats;
+  assertEquals(chats.map((chat) => [chat.mid, chat.name, chat.contactOnly]), [
+    [fixture.chat.mid, "Existing friend", false],
+    ["u-friend", "Mina", true],
+  ]);
+});
+
 Deno.test("再起動後の一覧更新で保存済みのプレビューを失わない", async () => {
   const directory = await Deno.makeTempDir();
   const fixture = commandFixture("通信", `${directory}/chats.json`);

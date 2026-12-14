@@ -509,59 +509,52 @@ export function createCommandService(runtime: CommandRuntime) {
       try {
         await loadDiskContacts();
         await refreshContactIndex();
-        for (const [mid, info] of contactIndex) {
-          const prev = byMid.get(mid);
-          if (prev) {
-            prev.name = info.name;
-            prev.kind = info.kind;
-            prev.picturePath = info.picturePath;
-            prev.muted = !!info.muted;
-            if (!prev.avatarPath) {
-              prev.avatarPath = await existingFile(
-                join(avatarDir, `${mid}.jpg`),
-              );
-            }
-          } else {
-            byMid.set(
-              mid,
-              contactChatRow(
-                mid,
-                info,
-                undefined,
-                await existingFile(join(avatarDir, `${mid}.jpg`)),
-              ),
-            );
-          }
-        }
       } catch (e) {
         console.error("[list_chats] contacts", e);
         // fallback: friends only
         try {
           const users = await client!.fetchUsers();
           for (const user of users) {
+            const previous = contactIndex.get(user.mid);
             const name = friendName(user);
             const picturePath = picturePathOf(
               user as unknown as Record<string, unknown>,
             );
             const kind = contactKind(
               (user.raw as { contact?: unknown })?.contact,
-              contactIndex.get(user.mid)?.kind,
+              previous?.kind,
             );
             contactIndex.set(user.mid, {
-              name,
-              picturePath,
+              name: name === user.mid ? previous?.name ?? name : name,
+              picturePath: picturePath ?? previous?.picturePath ?? null,
               kind,
-              muted: false,
+              muted: previous?.muted ?? false,
             });
-            const prev = byMid.get(user.mid);
-            if (prev) {
-              prev.name = name;
-              prev.picturePath = picturePath;
-              prev.kind = kind;
-            }
           }
         } catch (e2) {
           console.error("[list_chats] users fallback", e2);
+        }
+      }
+      for (const [mid, info] of contactIndex) {
+        const prev = byMid.get(mid);
+        if (prev) {
+          prev.name = info.name;
+          prev.kind = info.kind;
+          prev.picturePath = info.picturePath;
+          prev.muted = !!info.muted;
+          if (!prev.avatarPath) {
+            prev.avatarPath = await existingFile(join(avatarDir, `${mid}.jpg`));
+          }
+        } else {
+          byMid.set(
+            mid,
+            contactChatRow(
+              mid,
+              info,
+              undefined,
+              await existingFile(join(avatarDir, `${mid}.jpg`)),
+            ),
+          );
         }
       }
 

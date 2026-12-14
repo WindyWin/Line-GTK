@@ -49,6 +49,7 @@ mod read_pause;
 mod read_position;
 mod replies;
 mod resume_sync;
+mod search_text;
 mod settings;
 mod shared_media;
 mod shell;

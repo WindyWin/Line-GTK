@@ -176,7 +176,7 @@ fn update_chat_row(
     }
 }
 
-fn chat_preview_text(chat: &ChatInfo) -> String {
+pub(super) fn chat_preview_text(chat: &ChatInfo) -> String {
     if chat.preview.is_empty() {
         if chat.last_activity > 0 {
             crate::i18n::t("loading_last")
@@ -372,31 +372,30 @@ pub(super) fn promote_chat_to_top(state: &AppState, mid: &str) {
     refresh_tray_menu(state);
 }
 
-pub(super) fn update_chat_row_name(row: &gtk::ListBoxRow, name: &str) {
+fn update_chat_row_name(row: &gtk::ListBoxRow, name: &str) {
     if name.is_empty() {
         return;
     }
     row.set_tooltip_text(Some(name));
+    if let Some(label) = chat_name_label(row) {
+        label.set_text(name);
+    }
+}
+
+pub(super) fn chat_name_label(row: &gtk::ListBoxRow) -> Option<gtk::Label> {
     // row > box > overlay + text_col > top > name label
-    let Some(outer) = row.child() else { return };
-    let Ok(box_) = outer.downcast::<gtk::Box>() else {
-        return;
-    };
-    let mut child = box_.first_child();
+    let mut child = row.child()?.first_child();
     while let Some(w) = child {
-        if w.css_classes().iter().any(|c| c == "line-chat-text")
-            && let Ok(inner) = w.clone().downcast::<gtk::Box>()
-            && let Some(top) = inner.first_child()
-            && let Ok(top_box) = top.downcast::<gtk::Box>()
-            && let Some(name_w) = top_box.first_child()
-            && let Ok(label) = name_w.downcast::<gtk::Label>()
-            && label.css_classes().iter().any(|c| c == "line-chat-name")
-        {
-            label.set_text(name);
-            return;
+        if w.has_css_class("line-chat-text") {
+            return w
+                .first_child()?
+                .first_child()?
+                .downcast::<gtk::Label>()
+                .ok();
         }
         child = w.next_sibling();
     }
+    None
 }
 
 pub(super) fn maybe_restore_last_chat(state: &AppState) {

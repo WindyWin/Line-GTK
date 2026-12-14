@@ -560,11 +560,11 @@ fn result_excerpt(text: &str, file: &str, query: &str) -> (String, bool) {
             continue;
         }
         let mut display = Cow::Borrowed(value);
-        let mut matched = matching_range(value, query);
+        let mut matched = search_text::matching_ranges(value, query).next();
         if matched.is_none() {
             // Match the sidecar's NFKC search, while preferring the original text for display.
             display = Cow::Owned(glib::normalize(value, glib::NormalizeMode::AllCompose).into());
-            matched = matching_range(&display, query);
+            matched = search_text::matching_ranges(&display, query).next();
         }
         if let Some(matched) = matched {
             return (excerpt(&display, matched), is_file);
@@ -572,25 +572,6 @@ fn result_excerpt(text: &str, file: &str, query: &str) -> (String, bool) {
     }
     let is_file = text.is_empty() && !file.is_empty();
     (excerpt(if is_file { file } else { text }, 0..0), is_file)
-}
-
-fn matching_range(text: &str, query: &str) -> Option<Range<usize>> {
-    let lower = text.to_lowercase();
-    let start = lower.find(query)?;
-    let end = start + query.len();
-    // Lowercasing can expand a character, so offsets in `lower` may differ.
-    let mut lower_offset = 0;
-    let mut source_start = None;
-    for (i, ch) in text.char_indices() {
-        lower_offset += ch.to_lowercase().map(char::len_utf8).sum::<usize>();
-        if lower_offset > start {
-            let source_start = *source_start.get_or_insert(i);
-            if lower_offset >= end {
-                return Some(source_start..i + ch.len_utf8());
-            }
-        }
-    }
-    None
 }
 
 fn excerpt(text: &str, matched: Range<usize>) -> String {

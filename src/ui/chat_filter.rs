@@ -20,25 +20,97 @@ impl ChatCategory {
     ];
 
     fn matches(self, chat: &ChatInfo, query: &str) -> bool {
-        let group =
-            matches!(chat.kind.as_str(), "group" | "room") || chat.mid.starts_with(['c', 'r']);
+        let group = is_group(chat);
         let official = chat.kind == "bot";
-        // Older caches did not distinguish contacts from conversations.
-        let contact_only = !group
-            && chat
-                .contact_only
-                .unwrap_or(chat.last_activity <= 0 && chat.unread == 0 && chat.preview.is_empty());
+        let contact_only = !group && has_no_messages(chat);
+        let include_contacts = !contact_only || !query.is_empty();
         let category = match self {
-            Self::All => !contact_only,
-            Self::Friends => !contact_only && !group && !official,
+            Self::All => include_contacts,
+            Self::Friends => include_contacts && !group && !official,
             Self::Groups => group,
-            Self::Official => !contact_only && !group && official,
+            Self::Official => include_contacts && !group && official,
             Self::NoMessages => contact_only,
         };
         category
             && (query.is_empty()
                 || chat.name.to_lowercase().contains(query)
-                || chat.preview.to_lowercase().contains(query))
+                || (!contact_only && chat.preview.to_lowercase().contains(query)))
+    }
+}
+
+fn is_group(chat: &ChatInfo) -> bool {
+    matches!(chat.kind.as_str(), "group" | "room") || chat.mid.starts_with(['c', 'r'])
+}
+
+fn has_no_messages(chat: &ChatInfo) -> bool {
+    // Older caches did not distinguish contacts from conversations.
+    chat.contact_only
+        .unwrap_or(chat.last_activity <= 0 && chat.unread == 0 && chat.preview.is_empty())
+}
+
+fn highlight_markup(text: &str, query: &str, preview: bool) -> Option<String> {
+    if query.is_empty() {
+        return None;
+    }
+    let mut matches = search_text::matching_ranges(text, query).peekable();
+    let first = matches.peek()?.start;
+    // Keep the first preview match close to the start of the single-line label.
+    let mut offset = if preview {
+        text[..first]
+            .char_indices()
+            .rev()
+            .nth(10)
+            .map_or(0, |(i, _)| i)
+    } else {
+        0
+    };
+    let mut markup = String::new();
+    if offset > 0 {
+        markup.push_str("… ");
+    }
+    while let Some(mut matched) = matches.next() {
+        while let Some(next) = matches.next_if(|next| next.start <= matched.end) {
+            matched.end = next.end;
+        }
+        markup.push_str(&glib::markup_escape_text(&text[offset..matched.start]));
+        markup.push_str("<b><u>");
+        markup.push_str(&glib::markup_escape_text(&text[matched.clone()]));
+        markup.push_str("</u></b>");
+        offset = matched.end;
+    }
+    markup.push_str(&glib::markup_escape_text(&text[offset..]));
+    Some(markup)
+}
+
+fn highlight_label(label: &gtk::Label, markup: Option<&str>, plain: impl FnOnce() -> String) {
+    if let Some(markup) = markup {
+        if !label.uses_markup() || label.label() != markup {
+            label.set_markup(markup);
+        }
+    } else if label.uses_markup() {
+        label.set_text(&plain());
+    }
+}
+
+fn highlight_row(state: &AppState, row: &gtk::ListBoxRow, chat: &ChatInfo, query: &str) {
+    let name = highlight_markup(&chat.name, query, false);
+    let preview = (is_group(chat) || !has_no_messages(chat))
+        .then(|| highlight_markup(&chat.preview, query, true))
+        .flatten();
+    if let Some(label) = chat_name_label(row) {
+        highlight_label(&label, name.as_deref(), || chat.name.clone());
+    }
+    if let Some(label) = state.chat_previews.borrow().get(&chat.mid) {
+        highlight_label(label, preview.as_deref(), || chat_preview_text(chat));
+    }
+    // Compact rows only show avatars. Their tooltips also expose both types of match.
+    let mut tooltip = name.unwrap_or_else(|| glib::markup_escape_text(&chat.name).into());
+    if let Some(preview) = preview {
+        tooltip.push('\n');
+        tooltip.push_str(&preview);
+    }
+    if row.tooltip_markup().as_deref() != Some(tooltip.as_str()) {
+        row.set_tooltip_markup(Some(&tooltip));
     }
 }
 
@@ -180,7 +252,9 @@ pub(super) fn refresh(state: &AppState) {
                 !hidden_chats::is_hidden(state, &chat.mid) && category.matches(chat, &query);
             row.set_visible(matches);
             visible += usize::from(matches);
-            if !matches && row.is_selected() {
+            if matches {
+                highlight_row(state, &row, chat, &query);
+            } else if row.is_selected() {
                 state.chat_list.unselect_row(&row);
             }
         }
@@ -207,6 +281,118 @@ pub(super) fn refresh(state: &AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_markup_preserves_unicode_case_and_literal_text() {
+        assert_eq!(
+            highlight_markup("<Mina> & MINA", "mina", false).as_deref(),
+            Some("&lt;<b><u>Mina</u></b>&gt; &amp; <b><u>MINA</u></b>"),
+        );
+        assert_eq!(
+            highlight_markup("İİİ", "\u{307}i", false).as_deref(),
+            Some("<b><u>İİİ</u></b>"),
+        );
+        let preview = "This message has a long introduction before BÁO CÁO";
+        let markup = highlight_markup(preview, "báo cáo", true).unwrap();
+        assert!(markup.starts_with("… "));
+        assert!(markup.ends_with("<b><u>BÁO CÁO</u></b>"));
+        assert!(highlight_markup(preview, "", true).is_none());
+    }
+
+    #[test]
+    #[ignore = "requires a desktop display and isolated XDG directories"]
+    fn fixture_sidebar_search_opens_a_friend_without_messages() {
+        use crate::ui::history::integration_tests::{fixture_state, settle};
+
+        let (state, _) = fixture_state("sidebar-search-friends");
+        state.current_chat.replace(None);
+        state.session_ready.replace(true);
+        state.stack.set_visible_child_name("shell");
+        let friend = |mid, name| {
+            serde_json::from_value(serde_json::json!({
+                "mid": mid, "name": name, "kind": "dm", "contactOnly": true,
+            }))
+            .unwrap()
+        };
+        state
+            .config
+            .borrow_mut()
+            .set_chat_hidden(&state.data_dir, "u-fixture", "u-hidden", Some("Mina B"))
+            .unwrap();
+        let original_preview = "A long introduction before the <Needle> in the preview";
+        let group = serde_json::from_value(serde_json::json!({
+            "mid": "c-group", "name": "Weekend plans", "kind": "group", "preview": original_preview,
+        }))
+        .unwrap();
+        apply_chats(
+            &state,
+            vec![
+                group,
+                friend("u-mina", "Mina A"),
+                friend("u-hidden", "Mina B"),
+            ],
+            false,
+        );
+        let row = |mid| {
+            let index = state.chats.borrow().iter().position(|chat| chat.mid == mid);
+            state.chat_list.row_at_index(index.unwrap() as i32).unwrap()
+        };
+        let mina = row("u-mina");
+        let name = chat_name_label(&mina).unwrap();
+        let hidden = row("u-hidden");
+        let group = row("c-group");
+        let preview = state.chat_previews.borrow()["c-group"].clone();
+        state.window.present();
+        settle();
+        assert!(!mina.is_visible());
+
+        state.search_entry.set_text("  MINA  ");
+        settle();
+        assert!(mina.is_mapped());
+        assert!(!hidden.is_visible());
+        assert_eq!(name.label(), "<b><u>Mina</u></b> A");
+        state
+            .chat_list
+            .emit_by_name::<()>("row-activated", &[&mina]);
+        assert_eq!(state.current_chat.borrow().as_deref(), Some("u-mina"));
+
+        state.search_entry.set_text("needle");
+        settle();
+        assert!(group.is_mapped());
+        assert!(preview.label().contains("&lt;<b><u>Needle</u></b>&gt;"));
+        assert!(preview.text().starts_with("… "));
+
+        handle_event(
+            &state,
+            ProtocolEvent::ChatPreview {
+                mid: "c-group".into(),
+                preview: "A new NEEDLE".into(),
+                last_activity: 0,
+                contact_only: None,
+            },
+        );
+        assert_eq!(preview.label(), "A new <b><u>NEEDLE</u></b>");
+
+        state.search_entry.set_text("");
+        settle();
+        assert!(!mina.is_visible());
+        assert!(!preview.uses_markup());
+        assert_eq!(preview.text(), "A new NEEDLE");
+        state.sidebar_paned.set_position(80);
+        settle();
+        assert!(*state.sidebar_compact.borrow());
+        state.compact_search_entry.set_text("mina");
+        settle();
+        assert!(mina.is_mapped());
+        assert!(!hidden.is_visible());
+        assert_eq!(
+            mina.tooltip_markup().as_deref(),
+            Some("<b><u>Mina</u></b> A")
+        );
+
+        let _ = state.sidecar.request("fixture_exit", None);
+        state.window.destroy();
+    }
 
     #[test]
     #[ignore = "requires a desktop display and isolated XDG directories"]
@@ -314,7 +500,7 @@ mod tests {
     }
 
     #[test]
-    fn contacts_without_messages_have_their_own_category() {
+    fn contacts_without_messages_are_included_in_search() {
         for kind in ["dm", "bot"] {
             for metadata in [
                 serde_json::json!({}),
@@ -331,9 +517,14 @@ mod tests {
                         category.matches(&chat, ""),
                         category == ChatCategory::NoMessages
                     );
+                    let searchable =
+                        matches!(category, ChatCategory::All | ChatCategory::NoMessages)
+                            || (category == ChatCategory::Friends && kind == "dm")
+                            || (category == ChatCategory::Official && kind == "bot");
+                    assert_eq!(category.matches(&chat, "alice"), searchable);
+                    assert!(!category.matches(&chat, "bob"));
+                    assert!(!category.matches(&chat, "tap to open"));
                 }
-                assert!(ChatCategory::NoMessages.matches(&chat, "alice"));
-                assert!(!ChatCategory::NoMessages.matches(&chat, "bob"));
             }
         }
     }
