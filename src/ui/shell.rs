@@ -826,6 +826,7 @@ pub fn build_shell_page() -> ShellWidgets {
         ],
     );
     page.add_css_class("line-shell");
+    page.blur_message_bubbles(&message_scroll);
 
     use crate::theme::icons::Key;
     for (button, key) in [

@@ -1038,7 +1038,7 @@
   "background_text_shadow": "名前・時刻・ステータスの文字に影を付ける",
   "background_dim": "暗さ (%)",
   "background_panel_blur": "パネルのぼかし (px)",
-  "background_panel_blur_hint": "半透明のパネルの背後にある壁紙をぼかします",
+  "background_panel_blur_hint": "パネルやメッセージの吹き出しの背後にある壁紙をぼかします",
   "background_preview_hint": "プレビューは編集画面の背後にあるトーク画面に反映されます。",
   "background_import_failed": "画像を取り込めませんでした。上記の制限内の静止 PNG・JPEG・WebP を選択してください。",
   "background_save_failed": "背景を保存できませんでした。保存済みの外観に戻しました。",

@@ -12,6 +12,7 @@ mod widget {
     #[derive(Default)]
     pub struct Wallpaper {
         pub(super) panels: RefCell<Vec<(glib::WeakRef<gtk::Widget>, f32)>>,
+        pub(super) message_scroll: glib::WeakRef<gtk::ScrolledWindow>,
         pub(super) image: RefCell<Option<Image>>,
     }
 
@@ -52,6 +53,12 @@ glib::wrapper! {
 }
 
 use gtk::subclass::prelude::ObjectSubclassIsExt;
+
+impl Wallpaper {
+    pub fn blur_message_bubbles(&self, scroll: &gtk::ScrolledWindow) {
+        self.imp().message_scroll.set(Some(scroll));
+    }
+}
 
 struct Image {
     bounds: graphene::Rect,
@@ -309,18 +316,54 @@ fn panel_mask(widget: &Wallpaper) -> Option<gsk::RenderNode> {
         if let Some(clip) = clip {
             mask.push_clip(&clip);
         }
-        if *radius > 0.0 {
-            mask.push_rounded_clip(&gsk::RoundedRect::from_rect(bounds, *radius));
-        }
-        mask.append_color(&gdk::RGBA::WHITE, &bounds);
-        if *radius > 0.0 {
-            mask.pop();
-        }
+        append_mask(&mask, bounds, *radius);
         if clip.is_some() {
             mask.pop();
         }
     }
+    if let Some(scroll) = widget
+        .imp()
+        .message_scroll
+        .upgrade()
+        .filter(gtk::ScrolledWindow::is_mapped)
+        && let Some(bounds) = scroll.compute_bounds(widget)
+        && let Some(list) = scroll.child()
+        && let Some(list_bounds) = list.compute_bounds(widget)
+        && let Some(clip) = bounds.intersection(&list_bounds)
+    {
+        mask.push_clip(&clip);
+        // The ListView only parents rows around the viewport.
+        append_bubble_masks(&mask, widget, &list);
+        mask.pop();
+    }
     mask.to_node()
+}
+
+fn append_mask(mask: &gtk::Snapshot, bounds: graphene::Rect, radius: f32) {
+    if radius > 0.0 {
+        mask.push_rounded_clip(&gsk::RoundedRect::from_rect(bounds, radius));
+    }
+    mask.append_color(&gdk::RGBA::WHITE, &bounds);
+    if radius > 0.0 {
+        mask.pop();
+    }
+}
+
+fn append_bubble_masks(mask: &gtk::Snapshot, backdrop: &Wallpaper, widget: &gtk::Widget) {
+    if !widget.is_mapped() {
+        return;
+    }
+    if widget.has_css_class("line-bubble-in") || widget.has_css_class("line-bubble-out") {
+        if let Some(bounds) = widget.compute_bounds(backdrop) {
+            append_mask(mask, bounds, 16.0);
+        }
+        return;
+    }
+    let mut child = widget.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        append_bubble_masks(mask, backdrop, &widget);
+    }
 }
 
 #[cfg(test)]

@@ -162,18 +162,10 @@ fn variant(context: &cairo::Context, look: &Look, art: &Art, dark: bool, width: 
         context.move_to(x, y);
         let _ = context.show_text(value);
     };
-    fill(
-        context,
-        color(Role::Incoming),
-        sidebar + 6.0,
-        28.0,
-        bubble,
-        22.0,
-        9.0,
-    );
+    panel(Role::Incoming, sidebar + 6.0, 28.0, bubble, 22.0, 9.0);
     text(sidebar + 14.0, 43.0, Role::OnIncoming, "Aa");
     let x = width - bubble - 6.0;
-    fill(context, color(Role::Outgoing), x, 56.0, bubble, 22.0, 9.0);
+    panel(Role::Outgoing, x, 56.0, bubble, 22.0, 9.0);
     text(x + 8.0, 71.0, Role::OnOutgoing, "Abc");
 
     let button = 16.0;

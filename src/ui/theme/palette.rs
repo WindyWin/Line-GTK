@@ -57,6 +57,12 @@ pub(super) fn css(palette: Option<&Palette>) -> String {
             .unwrap_or_else(|| builtin(*role).into());
         css.push_str(&format!("@define-color line_{} {};\n", role.key(), value));
     }
+    // The stock card color itself can be translucent, especially in dark mode.
+    css.push_str(if palette.incoming.is_some() {
+        "@define-color line_wallpaper_incoming @line_incoming;\n"
+    } else {
+        "@define-color line_wallpaper_incoming @headerbar_bg_color;\n"
+    });
     css.push_str(include_str!("../../../assets/styles/palette.css"));
     css.push_str(&adwaita_accent(palette, adwaita_has_variables()));
     // Keep the original gradient when its surface has no explicit override.

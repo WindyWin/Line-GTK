@@ -186,9 +186,66 @@ fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
     let y = timeline.y() as u32 + 20;
     assert!(
         (y..y + 80)
-            .all(|y| (x..x + 70).all(|x| { sharp.get_pixel(x, y) == blurred.get_pixel(x, y) })),
-        "wallpaper pixels in the conversation should stay sharp"
+            .all(|y| (x..x + 6).all(|x| { sharp.get_pixel(x, y) == blurred.get_pixel(x, y) })),
+        "wallpaper outside the bubbles should stay sharp"
     );
+    let list = state
+        .message_list
+        .widget()
+        .compute_bounds(&workspace)
+        .unwrap();
+    let gutter_top = list.bottom_right().y().ceil() as u32;
+    let gutter_bottom = timeline.bottom_right().y().floor() as u32;
+    assert!(
+        gutter_top < gutter_bottom,
+        "expected a gutter beneath the list"
+    );
+    assert!(
+        (gutter_top..gutter_bottom).all(|y| (list.x() as u32 + 20
+            ..list.bottom_right().x() as u32 - 20)
+            .all(|x| sharp.get_pixel(x, y) == blurred.get_pixel(x, y))),
+        "partially scrolled messages should not blur the gutter beneath the list"
+    );
+    for class in ["line-bubble-in", "line-bubble-out"] {
+        let changed = rows
+            .values()
+            .filter_map(|row| find_class(row, class))
+            .filter_map(|bubble| bubble.compute_bounds(&workspace))
+            .filter(|bounds| timeline.contains_rect(bounds))
+            .any(|bounds| {
+                let x = bounds.x() as u32 + 6;
+                let y = bounds.y() as u32 + 6;
+                (y..bounds.bottom_right().y() as u32 - 6).any(|y| {
+                    (x..bounds.bottom_right().x() as u32 - 6)
+                        .any(|x| sharp.get_pixel(x, y) != blurred.get_pixel(x, y))
+                })
+            });
+        assert!(changed, "wallpaper behind {class} should soften");
+    }
+    adj.set_value(value + 42.0);
+    settle();
+    screenshot(&workspace, &render);
+    let scrolled = image::open(&render).unwrap().into_rgb8();
+    workspace.queue_draw();
+    settle();
+    screenshot(&workspace, &render);
+    let refreshed = image::open(&render).unwrap().into_rgb8();
+    let message_pixels = |frame: &image::RgbImage| {
+        image::imageops::crop_imm(
+            frame,
+            timeline.x() as u32 + 8,
+            timeline.y() as u32,
+            timeline.width() as u32 - 24,
+            timeline.height() as u32,
+        )
+        .to_image()
+    };
+    assert!(
+        message_pixels(&scrolled) == message_pixels(&refreshed),
+        "scrolling should update the blur to the visible bubble positions"
+    );
+    adj.set_value(value);
+    settle();
     // Hit-testing must reach the real message subtree through the decoration.
     let row = rows
         .values()
@@ -322,25 +379,30 @@ fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
     click(&image_editor, "preview");
     wait_until(theme::backgrounds::loaded);
 
-    let bubble = find_class(&state.window, "line-bubble-in").expect("incoming bubble");
+    for class in ["line-bubble-in", "line-bubble-out"] {
+        let bubble = find_class(&workspace, class).expect("message bubble");
+        let render = root.join("message-bubble-dark.png");
+        screenshot(&bubble, &render);
+        let rendered = image::open(&render).unwrap().into_rgba8();
+        let alpha = rendered.get_pixel(5, rendered.height() / 2).0[3];
+        assert!(
+            (200..220).contains(&alpha),
+            "{class} should let the wallpaper show through with a strong tint, got alpha {alpha}"
+        );
+    }
+    let bubble = find_class(&workspace, "line-bubble-in").expect("incoming bubble");
     let render = root.join("incoming-bubble-dark.png");
-    screenshot(&bubble, &render);
-    let rendered = image::open(&render).unwrap().into_rgba8();
-    assert_eq!(
-        rendered.get_pixel(5, rendered.height() / 2).0[3],
-        255,
-        "incoming bubble must be opaque over an undimmed bright image"
-    );
     let mut colors = crate::theme::CustomColors::default();
     colors.dark.incoming = Some(Color::parse("#123456").unwrap());
     theme::apply_colors(&colors);
     settle();
     screenshot(&bubble, &render);
     let rendered = image::open(&render).unwrap().into_rgba8();
-    assert_eq!(
-        rendered.get_pixel(5, rendered.height() / 2).0,
-        [0x12, 0x34, 0x56, 255],
-        "explicit opaque incoming palette must win"
+    let pixel = rendered.get_pixel(5, rendered.height() / 2).0;
+    assert!(
+        std::iter::zip(pixel, [0x12, 0x34, 0x56, 209])
+            .all(|(actual, expected)| actual.abs_diff(expected) <= 1),
+        "expected a translucent custom incoming color, got {pixel:?}"
     );
     theme::apply_colors(&state.config.borrow().custom_colors);
     settle();

@@ -93,6 +93,8 @@
     opacity: 1;
 }
 .line-theme .line-wallpaper-active .line-bubble-in {
-    background-color: @line_window;
-    background-image: linear-gradient(@line_incoming, @line_incoming);
+    background: alpha(@line_wallpaper_incoming, 0.82);
+}
+.line-theme .line-wallpaper-active .line-bubble-out {
+    background: alpha(@line_outgoing, 0.82);
 }

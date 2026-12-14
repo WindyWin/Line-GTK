@@ -965,7 +965,7 @@
   "background_text_shadow": "เงาข้อความสำหรับชื่อ เวลา และสถานะ",
   "background_dim": "ความมืด (%)",
   "background_panel_blur": "ความเบลอของแผง (px)",
-  "background_panel_blur_hint": "เบลอภาพพื้นหลังใต้แผงโปร่งแสง",
+  "background_panel_blur_hint": "เบลอภาพพื้นหลังใต้แผงและกรอบข้อความ",
   "background_preview_hint": "การดูตัวอย่างจะอัปเดตหน้าต่างแชทด้านหลังหน้าต่างแก้ไขนี้",
   "background_import_failed": "นำเข้าภาพไม่ได้ เลือก PNG, JPEG หรือ WebP แบบภาพนิ่งภายในขีดจำกัดข้างต้น",
   "background_save_failed": "บันทึกพื้นหลังไม่ได้ คืนค่ารูปแบบที่บันทึกไว้แล้ว",

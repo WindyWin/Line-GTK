@@ -208,10 +208,11 @@ fn build_editor(
         .css_classes(["line-message-sender"])
         .build();
     sample.append(&sender);
-    for (text, class, align) in [
+    let [incoming, outgoing] = [
         ("Hello! こんにちは 👋", "line-bubble-in", gtk::Align::Start),
         ("Xin chào / สวัสดี", "line-bubble-out", gtk::Align::End),
-    ] {
+    ]
+    .map(|(text, class, align)| {
         let bubble = gtk::Box::builder()
             .css_classes(["line-bubble", class])
             .halign(align)
@@ -220,7 +221,8 @@ fn build_editor(
         label.add_css_class("line-bubble-text");
         bubble.append(&label);
         sample.append(&bubble);
-    }
+        bubble
+    });
     let time = gtk::Label::builder()
         .label("12:30 ✓")
         .halign(gtk::Align::End)
@@ -234,8 +236,14 @@ fn build_editor(
         .css_classes(["line-composer", "line-secondary-text"])
         .build();
     sample.append(&composer);
-    let preview =
-        crate::ui::theme::backgrounds::backdrop(&sample, &[(composer.upcast_ref(), 16.0)]);
+    let preview = crate::ui::theme::backgrounds::backdrop(
+        &sample,
+        &[
+            (incoming.upcast_ref(), 16.0),
+            (outgoing.upcast_ref(), 16.0),
+            (composer.upcast_ref(), 16.0),
+        ],
+    );
     preview.add_css_class("line-conversation");
     sample_group.add(&preview);
     page.add(&sample_group);

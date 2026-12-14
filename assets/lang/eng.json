@@ -1038,7 +1038,7 @@
   "background_text_shadow": "Text shadow for names, times and status",
   "background_dim": "Dimming (%)",
   "background_panel_blur": "Panel blur (px)",
-  "background_panel_blur_hint": "Softens the wallpaper behind translucent panels",
+  "background_panel_blur_hint": "Softens the wallpaper behind panels and message bubbles",
   "background_preview_hint": "Preview updates the chat window behind this editor.",
   "background_import_failed": "Could not import this image. Choose a static PNG, JPEG or WebP within the limits above.",
   "background_save_failed": "Could not save the background. Your saved appearance has been restored.",

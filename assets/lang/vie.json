@@ -1038,7 +1038,7 @@
   "background_text_shadow": "Đổ bóng cho tên, thời gian và trạng thái",
   "background_dim": "Độ tối (%)",
   "background_panel_blur": "Độ mờ nền của bảng (px)",
-  "background_panel_blur_hint": "Làm mờ hình nền phía sau các bảng trong mờ",
+  "background_panel_blur_hint": "Làm mờ hình nền phía sau các bảng và bong bóng tin nhắn",
   "background_preview_hint": "Xem trước sẽ cập nhật cửa sổ trò chuyện ở phía sau cửa sổ chỉnh sửa.",
   "background_import_failed": "Không thể nhập ảnh này. Chọn PNG, JPEG hoặc WebP tĩnh trong giới hạn nêu trên.",
   "background_save_failed": "Không thể lưu nền. Giao diện đã lưu đã được khôi phục.",
