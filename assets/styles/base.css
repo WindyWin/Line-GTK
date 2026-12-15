@@ -101,6 +101,17 @@
             border-bottom: 1px solid @borders;
             padding: 8px 12px;
         }
+        .line-conversation-loading {
+            border: 1px solid transparent;
+            border-radius: 18px;
+            padding: 9px 15px;
+            font-weight: 600;
+        }
+        .line-conversation-loading spinner {
+            color: @accent_color;
+            border-radius: 999px;
+            box-shadow: inset 0 0 0 1px alpha(currentColor, 0.30);
+        }
         .line-message-search entry.search { min-height: 40px; }
         .line-conversation-menu-item {
             border-radius: 6px;
@@ -813,12 +824,17 @@
     background: alpha(@headerbar_bg_color, 0.82);
 }
 .line-wallpaper-active .line-sidebar,
+.line-wallpaper-active .line-conversation-loading,
 .line-wallpaper-active .line-composer,
 .line-wallpaper-active .line-record-bar,
 .line-wallpaper-active .line-reply-preview,
 .line-wallpaper-active .line-upload-box,
 .line-wallpaper-active .line-attachment-preview {
     background: alpha(@window_bg_color, 0.82);
+}
+.line-wallpaper-active .line-conversation-loading {
+    border-color: @borders;
+    box-shadow: 0 2px 8px alpha(black, 0.12);
 }
 .line-wallpaper-active .line-upload-box,
 .line-wallpaper-active .line-attachment-preview {

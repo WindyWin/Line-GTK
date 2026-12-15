@@ -484,18 +484,26 @@ pub fn build_shell_page() -> ShellWidgets {
     message_scroll.set_child(Some(message_list.widget()));
 
     let msg_loading = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(12)
+        .spacing(9)
         .valign(gtk::Align::Center)
         .halign(gtk::Align::Center)
+        .margin_start(12)
+        .margin_end(12)
+        .css_classes(["line-conversation-loading"])
+        .accessible_role(gtk::AccessibleRole::Status)
         .build();
-    let msg_spinner = gtk::Spinner::builder().spinning(true).build();
-    msg_spinner.set_size_request(32, 32);
+    let msg_spinner = gtk::Spinner::builder()
+        .spinning(true)
+        .width_request(18)
+        .height_request(18)
+        .valign(gtk::Align::Center)
+        .build();
     let msg_load_label = gtk::Label::builder()
         .label(crate::i18n::t("loading_messages"))
-        .css_classes(["line-secondary-text"])
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .xalign(0.0)
         .build();
-    msg_loading.add_css_class("line-wallpaper-note");
     msg_loading.append(&msg_spinner);
     msg_loading.append(&msg_load_label);
 
@@ -818,6 +826,7 @@ pub fn build_shell_page() -> ShellWidgets {
             (header.upcast_ref(), 0.0),
             (sidebar.upcast_ref(), 0.0),
             (chat_bar.upcast_ref(), 0.0),
+            (msg_loading.upcast_ref(), 18.0),
             (composer_row.upcast_ref(), 16.0),
             (record_bar.upcast_ref(), 16.0),
             (reply_bar.upcast_ref(), 10.0),

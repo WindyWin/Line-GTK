@@ -106,6 +106,110 @@ fn fixture(tag: &str) -> (AppState, PathBuf) {
 }
 #[test]
 #[ignore = "requires an isolated GTK display and fixture sidecar"]
+fn fixture_custom_backgrounds_conversation_loading() {
+    let (state, root) = fixture("wallpaper-loading");
+    let source = root.join("wallpaper.png");
+    image::RgbImage::from_fn(144, 120, |x, y| {
+        image::Rgb(
+            [
+                [62, 100, 112],
+                [193, 167, 141],
+                [112, 135, 119],
+                [155, 111, 118],
+            ][((x / 36 + y / 30) % 4) as usize],
+        )
+    })
+    .save(&source)
+    .unwrap();
+    let background = Background::Image {
+        asset: crate::theme::backgrounds::import(&state.data_dir, &source).unwrap(),
+        fit: Fit::Tile,
+        dim: 12,
+        blur: 12,
+    };
+    let backgrounds = Backgrounds {
+        light: background.clone(),
+        dark: background,
+        ..Default::default()
+    };
+    theme::backgrounds::apply(&backgrounds);
+    let chat: ChatInfo = serde_json::from_value(serde_json::json!({
+        "mid": "c-loading", "name": "Weekend plans", "kind": "group"
+    }))
+    .unwrap();
+    apply_chats(&state, vec![chat.clone()], false);
+    open_chat(&state, &chat);
+    let loading = state.msg_stack.child_by_name("loading").unwrap();
+    let high_contrast = libadwaita::StyleManager::default().is_high_contrast();
+    let workspace = state.stack.child_by_name("shell").unwrap();
+    for mode in ["light", "dark"] {
+        theme::apply_theme(mode);
+        wait_until(|| high_contrast || theme::backgrounds::loaded());
+        settle();
+        assert!(loading.is_mapped());
+        assert!(state.msg_spinner.is_spinning());
+        assert_eq!(state.msg_load_label.text(), i18n::t("loading_messages"));
+        let bounds = loading.compute_bounds(&state.msg_stack).unwrap();
+        assert!((bounds.center().x() - state.msg_stack.width() as f32 / 2.0).abs() <= 1.0);
+        assert!((bounds.center().y() - state.msg_stack.height() as f32 / 2.0).abs() <= 1.0);
+        let spinner = state.msg_spinner.compute_bounds(&loading).unwrap();
+        let label = state.msg_load_label.compute_bounds(&loading).unwrap();
+        assert!(spinner.bottom_right().x() < label.x());
+        assert!((spinner.center().y() - label.center().y()).abs() <= 1.0);
+
+        assert_eq!(
+            workspace.has_css_class("line-wallpaper-active"),
+            !high_contrast
+        );
+        if !high_contrast {
+            let surface = root.join("loading-surface.png");
+            screenshot(&loading, &surface);
+            let surface = image::open(&surface).unwrap().into_rgba8();
+            let alpha = surface
+                .get_pixel(surface.width() / 2, surface.height() / 4)
+                .0[3];
+            assert!(
+                (200..235).contains(&alpha),
+                "expected a translucent surface, got {alpha}"
+            );
+        }
+        let render = root.join(format!("loading-{mode}.png"));
+        screenshot(&state.window, &render);
+        if !high_contrast && mode == "light" {
+            let blurred = image::open(&render).unwrap().into_rgb8();
+            let mut sharp_backgrounds = backgrounds.clone();
+            if let Background::Image { blur, .. } = &mut sharp_backgrounds.light {
+                *blur = 0;
+            }
+            theme::backgrounds::apply(&sharp_backgrounds);
+            settle();
+            let sharp = root.join("loading-sharp.png");
+            screenshot(&state.window, &sharp);
+            let sharp = image::open(sharp).unwrap().into_rgb8();
+            let bounds = loading.compute_bounds(&state.window).unwrap();
+            let y = bounds.y() as u32 + 5;
+            assert!(
+                (bounds.x() as u32 + 18..bounds.bottom_right().x() as u32 - 18)
+                    .any(|x| sharp.get_pixel(x, y) != blurred.get_pixel(x, y)),
+                "Panel blur should soften the wallpaper through the indicator"
+            );
+            theme::backgrounds::apply(&backgrounds);
+        }
+    }
+    let mut message = message_json(1);
+    message["to"] = serde_json::json!(chat.mid);
+    apply_messages(&state, vec![serde_json::from_value(message).unwrap()]);
+    wait_until(|| !loading.is_mapped());
+    assert_eq!(
+        state.msg_stack.visible_child_name().as_deref(),
+        Some("list")
+    );
+    println!("Loading screenshots saved in {}", root.display());
+    state.window.destroy();
+}
+
+#[test]
+#[ignore = "requires an isolated GTK display and fixture sidecar"]
 fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
     let (state, root) = fixture("backgrounds");
     let pictures = pictures();

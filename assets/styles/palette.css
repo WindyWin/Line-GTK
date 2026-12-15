@@ -66,6 +66,13 @@
 .line-theme .line-wallpaper-active .line-sidebar {
     background: alpha(@line_sidebar, 0.82);
 }
+.line-theme .line-conversation-loading spinner {
+    color: @line_focus;
+}
+.line-theme .line-wallpaper-active .line-conversation-loading {
+    border-color: @line_border;
+}
+.line-theme .line-wallpaper-active .line-conversation-loading,
 .line-theme .line-wallpaper-active .line-composer,
 .line-theme .line-wallpaper-active .line-record-bar,
 .line-theme .line-wallpaper-active .line-reply-preview,
