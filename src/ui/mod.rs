@@ -188,7 +188,12 @@ fn build_ui(
         840.0,
         libadwaita::LengthUnit::Px,
     ));
-    compact_header.add_setter(&shell.read_pause_label, "visible", Some(&false.to_value()));
+    for label in [
+        &shell.read_pause.pause_label,
+        &shell.read_pause.paused_label,
+    ] {
+        compact_header.add_setter(label, "visible", Some(&false.to_value()));
+    }
     window.add_breakpoint(compact_header);
 
     stack.add_named(&login.page, Some("login"));
@@ -252,9 +257,7 @@ fn build_ui(
         conversation: shell.conversation,
         send_btn: shell.send_btn,
         status: shell.status,
-        read_pause_switch: shell.read_pause_switch,
-        read_pause_label: shell.read_pause_label,
-        read_pause_box: shell.read_pause_box,
+        read_pause: shell.read_pause,
         login,
         profile_button: shell.profile_button,
         profile_label: shell.profile_label,
@@ -1530,7 +1533,7 @@ fn wire_actions(state: &AppState) {
     let s = state.clone();
     state.settings_btn.connect_clicked(move |_| {
         let deps = settings::SettingsDeps {
-            read_pause_switch: s.read_pause_switch.clone(),
+            read_pause_toggle: s.read_pause.button.clone(),
             sidecar: s.sidecar.clone(),
             data_dir: s.data_dir.clone(),
             config: s.config.clone(),

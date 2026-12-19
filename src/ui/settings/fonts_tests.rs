@@ -33,7 +33,7 @@ fn editor(
     toasts: Rc<RefCell<Vec<String>>>,
 ) -> (libadwaita::PreferencesWindow, libadwaita::ComboRow) {
     let deps = SettingsDeps {
-        read_pause_switch: state.read_pause_switch.clone(),
+        read_pause_toggle: state.read_pause.button.clone(),
         sidecar: state.sidecar.clone(),
         data_dir: path,
         config: state.config.clone(),

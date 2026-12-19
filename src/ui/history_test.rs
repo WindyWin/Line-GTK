@@ -688,6 +688,70 @@ pub(in crate::ui) fn fixture_state(tag: &str) -> (AppState, std::path::PathBuf) 
 }
 
 #[test]
+#[ignore = "requires a desktop display and isolated XDG directories"]
+fn fixture_read_receipts_header_toggle() {
+    let (state, _) = fixture_state("read-receipts");
+    state.stack.set_visible_child_name("shell");
+    let toggle = &state.read_pause.button;
+    let t = crate::i18n::t;
+    settle();
+    assert!(state.read_pause.pause_label.is_mapped());
+    let width = toggle.width();
+
+    assert!(toggle.grab_focus());
+    assert!(toggle.activate());
+    settle();
+    assert!(toggle.is_active());
+    assert!(state.read_pause.paused_label.is_mapped());
+    assert_eq!(
+        toggle.tooltip_text().as_deref(),
+        Some(&*t("read_receipts_resume"))
+    );
+    assert_eq!(toggle.width(), width);
+    assert!(AppConfig::load(&state.data_dir).pause_read_receipts);
+
+    state.settings_btn.emit_clicked();
+    settle();
+    let win = visible_window(|win| win.is::<libadwaita::PreferencesWindow>());
+    let find_switch = |title| {
+        find(win.upcast_ref(), &|widget| {
+            widget
+                .downcast_ref::<libadwaita::SwitchRow>()
+                .is_some_and(|row| row.title() == t(title))
+        })
+        .unwrap()
+        .downcast::<libadwaita::SwitchRow>()
+        .unwrap()
+    };
+    let pause = find_switch("read_receipts_pause");
+    let auto_mark = find_switch("auto_mark_read");
+    assert!(pause.is_active());
+    assert!(!auto_mark.is_sensitive());
+    pause.set_active(false);
+    settle();
+    assert!(!toggle.is_active());
+    assert!(auto_mark.is_sensitive());
+    assert!(!AppConfig::load(&state.data_dir).pause_read_receipts);
+
+    let blocked_save = state.data_dir.join(".settings.json.tmp");
+    std::fs::create_dir(&blocked_save).unwrap();
+    pause.set_active(true);
+    settle();
+    assert!(!pause.is_active());
+    assert!(!toggle.is_active());
+    assert!(auto_mark.is_sensitive());
+    assert_eq!(
+        toggle.tooltip_text().as_deref(),
+        Some(&*t("read_receipts_pause"))
+    );
+    std::fs::remove_dir(blocked_save).unwrap();
+
+    win.close();
+    state.window.destroy();
+    let _ = state.sidecar.request("fixture_exit", None);
+}
+
+#[test]
 #[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
 fn fixture_conversation_dates_and_composer() {
     use chrono::TimeZone;
@@ -805,9 +869,13 @@ fn fixture_conversation_dates_and_composer() {
     style.set_color_scheme(libadwaita::ColorScheme::ForceLight);
     state.message_scroll.vadjustment().set_value(0.0);
     settle();
-    assert!(state.read_pause_label.is_mapped());
+    assert!(state.read_pause.pause_label.is_mapped());
     assert!(!state.status.text().contains(&group.name));
     screenshot(&state.window, &root.join("conversation-light.png"));
+    state.read_pause.button.emit_clicked();
+    settle();
+    assert!(state.read_pause.paused_label.is_mapped());
+    screenshot(&state.window, &root.join("conversation-paused-light.png"));
 
     style.set_color_scheme(libadwaita::ColorScheme::ForceDark);
     state.window.set_default_size(720, 700);
@@ -815,8 +883,12 @@ fn fixture_conversation_dates_and_composer() {
     state.sidebar_paned.set_position(359);
     settle();
     assert_eq!(state.window.width(), WINDOW_MIN_W);
-    assert!(!state.read_pause_label.is_mapped());
-    assert!(state.read_pause_switch.is_mapped());
+    assert!(!state.read_pause.paused_label.is_mapped());
+    assert!(state.read_pause.button.is_mapped());
+    screenshot(&state.window, &root.join("conversation-paused-compact.png"));
+    state.read_pause.button.emit_clicked();
+    settle();
+    assert!(!state.read_pause.pause_label.is_mapped());
     let fits = |button: &gtk::Button| {
         let bounds = button.compute_bounds(&state.window).unwrap();
         assert!(

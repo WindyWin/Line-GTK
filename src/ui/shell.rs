@@ -28,9 +28,7 @@ pub struct ShellWidgets {
     pub conversation: gtk::Box,
     pub send_btn: gtk::Button,
     pub status: gtk::Label,
-    pub read_pause_switch: gtk::Switch,
-    pub read_pause_label: gtk::Label,
-    pub read_pause_box: gtk::Box,
+    pub read_pause: super::read_pause::HeaderToggle,
     pub read_once_btn: gtk::Button,
     pub last_read_btn: gtk::Button,
     pub profile_button: gtk::Button,
@@ -179,19 +177,8 @@ pub fn build_shell_page() -> ShellWidgets {
     header.pack_end(&settings_btn);
     header.pack_end(&friends_btn);
 
-    let read_pause_switch = gtk::Switch::builder().valign(gtk::Align::Center).build();
-    let read_pause_label = gtk::Label::builder().css_classes(["caption"]).build();
-    let read_pause_box = gtk::Box::builder()
-        .spacing(8)
-        .valign(gtk::Align::Center)
-        .css_classes(["line-read-pause"])
-        .build();
-    let read_pause_icon = gtk::Image::from_icon_name("view-conceal-symbolic");
-    read_pause_icon.set_accessible_role(gtk::AccessibleRole::Presentation);
-    read_pause_box.append(&read_pause_icon);
-    read_pause_box.append(&read_pause_label);
-    read_pause_box.append(&read_pause_switch);
-    header.pack_end(&read_pause_box);
+    let read_pause = super::read_pause::HeaderToggle::new();
+    header.pack_end(&read_pause.button);
 
     // ---- Sidebar ----
     let sidebar = gtk::Box::builder()
@@ -853,7 +840,6 @@ pub fn build_shell_page() -> ShellWidgets {
     ] {
         super::theme_icons::button(button, key);
     }
-    super::theme_icons::image(&read_pause_icon, Key::ReadPause);
     super::theme_icons::image(&reply_icon, Key::Reply);
     super::theme_icons::image(&filter_icon, Key::Filter);
     super::theme_icons::image(&jump_icon, Key::JumpDown);
@@ -890,9 +876,7 @@ pub fn build_shell_page() -> ShellWidgets {
         conversation,
         send_btn,
         status,
-        read_pause_switch,
-        read_pause_label,
-        read_pause_box,
+        read_pause,
         profile_button,
         profile_label,
         profile_avatar,

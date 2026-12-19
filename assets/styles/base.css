@@ -1,6 +1,16 @@
 
-.line-read-pause { padding: 4px 8px; border-radius: 10px; }
-.line-read-pause.line-read-paused { background: alpha(@accent_bg_color, 0.16); color: @accent_color; }
+button.line-read-pause {
+    min-width: 16px;
+    min-height: 34px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: alpha(currentColor, 0.06);
+    font-weight: 600;
+}
+button.line-read-pause:hover { background: alpha(currentColor, 0.11); }
+button.line-read-pause:checked { background: alpha(currentColor, 0.15); color: @accent_color; }
+button.line-read-pause:checked:hover { background: alpha(currentColor, 0.20); }
+button.line-read-pause:active, button.line-read-pause:checked:active { background: alpha(currentColor, 0.25); }
 .line-chat-read-paused, .line-chat-pinned, .line-chat-blocked { background: @window_bg_color; color: @accent_color; border-radius: 999px; padding: 2px; }
 .line-reply-quote-button { padding: 0; border-radius: 8px; }
 .line-reply-quote { border-left: 3px solid @accent_bg_color; padding: 8px 10px; background: alpha(@accent_bg_color, 0.10); border-radius: 8px; }

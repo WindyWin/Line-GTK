@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 pub struct SettingsDeps {
-    pub read_pause_switch: gtk::Switch,
+    pub read_pause_toggle: gtk::ToggleButton,
     pub sidecar: Rc<Sidecar>,
     pub data_dir: PathBuf,
     pub config: Rc<RefCell<AppConfig>>,
@@ -634,7 +634,7 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
         .title(i18n::t("read_receipts_pause"))
         .subtitle(i18n::t("read_receipts_pause_subtitle"))
         .build();
-    deps.read_pause_switch
+    deps.read_pause_toggle
         .bind_property("active", &pause_row, "active")
         .bidirectional()
         .sync_create()
@@ -654,12 +654,12 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
             cfg.borrow().save(&data_dir);
         });
     }
-    mark_row.set_sensitive(!deps.read_pause_switch.is_active());
+    mark_row.set_sensitive(!deps.read_pause_toggle.is_active());
     {
         let mark_row = mark_row.downgrade();
-        deps.read_pause_switch.connect_active_notify(move |switch| {
+        deps.read_pause_toggle.connect_active_notify(move |toggle| {
             if let Some(mark_row) = mark_row.upgrade() {
-                mark_row.set_sensitive(!switch.is_active());
+                mark_row.set_sensitive(!toggle.is_active());
             }
         });
     }
