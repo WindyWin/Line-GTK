@@ -210,6 +210,75 @@ fn fixture_custom_backgrounds_conversation_loading() {
 
 #[test]
 #[ignore = "requires an isolated GTK display and fixture sidecar"]
+fn fixture_custom_backgrounds_conversation_notices() {
+    use crate::ui::virtual_list::{Edge, HistoryStatus};
+    let (state, root) = fixture("wallpaper-notices");
+    let source = root.join("wallpaper.png");
+    image::RgbImage::from_fn(144, 120, |x, y| {
+        let stripe = (x / 36 + y / 30) % 2 == 0;
+        image::Rgb(if stripe {
+            [62, 100, 112]
+        } else {
+            [193, 167, 141]
+        })
+    })
+    .save(&source)
+    .unwrap();
+    let background = Background::Image {
+        asset: crate::theme::backgrounds::import(&state.data_dir, &source).unwrap(),
+        fit: Fit::Tile,
+        dim: 12,
+        blur: 12,
+    };
+    theme::backgrounds::apply(&Backgrounds {
+        light: background.clone(),
+        dark: background,
+        ..Default::default()
+    });
+    // Capture each page on its own, not partway through the crossfade.
+    state
+        .msg_stack
+        .set_transition_type(gtk::StackTransitionType::None);
+    state.message_list.set_sentinel(Edge::Top, true);
+    state
+        .message_list
+        .set_sentinel_status(Edge::Top, HistoryStatus::Exhausted);
+    state.message_scroll.vadjustment().set_value(0.0);
+    let high_contrast = libadwaita::StyleManager::default().is_high_contrast();
+    for mode in ["light", "dark"] {
+        theme::apply_theme(mode);
+        wait_until(|| high_contrast || theme::backgrounds::loaded());
+        for page in ["list", "empty", "idle"] {
+            state.msg_stack.set_visible_child_name(page);
+            settle();
+            let notice = find_class(&state.msg_stack, "line-conversation-notice").unwrap();
+            let bounds = notice.compute_bounds(&state.msg_stack).unwrap();
+            assert!((bounds.center().x() - state.msg_stack.width() as f32 / 2.0).abs() <= 8.0);
+            assert!(
+                (notice.width() as f32) < state.msg_stack.width() as f32 - 20.0,
+                "{page}: the notice should not span the conversation"
+            );
+            if !high_contrast {
+                let surface = root.join("notice-surface.png");
+                screenshot(&notice, &surface);
+                let surface = image::open(&surface).unwrap().into_rgba8();
+                let alpha = surface
+                    .get_pixel(surface.width() / 2, surface.height() / 10)
+                    .0[3];
+                assert!(
+                    (200..235).contains(&alpha),
+                    "{page}: expected a translucent surface, got {alpha}"
+                );
+            }
+            screenshot(&state.window, &root.join(format!("{page}-{mode}.png")));
+        }
+    }
+    println!("Notice screenshots saved in {}", root.display());
+    state.window.destroy();
+}
+
+#[test]
+#[ignore = "requires an isolated GTK display and fixture sidecar"]
 fn fixture_custom_backgrounds_transactions_viewport_and_assets() {
     let (state, root) = fixture("backgrounds");
     let pictures = pictures();

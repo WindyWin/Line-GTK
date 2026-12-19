@@ -69,10 +69,12 @@
 .line-theme .line-conversation-loading spinner {
     color: @line_focus;
 }
-.line-theme .line-wallpaper-active .line-conversation-loading {
+.line-theme .line-wallpaper-active .line-conversation-loading,
+.line-theme .line-wallpaper-active .line-conversation-notice {
     border-color: @line_border;
 }
 .line-theme .line-wallpaper-active .line-conversation-loading,
+.line-theme .line-wallpaper-active .line-conversation-notice,
 .line-theme .line-wallpaper-active .line-composer,
 .line-theme .line-wallpaper-active .line-record-bar,
 .line-theme .line-wallpaper-active .line-reply-preview,
@@ -92,10 +94,7 @@
     opacity: 1;
 }
 
-.line-theme .line-wallpaper-active .line-wallpaper-note,
-.line-theme .line-wallpaper-active .line-history-sentinel {
-    background-color: @line_window;
-    box-shadow: 0 0 0 2px @line_window;
+.line-theme .line-wallpaper-active .line-conversation-notice {
     color: @line_text;
     opacity: 1;
 }

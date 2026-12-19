@@ -89,6 +89,8 @@ impl Sentinel {
             .halign(gtk::Align::Center)
             .valign(gtk::Align::Center)
             .spacing(8)
+            .vexpand(true)
+            .css_classes(["line-conversation-notice", "line-history-notice"])
             .build();
         content.append(&spinner);
         content.append(&label);

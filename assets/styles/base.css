@@ -111,11 +111,18 @@ button.line-read-pause:active, button.line-read-pause:checked:active { backgroun
             border-bottom: 1px solid @borders;
             padding: 8px 12px;
         }
-        .line-conversation-loading {
+        .line-conversation-loading,
+        .line-conversation-notice {
             border: 1px solid transparent;
             border-radius: 18px;
             padding: 9px 15px;
             font-weight: 600;
+        }
+        .line-conversation-notice.line-history-notice {
+            min-height: 28px;
+            padding-top: 4px;
+            padding-bottom: 4px;
+            font-weight: normal;
         }
         .line-conversation-loading spinner {
             color: @accent_color;
@@ -835,6 +842,7 @@ button.line-read-pause:active, button.line-read-pause:checked:active { backgroun
 }
 .line-wallpaper-active .line-sidebar,
 .line-wallpaper-active .line-conversation-loading,
+.line-wallpaper-active .line-conversation-notice,
 .line-wallpaper-active .line-composer,
 .line-wallpaper-active .line-record-bar,
 .line-wallpaper-active .line-reply-preview,
@@ -842,7 +850,8 @@ button.line-read-pause:active, button.line-read-pause:checked:active { backgroun
 .line-wallpaper-active .line-attachment-preview {
     background: alpha(@window_bg_color, 0.82);
 }
-.line-wallpaper-active .line-conversation-loading {
+.line-wallpaper-active .line-conversation-loading,
+.line-wallpaper-active .line-conversation-notice {
     border-color: @borders;
     box-shadow: 0 2px 8px alpha(black, 0.12);
 }
@@ -862,12 +871,8 @@ button.line-read-pause:active, button.line-read-pause:checked:active { backgroun
     opacity: 1;
 }
 
-.line-wallpaper-active .line-wallpaper-note,
-.line-wallpaper-active .line-history-sentinel {
+.line-wallpaper-active .line-conversation-notice {
     color: @window_fg_color;
-    background-color: @window_bg_color;
-    box-shadow: 0 0 0 2px @window_bg_color;
-    border-radius: 3px;
     opacity: 1;
 }
 .line-wallpaper-active .line-bubble-in {

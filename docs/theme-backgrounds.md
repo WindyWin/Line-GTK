@@ -35,9 +35,9 @@ Import, saved-asset checks and runtime decoding run on workers and share one dec
 
 The rendering choice follows a source/API comparison, not a separate runnable CSS prototype. A CSS `url()` background would delegate image loading/decoding outside the bounded worker path. A dedicated drawing layer gives explicit Cover/Contain/Tile geometry, shares the editor/conversation renderer and keeps image dimensions independent of content measurement.
 
-The shell draws the wallpaper behind its content. The wallpaper stays fixed as messages scroll. When a custom background is active, the header, chat list, conversation loading indicator, composer, message bubbles, and auxiliary controls use translucent theme colors. Panel blur softens the wallpaper behind those surfaces. The wallpaper between bubbles, text, and controls stay sharp.
+The shell draws the wallpaper behind its content. The wallpaper stays fixed as messages scroll. When a custom background is active, the header, chat list, conversation loading indicator, idle, empty and history notices, composer, message bubbles, and auxiliary controls use translucent theme colors. Panel blur softens the wallpaper behind those surfaces. The wallpaper between bubbles, text, and controls stay sharp.
 
-Sender names, timestamps and send/read status have transparent backgrounds. For busy wallpapers, enable **Text shadow for names, times and status** in the background editor. Light and dark modes remember this setting independently. Idle, empty, and history notices use opaque backgrounds. Custom incoming and outgoing colors tint their respective bubbles. Photos, stickers, avatars, and reactions retain their original rendering.
+Sender names, timestamps and send/read status have transparent backgrounds. For busy wallpapers, enable **Text shadow for names, times and status** in the background editor. Light and dark modes remember this setting independently. Custom incoming and outgoing colors tint their respective bubbles. Photos, stickers, avatars, and reactions retain their original rendering.
 
 ## Validation
 

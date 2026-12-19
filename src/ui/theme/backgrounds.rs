@@ -333,7 +333,7 @@ fn panel_mask(widget: &Wallpaper) -> Option<gsk::RenderNode> {
     {
         mask.push_clip(&clip);
         // The ListView only parents rows around the viewport.
-        append_bubble_masks(&mask, widget, &list);
+        append_list_masks(&mask, widget, &list);
         mask.pop();
     }
     mask.to_node()
@@ -349,20 +349,28 @@ fn append_mask(mask: &gtk::Snapshot, bounds: graphene::Rect, radius: f32) {
     }
 }
 
-fn append_bubble_masks(mask: &gtk::Snapshot, backdrop: &Wallpaper, widget: &gtk::Widget) {
+/// Mask the message bubbles and history notices inside the list.
+fn append_list_masks(mask: &gtk::Snapshot, backdrop: &Wallpaper, widget: &gtk::Widget) {
     if !widget.is_mapped() {
         return;
     }
-    if widget.has_css_class("line-bubble-in") || widget.has_css_class("line-bubble-out") {
+    let radius = if widget.has_css_class("line-history-notice") {
+        Some(18.0)
+    } else if widget.has_css_class("line-bubble-in") || widget.has_css_class("line-bubble-out") {
+        Some(16.0)
+    } else {
+        None
+    };
+    if let Some(radius) = radius {
         if let Some(bounds) = widget.compute_bounds(backdrop) {
-            append_mask(mask, bounds, 16.0);
+            append_mask(mask, bounds, radius);
         }
         return;
     }
     let mut child = widget.first_child();
     while let Some(widget) = child {
         child = widget.next_sibling();
-        append_bubble_masks(mask, backdrop, &widget);
+        append_list_masks(mask, backdrop, &widget);
     }
 }
 

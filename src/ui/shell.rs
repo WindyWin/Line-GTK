@@ -512,8 +512,11 @@ pub fn build_shell_page() -> ShellWidgets {
         .justify(gtk::Justification::Center)
         .build();
 
-    msg_idle.add_css_class("line-wallpaper-note");
-    msg_empty.add_css_class("line-wallpaper-note");
+    for note in [&msg_idle, &msg_empty] {
+        note.set_margin_start(12);
+        note.set_margin_end(12);
+        note.add_css_class("line-conversation-notice");
+    }
     msg_stack.add_named(&msg_idle, Some("idle"));
     msg_stack.add_named(&msg_loading, Some("loading"));
     msg_stack.add_named(&message_scroll, Some("list"));
@@ -814,6 +817,8 @@ pub fn build_shell_page() -> ShellWidgets {
             (sidebar.upcast_ref(), 0.0),
             (chat_bar.upcast_ref(), 0.0),
             (msg_loading.upcast_ref(), 18.0),
+            (msg_idle.upcast_ref(), 18.0),
+            (msg_empty.upcast_ref(), 18.0),
             (composer_row.upcast_ref(), 16.0),
             (record_bar.upcast_ref(), 16.0),
             (reply_bar.upcast_ref(), 10.0),
