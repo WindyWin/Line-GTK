@@ -381,6 +381,12 @@ export function createStickerLibrary(runtime: StickerLibraryRuntime) {
       if (sid) ids.add(sid);
     }
     if (!ids.size) throw new Error("sticker_import_unavailable");
+    // Animated packs are flagged by `hasAnimation`, or by a resource type of
+    // ANIMATION / POPUP (including the *_SOUND variants). Popup packs report
+    // `hasAnimation: false` and ship their APNG as `sticker_popup.png`.
+    const wantsAnimation = meta.hasAnimation === true ||
+      /^(ANIMATION|POPUP)/.test(String(meta.stickerResourceType ?? "")) ||
+      meta.stickers.some((item: { popup?: unknown }) => item?.popup);
     return {
       id: `store-${id}`,
       name: String(title).slice(0, 200),
@@ -390,8 +396,7 @@ export function createStickerLibrary(runtime: StickerLibraryRuntime) {
       items: [...ids].map((sid) => ({
         id: sid,
         stickerId: sid,
-        wantsAnimation: meta.hasAnimation === true ||
-          meta.stickerResourceType === "ANIMATION",
+        wantsAnimation,
       })),
     };
   }
@@ -408,6 +413,9 @@ export function createStickerLibrary(runtime: StickerLibraryRuntime) {
             "android/sticker_animation.png",
             "ANDROID/sticker_animation.png",
             "iPhone/sticker_animation@2x.png",
+            "android/sticker_popup.png",
+            "ANDROID/sticker_popup.png",
+            "iPhone/sticker_popup@2x.png",
           ]
           : []),
         "android/sticker.png",
@@ -422,7 +430,10 @@ export function createStickerLibrary(runtime: StickerLibraryRuntime) {
           MAX_PNG_BYTES,
         );
         const info = validateStickerPng(bytes, true);
-        if (suffix.includes("sticker_animation") && !info.animated) {
+        if (
+          (suffix.includes("sticker_animation") ||
+            suffix.includes("sticker_popup")) && !info.animated
+        ) {
           throw new Error("sticker_png_invalid");
         }
         if (preview) return await cachePreview(s, bytes, signal);

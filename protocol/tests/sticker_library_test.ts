@@ -71,6 +71,52 @@ Deno.test("a downloaded pack opens with default GIFs and original still images",
     );
   }));
 
+Deno.test("popup packs download the animated sticker_popup.png, not the static still", () =>
+  fixture(async (f) => {
+    const requests: string[] = [];
+    let popupAvailable = false;
+    f.runtime.fetch = (input) => {
+      const url = String(input);
+      requests.push(url);
+      if (url.endsWith("productInfo.meta")) {
+        // Shape served by LINE for pack 38830408: no hasAnimation flag.
+        return Promise.resolve(Response.json({
+          title: "Popup pack",
+          hasAnimation: false,
+          hasSound: false,
+          stickerResourceType: "POPUP",
+          stickers: [{
+            id: 10,
+            popup: { width: 480, height: 480, layer: "FOREGROUND" },
+          }],
+        }));
+      }
+      if (url.endsWith("/android/sticker_popup.png") && popupAvailable) {
+        return Promise.resolve(new Response(validAnimatedPng));
+      }
+      if (url.includes("sticker_popup") || url.includes("sticker_animation")) {
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }
+      return Promise.resolve(new Response(transparentPng));
+    };
+    const library = createStickerLibrary(f.runtime);
+
+    // Popup asset missing: keep the still, but flag the pack so a refresh retries.
+    const fallback = (await library.importStore("1", "2")).packs[0];
+    assertEquals(fallback.stickers[0].animated, false);
+    assertEquals(fallback.incomplete, true);
+
+    popupAvailable = true;
+    const pack = (await library.importStore("2", "2")).packs[0];
+    assertEquals(pack.stickers[0].animated, true);
+    assertEquals(pack.incomplete, false);
+    assertEquals(
+      await Deno.readFile(pack.stickers[0].imagePath!),
+      validAnimatedPng,
+    );
+    assert(requests.some((url) => url.endsWith("/android/sticker_popup.png")));
+  }));
+
 Deno.test("PNG validation rejects corrupt, animated, oversized and overinflated input", () => {
   assertEquals(validateStickerPng(transparentPng), {
     width: 1,
