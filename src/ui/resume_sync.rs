@@ -366,6 +366,7 @@ fn apply_resumed_messages(state: &AppState, incoming: Vec<MessageInfo>) {
     }
     invalidate_history(state);
     let messages = merged_messages(state.reply_messages.borrow().values().cloned(), incoming);
+    messages::note_unsent_ids(state, &messages);
     let stick = *state.stick_bottom.borrow();
     let scroll = state.message_scroll.vadjustment().value();
     clear_messages(state);

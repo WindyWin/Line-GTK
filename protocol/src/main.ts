@@ -63,7 +63,11 @@ import { createStickerSuggestService } from "./sticker_suggest.ts";
 import { createCommandService } from "./commands.ts";
 import { createContactBlocks } from "./contact_blocks.ts";
 import { createListener } from "./listener.ts";
-import { createUnsendService } from "./unsend.ts";
+import {
+  createUnsendService,
+  isServerUnsentMessage,
+  unsentMessage,
+} from "./unsend.ts";
 import { createRetainedUnsent } from "./retained_unsent.ts";
 import { createReactionEmojiPacks } from "./reaction_emojis.ts";
 import {
@@ -757,9 +761,24 @@ const unsends = createUnsendService({
       },
     });
     const message = raw.find((message) => String(message.id) === id);
-    return message
-      ? { ...message, contentType: normType(message.contentType) }
-      : undefined;
+    if (!message) return undefined;
+    return isServerUnsentMessage(message, normType)
+      ? { ...message, contentType: "UNSENT" }
+      : { ...message, contentType: normType(message.contentType) };
+  },
+  loadCachedMessages: async (account, chatMid) => {
+    try {
+      const raw = await readMessageFile(msgDiskDir, chatMid, cacheKey);
+      if (raw.accountMid !== account || !Array.isArray(raw.messages)) {
+        return [];
+      }
+      return restoreCachedMessages(raw.messages as Json[]);
+    } catch {
+      return [];
+    }
+  },
+  onServerUnsent: async (chatMid, id) => {
+    await sharedMedia.unsent(chatMid, id);
   },
   changed: async (chatMid, id) => {
     await sharedMedia.unsent(chatMid, id);
@@ -1136,6 +1155,8 @@ const commands = createCommandService({
   bumpMediaEpoch,
   loadDiskMessages,
   saveDiskMessages,
+  reconcileUnsent: (chatMid, serverMessages, cachedMessages) =>
+    unsends.reconcile(chatMid, serverMessages, cachedMessages),
   forUiMessages,
   isKeptUnsent: (chatMid, messageId) =>
     retainedUnsent.has(myMid(), chatMid, messageId),
@@ -1662,6 +1683,48 @@ function historyReactionState(raw: Json) {
   return { reactions: decoded, reactionsAt: Date.now() };
 }
 
+function serverUnsentPayload(raw: {
+  id?: unknown;
+  from?: unknown;
+  to?: unknown;
+  createdTime?: unknown;
+}): Json {
+  return {
+    ...unsentMessage({
+      id: String(raw.id ?? ""),
+      from: String(raw.from ?? ""),
+      to: String(raw.to ?? ""),
+      mine: isMineFrom(raw.from),
+      createdTime: Number(raw.createdTime ?? 0),
+    }),
+    needsMedia: false,
+  };
+}
+
+function decryptionFailedPayload(
+  raw: {
+    id?: unknown;
+    from?: unknown;
+    to?: unknown;
+    createdTime?: unknown;
+  },
+  contentType: string,
+  replyTo: unknown,
+): Json {
+  return {
+    replyTo,
+    id: String(raw.id ?? ""),
+    text: "",
+    from: String(raw.from ?? ""),
+    to: String(raw.to ?? ""),
+    mine: isMineFrom(raw.from),
+    createdTime: Number(raw.createdTime ?? 0),
+    contentType,
+    decryptionFailed: true,
+    needsMedia: false,
+  };
+}
+
 async function summarizeTalkMessage(
   tm: TalkMessage,
   opts: { withMedia?: boolean } = {},
@@ -1674,12 +1737,16 @@ async function summarizeTalkMessage(
     from?: string;
     to?: string;
     createdTime?: number | string | bigint;
+    text?: string;
     contentType?: string | number;
     contentMetadata?: Record<string, string>;
     relatedMessageId?: unknown;
     messageRelationType?: unknown;
     relatedMessageServiceCode?: unknown;
     reactions?: unknown;
+    chunks?: unknown;
+    location?: unknown;
+    hasContent?: unknown;
   };
   const replyTo = replyToOf(raw);
   // 操作で届いた後のリアクションと比べるため、取得した時刻を残す。
@@ -1687,18 +1754,7 @@ async function summarizeTalkMessage(
   const contentType = normType(raw.contentType);
   const meta = raw.contentMetadata ?? {};
   if (meta[DECRYPTION_FAILED] === "1") {
-    return {
-      replyTo,
-      id: String(raw.id ?? ""),
-      text: "",
-      from: raw.from ?? "",
-      to: raw.to ?? "",
-      mine: isMineFrom(raw.from),
-      createdTime: Number(raw.createdTime ?? 0),
-      contentType,
-      decryptionFailed: true,
-      needsMedia: false,
-    };
+    return decryptionFailedPayload(raw, contentType, replyTo);
   }
   let text = tm.text || meta.ALT_TEXT || meta.STKTXT || "";
   const callHistory = callHistoryOf({
@@ -1722,6 +1778,9 @@ async function summarizeTalkMessage(
       durationMs: callHistory.durationMs,
       needsMedia: false,
     };
+  }
+  if (isServerUnsentMessage(raw, normType, text)) {
+    return serverUnsentPayload(raw);
   }
 
   let imagePath: string | null = null;
@@ -1943,6 +2002,9 @@ async function summarizeRawMessage(
     const r = normalizeRaw(raw as unknown as Record<string, unknown>);
     const meta = (r.contentMetadata ?? {}) as Record<string, string>;
     const contentType = normType(r.contentType);
+    if (meta[DECRYPTION_FAILED] === "1") {
+      return decryptionFailedPayload(r, contentType, replyToOf(r));
+    }
     let text = String(r.text ?? meta.ALT_TEXT ?? meta.STKTXT ?? "");
     const callHistory = callHistoryOf({
       to: r.to,
@@ -1951,6 +2013,12 @@ async function summarizeRawMessage(
       text,
       contentMetadata: meta,
     });
+    if (
+      !callHistory && !meta.e2eeVersion &&
+      isServerUnsentMessage(r, normType, text)
+    ) {
+      return serverUnsentPayload(r);
+    }
     if (!text) {
       if (contentType === "AUDIO") text = "Voice message";
       else if (contentType === "IMAGE") text = "[Image]";

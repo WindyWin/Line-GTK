@@ -250,6 +250,7 @@ export function createRetainedUnsent(runtime: Runtime) {
     account: string,
     chat: string,
     id: string,
+    options?: { fallback?: Json; quietIfMissing?: boolean },
   ): Promise<Json | undefined> {
     return serial(async () => {
       if (
@@ -267,10 +268,13 @@ export function createRetainedUnsent(runtime: Runtime) {
       );
       if (previous) return await visible(previous, account);
       const message = observed.get(`${chat}:${id}`)?.message ??
-        await runtime.peekDisk(account, chat, id);
+        await runtime.peekDisk(account, chat, id) ??
+        options?.fallback;
       if (!enabled() || runtime.selfMid() !== account) return;
       if (!message || String(message.id) !== id) {
-        return skip("message was never received here");
+        return options?.quietIfMissing
+          ? undefined
+          : skip("message was never received here");
       }
       if (!isText(message, account, chat)) {
         return skip(

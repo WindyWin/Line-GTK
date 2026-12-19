@@ -1274,3 +1274,37 @@ Deno.test("the chat list leaves out chats this account has left", async () => {
     await Deno.remove(directory, { recursive: true });
   }
 });
+
+Deno.test("force fetch reconciles offline-unsent messages before overwriting the cache", async () => {
+  const f = commandFixture("メモリ");
+  const steps: string[] = [];
+  const serverUnsent = {
+    id: "2",
+    createdTime: 20,
+    contentType: "UNSENT",
+    text: "",
+  };
+  f.runtime.summarizeRawMessage = () => Promise.resolve(serverUnsent);
+  f.runtime.reconcileUnsent = (chatMid, serverMessages, cachedMessages) => {
+    steps.push(
+      `reconcile:${chatMid}:${serverMessages.length}:${
+        cachedMessages?.length ?? 0
+      }`,
+    );
+    return Promise.resolve();
+  };
+  f.runtime.saveDiskMessages = () => {
+    steps.push("saveDisk");
+    return Promise.resolve();
+  };
+  await createCommandService(f.runtime).fetchMessages(
+    1,
+    f.chat.mid,
+    40,
+    true,
+    true,
+  );
+  assertEquals(steps, [`reconcile:${f.chat.mid}:1:1`, "saveDisk"]);
+  const result = f.okResults[0] as { messages: Json[] };
+  assertEquals(result.messages[0].contentType, "UNSENT");
+});

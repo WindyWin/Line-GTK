@@ -542,3 +542,33 @@ Deno.test("clearing the media cache removes kept photos and leaves kept text", a
     await Deno.remove(dir, { recursive: true });
   }
 });
+
+Deno.test("offline unsend keeps cached messages when present and leaves uncached ones as UNSENT", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const f = fixture(dir);
+    const cached = message("100", 100);
+    f.disk(cached);
+
+    // Cached message unsent while offline is kept when server returns UNSENT.
+    const serverMessages: Json[] = [
+      { ...cached, text: "", contentType: "UNSENT" },
+      { ...message("101", 101), text: "", contentType: "UNSENT" },
+    ];
+    await f.service.reconcile("u-peer", serverMessages, [cached]);
+    const shown = await f.keep.merge(
+      "u-self",
+      "u-peer",
+      await f.service.mask("u-peer", serverMessages),
+      true,
+    );
+    assertEquals(shown[0].unsentRetained, true);
+    assertEquals(shown[0].text, cached.text);
+    // Message sent and unsent while offline (no cache) stays UNSENT, not (none).
+    assertEquals(shown[1].unsentRetained, undefined);
+    assertEquals(shown[1].contentType, "UNSENT");
+    assertEquals(shown[1].text, "");
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});

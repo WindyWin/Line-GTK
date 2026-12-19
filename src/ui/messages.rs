@@ -17,7 +17,7 @@ pub(super) fn apply_messages(state: &AppState, messages: Vec<MessageInfo>) {
     cache_boot::settle(state);
 }
 
-fn apply_messages_inner(state: &AppState, mut messages: Vec<MessageInfo>) {
+pub(super) fn note_unsent_ids(state: &AppState, messages: &[MessageInfo]) {
     if let Some(account) = state.self_mid.borrow().clone() {
         state.unsent_ids.borrow_mut().extend(
             messages
@@ -26,6 +26,10 @@ fn apply_messages_inner(state: &AppState, mut messages: Vec<MessageInfo>) {
                 .map(|m| (account.clone(), m.id.clone())),
         );
     }
+}
+
+fn apply_messages_inner(state: &AppState, mut messages: Vec<MessageInfo>) {
+    note_unsent_ids(state, &messages);
     messages = messages
         .iter()
         .map(|message| unsend::masked(state, message))
@@ -595,11 +599,12 @@ fn append_message_rows(state: &AppState, msg: &MessageInfo, live: bool) {
             bubble.append(&label);
             link_previews::append(&bubble, &msg.text);
         } else if !has_image && !waiting_visual {
-            let fallback = if msg.content_type.is_empty() {
-                "(message)".to_string()
-            } else {
-                format!("({})", msg.content_type.to_lowercase())
-            };
+            let fallback =
+                if msg.content_type.is_empty() || msg.content_type.eq_ignore_ascii_case("NONE") {
+                    "(message)".to_string()
+                } else {
+                    format!("({})", msg.content_type.to_lowercase())
+                };
             let label = gtk::Label::builder()
                 .label(&fallback)
                 .xalign(0.0)
@@ -1696,7 +1701,7 @@ pub(super) fn preview_body_ui(msg: &MessageInfo) -> String {
         _ => {
             let t = msg.text.trim();
             if t.is_empty() {
-                if ct.is_empty() {
+                if ct.is_empty() || ct == "NONE" {
                     crate::i18n::t("preview_message")
                 } else {
                     ct.to_ascii_lowercase()
@@ -1990,5 +1995,19 @@ mod localization_tests {
             assert_eq!(day_key(invalid), None);
             assert_eq!(format_message_stamp(invalid), None);
         }
+    }
+
+    #[test]
+    fn empty_none_preview_uses_localized_message_placeholder_not_none() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        crate::i18n::set_lang(root, "en");
+        let empty_none: MessageInfo =
+            serde_json::from_value(serde_json::json!({"id":"10","contentType":"NONE","text":""}))
+                .unwrap();
+        assert_eq!(preview_body_ui(&empty_none), "Message");
+        let unsent: MessageInfo =
+            serde_json::from_value(serde_json::json!({"id":"11","contentType":"UNSENT","text":""}))
+                .unwrap();
+        assert_eq!(preview_body_ui(&unsent), "Message unsent");
     }
 }

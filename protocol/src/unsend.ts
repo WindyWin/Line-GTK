@@ -1,5 +1,6 @@
 import type { Client } from "@evex/linejs";
 import { join } from "@std/path";
+import { DECRYPTION_FAILED } from "./e2ee_guard.ts";
 import { atomicWriteJson } from "./storage.ts";
 import { replyMessageId } from "./replies.ts";
 
@@ -13,6 +14,11 @@ type Runtime = {
     id: string,
     createdTime: number,
   ) => Promise<Json | undefined>;
+  loadCachedMessages?: (
+    account: string,
+    chatMid: string,
+  ) => Promise<Json[]>;
+  onServerUnsent?: (chatMid: string, id: string) => Promise<void>;
   changed: (chatMid: string, id: string) => Promise<void>;
   emit: (event: string, payload: Json) => void;
   /** Keeps received text when the setting is on; absent means never kept. */
@@ -21,12 +27,57 @@ type Runtime = {
       account: string,
       chatMid: string,
       id: string,
+      options?: { fallback?: Json; quietIfMissing?: boolean },
     ) => Promise<Json | undefined>;
   };
 };
 const chat = (mid: string) => /^[ucr][a-zA-Z0-9_-]{1,128}$/.test(mid);
 const accountOf = (client: Client | null) =>
   String(client?.base.profile?.mid ?? "");
+const CONTENT_METADATA_KEYS = [
+  "FLEX_JSON",
+  "REPLACE",
+  "LOC_KEY",
+  "ORGCONTP",
+  "STKID",
+  "STKPKGID",
+  "FILE_NAME",
+  "FILENAME",
+  "PREVIEW_URL",
+  "DOWNLOAD_URL",
+] as const;
+
+/**
+ * LINE clears a message's payload on the server when it is unsent: contentType
+ * becomes NONE with empty text, no E2EE chunks, no location, and no attachment
+ * or rich metadata.
+ */
+export function isServerUnsentMessage(
+  raw: {
+    id?: unknown;
+    contentType?: unknown;
+    text?: unknown;
+    chunks?: unknown;
+    location?: unknown;
+    hasContent?: unknown;
+    contentMetadata?: Record<string, unknown>;
+  },
+  normType: (value: unknown) => string,
+  resolvedText = "",
+): boolean {
+  if (!replyMessageId(raw.id)) return false;
+  if (normType(raw.contentType) !== "NONE") return false;
+  if (resolvedText.length > 0) return false;
+  if (typeof raw.text === "string" && raw.text.length > 0) return false;
+  if (Array.isArray(raw.chunks) && raw.chunks.length > 0) return false;
+  if (raw.location != null || raw.hasContent === true) return false;
+  const meta = raw.contentMetadata;
+  if (meta && typeof meta === "object") {
+    if (meta[DECRYPTION_FAILED] === "1") return false;
+    if (CONTENT_METADATA_KEYS.some((key) => Boolean(meta[key]))) return false;
+  }
+  return true;
+}
 
 export function unsendOperation(
   op: { type?: string | number; param1?: string; param2?: string },
@@ -185,6 +236,76 @@ export function createUnsendService(runtime: Runtime) {
     return task;
   }
 
+  async function reconcile(
+    chatMid: string,
+    serverMessages: Json[],
+    cachedMessages?: Json[],
+  ) {
+    const account = accountOf(runtime.getClient());
+    if (!account || !chat(chatMid)) return;
+    const unsentIds = serverMessages
+      .filter((message) =>
+        String(message.contentType ?? "").toUpperCase() === "UNSENT"
+      )
+      .map((message) => replyMessageId(message.id))
+      .filter((id): id is string => id !== null);
+    if (!unsentIds.length) return;
+    const index = await load(account);
+    if (accountOf(runtime.getClient()) !== account) return;
+    const fresh = [...new Set(unsentIds)].filter((id) => index[id] !== chatMid);
+    if (!fresh.length) return;
+    const memoryById = new Map(
+      (cachedMessages ?? []).map((message) => [String(message.id), message]),
+    );
+    const missingInMemory = fresh.some((id) => !memoryById.has(id));
+    const disk = missingInMemory
+      ? await runtime.loadCachedMessages?.(account, chatMid) ?? []
+      : [];
+    if (accountOf(runtime.getClient()) !== account) return;
+    const localById = new Map(
+      [...disk, ...(cachedMessages ?? [])].map((message) => [
+        String(message.id),
+        message,
+      ]),
+    );
+    let dirty = false;
+    for (const id of fresh) {
+      const prior = localById.get(id);
+      const hadLocal = Boolean(
+        prior &&
+          String(prior.contentType ?? "").toUpperCase() !== "UNSENT" &&
+          prior.decryptionFailed !== true &&
+          !(String(prior.contentType ?? "NONE").toUpperCase() === "NONE" &&
+            !prior.text),
+      );
+      const retainedMessage = await runtime.retained?.capture(
+        account,
+        chatMid,
+        id,
+        { fallback: hadLocal ? prior : undefined, quietIfMissing: true },
+      ).catch((error) => {
+        console.error(
+          "[retained-unsent] 受信内容の保存に失敗しました。",
+          error,
+        );
+        return undefined;
+      });
+      if (accountOf(runtime.getClient()) !== account) return;
+      if (!hadLocal && !retainedMessage) continue;
+      index[id] = chatMid;
+      dirty = true;
+      await runtime.onServerUnsent?.(chatMid, id).catch((error) =>
+        console.error("[unsend preview]", error)
+      );
+    }
+    if (!dirty) return;
+    const snapshot = { version: 1, messages: { ...index } };
+    writes = writes.then(() => atomicWriteJson(path(account), snapshot)).catch((
+      error,
+    ) => console.error("[unsend cache]", error));
+    await writes;
+  }
+
   function handleOperation(op: Parameters<typeof unsendOperation>[0]) {
     const target = unsendOperation(op);
     const account = accountOf(runtime.getClient());
@@ -200,5 +321,5 @@ export function createUnsendService(runtime: Runtime) {
     await Promise.all(loaded.values());
     await writes;
   }
-  return { unsend, mask, handleOperation, flush };
+  return { unsend, mask, reconcile, handleOperation, flush };
 }

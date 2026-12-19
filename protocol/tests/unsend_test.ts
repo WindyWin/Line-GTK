@@ -1,6 +1,11 @@
 import { assertEquals, assertRejects, assertStrictEquals } from "@std/assert";
 import type { Client } from "@evex/linejs";
-import { createUnsendService, unsendOperation } from "../src/unsend.ts";
+import { DECRYPTION_FAILED } from "../src/e2ee_guard.ts";
+import {
+  createUnsendService,
+  isServerUnsentMessage,
+  unsendOperation,
+} from "../src/unsend.ts";
 
 type Json = Record<string, unknown>;
 function fixture(dataDir: string) {
@@ -278,6 +283,121 @@ Deno.test("仮IDや丸められたIDではAPIを呼び出さない", async () =>
       );
     }
     assertEquals(f.calls, []);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("サーバーが内容を消した空のNONEメッセージを取消済みとして識別する", () => {
+  const norm = (value: unknown) => String(value ?? "NONE").toUpperCase();
+  assertEquals(
+    isServerUnsentMessage(
+      { id: "100", contentType: 0, text: "" },
+      (value) => value === 0 ? "NONE" : norm(value),
+    ),
+    true,
+  );
+  assertEquals(
+    isServerUnsentMessage(
+      {
+        id: "100",
+        contentType: "NONE",
+        text: "",
+        contentMetadata: { e2eeVersion: "2" },
+      },
+      norm,
+    ),
+    true,
+  );
+  assertEquals(
+    isServerUnsentMessage(
+      { id: "100", contentType: "NONE", text: " " },
+      norm,
+      " ",
+    ),
+    false,
+  );
+  assertEquals(
+    isServerUnsentMessage(
+      {
+        id: "100",
+        contentType: "NONE",
+        text: "",
+        chunks: [new Uint8Array([1])],
+      },
+      norm,
+    ),
+    false,
+  );
+  assertEquals(
+    isServerUnsentMessage(
+      {
+        id: "100",
+        contentType: "NONE",
+        text: "",
+        contentMetadata: { [DECRYPTION_FAILED]: "1" },
+      },
+      norm,
+    ),
+    false,
+  );
+  for (
+    const extra of [
+      { contentType: "IMAGE" },
+      { hasContent: true },
+      { location: { latitude: 1 } },
+      { contentMetadata: { FLEX_JSON: "{}" } },
+      { contentMetadata: { REPLACE: "{}" } },
+      { contentMetadata: { ORGCONTP: "CALL" } },
+      { id: "" },
+    ]
+  ) {
+    assertEquals(
+      isServerUnsentMessage(
+        { id: "100", contentType: "NONE", text: "", ...extra },
+        norm,
+      ),
+      false,
+    );
+  }
+});
+
+Deno.test("再接続時に未取得の取消メッセージはそのままUNSENTにし、キャッシュ済みだけ照合する", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const f = fixture(dir);
+    const notified: string[] = [];
+    const service = createUnsendService({
+      ...f.runtime,
+      loadCachedMessages: () => Promise.resolve([]),
+      onServerUnsent: (chatMid, id) => {
+        notified.push(`${chatMid}:${id}`);
+        return Promise.resolve();
+      },
+    });
+    // Never cached locally: no unsend index file written, no notifications.
+    await service.reconcile("u-peer", [{
+      id: "50",
+      contentType: "UNSENT",
+      text: "",
+    }]);
+    assertEquals(notified, []);
+    await assertRejects(
+      () => Deno.stat(dir + "/unsent-u-self.json"),
+      Deno.errors.NotFound,
+    );
+
+    // Previously cached locally (e.g. from before going offline): recorded and masked.
+    await service.reconcile(
+      "u-peer",
+      [{ id: f.original.id, contentType: "UNSENT", text: "" }],
+      [f.original],
+    );
+    assertEquals(notified, [`u-peer:${f.original.id}`]);
+    assertEquals(
+      (await service.mask("u-peer", [f.original]))[0].contentType,
+      "UNSENT",
+    );
   } finally {
     await Deno.remove(dir, { recursive: true });
   }

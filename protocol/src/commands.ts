@@ -94,6 +94,11 @@ export type CommandRuntime = {
     messages: Json[],
     opts?: { contiguous?: boolean },
   ) => Promise<void>;
+  reconcileUnsent?: (
+    chatMid: string,
+    serverMessages: Json[],
+    cachedMessages?: Json[],
+  ) => Promise<void>;
   forUiMessages: (
     messages: Json[],
     chatMid?: string,
@@ -768,6 +773,7 @@ export function createCommandService(runtime: CommandRuntime) {
             }
             const merged = mergeDelta(stored!, batch, limit);
             if (merged) {
+              await runtime.reconcileUnsent?.(chatMid, batch, stored);
               runtime.confirmHistory?.(chatMid);
               msgCache.set(chatMid, { at: Date.now(), messages: merged });
               await saveDiskMessages(chatMid, batch, { contiguous: true });
@@ -896,6 +902,11 @@ export function createCommandService(runtime: CommandRuntime) {
           );
         }
         out.sort((a, b) => Number(a.createdTime) - Number(b.createdTime));
+        await runtime.reconcileUnsent?.(
+          chatMid,
+          out,
+          stored ?? msgCache.get(chatMid)?.messages,
+        );
         runtime.confirmHistory?.(chatMid);
         msgCache.set(chatMid, { at: Date.now(), messages: out });
         await saveDiskMessages(chatMid, out);
@@ -1025,6 +1036,7 @@ export function createCommandService(runtime: CommandRuntime) {
               `[history] server returned ${raw.length}, new ${fetched.length}, anchor=${anchorId}`,
             );
             if (fetched.length) {
+              await runtime.reconcileUnsent?.(chatMid, fetched, stored);
               await saveDiskMessages(chatMid, fetched, { contiguous: true });
               page = mergeMessages(page, fetched, { contiguous: true })
                 .slice(-limit);

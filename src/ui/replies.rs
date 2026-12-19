@@ -27,12 +27,21 @@ fn eligible(message: &MessageInfo) -> bool {
 }
 
 fn snapshot(message: &MessageInfo) -> ReplyInfo {
+    let hidden = message.unsent_retained || message.decryption_failed;
     ReplyInfo {
         message_id: message.id.clone(),
-        text: message.text.chars().take(512).collect(),
+        text: if hidden {
+            String::new()
+        } else {
+            message.text.chars().take(512).collect()
+        },
         from: message.from.clone(),
         mine: message.mine,
-        content_type: message.content_type.clone(),
+        content_type: if hidden {
+            "UNAVAILABLE".into()
+        } else {
+            message.content_type.clone()
+        },
     }
 }
 
@@ -413,5 +422,21 @@ mod tests {
         let quote = snapshot(&message);
         assert_eq!(quote.text.chars().count(), 512);
         assert!(quote.text.ends_with('🙂'));
+    }
+
+    #[test]
+    fn quote_snapshot_hides_kept_unsent_and_failed_messages() {
+        let retained: MessageInfo = serde_json::from_value(serde_json::json!({
+            "id": "42",
+            "from": "u-peer",
+            "text": "kept secret",
+            "contentType": "NONE",
+            "unsentRetained": true,
+            "unsentAccountMid": "u-self"
+        }))
+        .unwrap();
+        let quote = snapshot(&retained);
+        assert_eq!(quote.text, "");
+        assert_eq!(quote.content_type, "UNAVAILABLE");
     }
 }
