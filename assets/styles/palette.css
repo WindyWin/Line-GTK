@@ -104,3 +104,16 @@
 .line-theme .line-wallpaper-active .line-bubble-out {
     background: alpha(@line_outgoing, 0.82);
 }
+
+.line-theme .line-wallpaper-active .line-reaction-chip,
+.line-theme .line-wallpaper-active .line-reaction-chip.line-reaction-mine {
+    background: alpha(@line_wallpaper_incoming, 0.82);
+    color: @line_on_incoming;
+}
+.line-theme .line-wallpaper-active .line-reaction-chip:hover,
+.line-theme .line-wallpaper-active .line-reaction-chip.line-reaction-mine:hover {
+    background: @line_wallpaper_incoming;
+}
+.line-theme .line-wallpaper-active .line-reaction-chip.line-reaction-mine {
+    box-shadow: inset 0 0 0 1px alpha(@line_accent, 0.7);
+}
