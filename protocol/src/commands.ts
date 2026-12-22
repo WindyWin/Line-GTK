@@ -1,3 +1,4 @@
+import { emojiMetadata } from "./emojis.ts";
 import { fetchMentionMembers, mentionMetadata } from "./mentions.ts";
 import { type Client, type TalkMessage } from "@evex/linejs";
 import { loginWithQrKeys } from "./key_login.ts";
@@ -1101,6 +1102,7 @@ export function createCommandService(runtime: CommandRuntime) {
     rawMentions?: unknown,
     rawOperationId?: unknown,
     rawNotificationReply?: unknown,
+    rawEmojis?: unknown,
   ) {
     const client = runtime.getClient();
     if (!client) {
@@ -1123,7 +1125,13 @@ export function createCommandService(runtime: CommandRuntime) {
       return;
     }
 
-    const { mentions, contentMetadata } = mentionMetadata(text, rawMentions);
+    const mentioned = mentionMetadata(text, rawMentions);
+    const { mentions } = mentioned;
+    const { emojis, contentMetadata: emojiFields } = emojiMetadata(
+      text,
+      rawEmojis,
+    );
+    const contentMetadata = { ...mentioned.contentMetadata, ...emojiFields };
     if (mentions.length && !chatMid.startsWith("c")) {
       fail(id, "invalid_group");
       return;
@@ -1247,6 +1255,7 @@ export function createCommandService(runtime: CommandRuntime) {
         ? (original ? replySnapshot(original) : { messageId: relatedMessageId })
         : null,
       mentions,
+      emojis,
     };
     if (recordedFor !== client) {
       recordedFor = client;

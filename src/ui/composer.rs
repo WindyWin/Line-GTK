@@ -12,7 +12,8 @@ pub(super) trait ComposerExt {
 impl ComposerExt for gtk::TextView {
     fn text(&self) -> glib::GString {
         let buffer = self.buffer();
-        buffer.text(&buffer.start_iter(), &buffer.end_iter(), true)
+        // A LINE emoji is one object character, so offsets match the buffer.
+        buffer.slice(&buffer.start_iter(), &buffer.end_iter(), true)
     }
 
     fn set_text(&self, text: &str) {

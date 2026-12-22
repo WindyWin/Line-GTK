@@ -68,6 +68,7 @@
   "reaction_list_title": "Reactions ({n})",
   "reaction_remove": "Remove reaction",
   "reaction_line_emoji": "LINE emoji",
+  "emoji_standard": "Standard emoji",
   "reaction_recent_tab": "Recent",
   "reaction_pack_loading": "Loading emoji…",
   "reaction_pack_failed": "Could not load this emoji set.",

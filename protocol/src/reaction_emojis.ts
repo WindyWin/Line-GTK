@@ -63,6 +63,20 @@ export function packEmojiIds(meta: unknown): string[] {
   );
 }
 
+/** Alt text of each emoji, sent as the text behind the picture. */
+export function packEmojiNames(meta: unknown): Record<string, string> {
+  const alt = ((meta ?? {}) as Json).altTexts;
+  const names: Record<string, string> = {};
+  if (!alt || typeof alt !== "object") return names;
+  for (const [id, value] of Object.entries(alt)) {
+    if (typeof value !== "string" || !EMOJI_ID.test(id)) continue;
+    const name = [...value.replace(/[()\p{Cc}]/gu, " ").trim()].slice(0, 40)
+      .join("");
+    if (name) names[id] = name;
+  }
+  return names;
+}
+
 type Runtime = {
   accountMid: () => string;
   ownedProducts: () => Promise<unknown>;
@@ -74,7 +88,10 @@ type Runtime = {
 export function createReactionEmojiPacks(runtime: Runtime) {
   const get = runtime.fetch ?? fetch;
   let cached: { account: string; at: number; packs: EmojiPack[] } | null = null;
-  const metas = new Map<string, { ids: string[]; version?: number }>();
+  const metas = new Map<
+    string,
+    { ids: string[]; names: Record<string, string>; version?: number }
+  >();
   const versions = new Map<string, number>();
 
   async function icon(id: string): Promise<string | null> {
@@ -146,7 +163,12 @@ export function createReactionEmojiPacks(runtime: Runtime) {
   }
 
   async function pack(productId: unknown): Promise<{
-    emojis: { key: string; resourceType: number; version: number }[];
+    emojis: {
+      key: string;
+      resourceType: number;
+      version: number;
+      name?: string;
+    }[];
   }> {
     const id = String(productId ?? "");
     if (!PRODUCT.test(id)) throw new Error("reaction_invalid_pack");
@@ -163,6 +185,7 @@ export function createReactionEmojiPacks(runtime: Runtime) {
       const data = await response.json();
       meta = {
         ids: packEmojiIds(data),
+        names: packEmojiNames(data),
         version: data?.version === undefined
           ? undefined
           : emojiVersion(data.version),
@@ -171,10 +194,12 @@ export function createReactionEmojiPacks(runtime: Runtime) {
       metas.set(id, meta);
     }
     const version = meta.version ?? versions.get(id) ?? 1;
-    const emojis = meta.ids.map((emoji) => ({
+    const { ids, names } = meta;
+    const emojis = ids.map((emoji) => ({
       key: `${id}_${emoji}`,
       resourceType: 1,
       version,
+      ...(names[emoji] ? { name: names[emoji] } : {}),
     }));
     // The message image loader accepts at most 100 emoji per message. Packs
     // can be larger, so submit every image in bounded batches.

@@ -4,6 +4,7 @@ import type { Client } from "@evex/linejs";
 import {
   guardTextSession,
   isDefiniteSendRejection,
+  sendText,
   sendTextSafely,
 } from "../src/message_send.ts";
 
@@ -189,4 +190,51 @@ Deno.test("session fetch gate survives a concurrent download wrapper and its res
     "session_changed",
   );
   assertEquals(calls, 2);
+});
+
+Deno.test("emoji positions are sent inside the encrypted body only", async () => {
+  const bodies: unknown[] = [];
+  const sent: string[] = [];
+  const replace = '{"sticon":{"resources":[]}}';
+  const client = {
+    base: {
+      getReqseq: () => Promise.resolve(1),
+      e2ee: {
+        encryptE2EEMessage: (_to: string, body: unknown) => {
+          bodies.push(body);
+          return Promise.resolve([]);
+        },
+      },
+      talk: { protocolType: 4, requestPath: "/S4" },
+      request: {
+        request: (value: unknown) => {
+          sent.push(JSON.stringify(value));
+          return sent.length === 1
+            ? Promise.reject(
+              new InternalError("RequestError", "fixture", {
+                code: "E2EE_RETRY_ENCRYPT",
+              }),
+            )
+            : Promise.resolve({ id: "42" });
+        },
+      },
+    },
+  } as unknown as Client;
+  const result = await sendText(
+    client,
+    {
+      chatMid: "u-friend",
+      text: "(happy Moon)",
+      contentMetadata: { REPLACE: replace, STICON_OWNERSHIP: '["pack"]' },
+    },
+    () => {},
+    () => {},
+  );
+  assertEquals(result.state, "succeeded");
+  assertEquals(bodies, [{
+    text: "(happy Moon)",
+    REPLACE: { sticon: { resources: [] } },
+  }]);
+  assertEquals(sent.map((value) => value.includes("REPLACE")), [true, false]);
+  assertEquals(sent.every((value) => value.includes("STICON_OWNERSHIP")), true);
 });

@@ -593,13 +593,6 @@ pub fn build_shell_page() -> ShellWidgets {
         placeholder.set_visible(buffer.char_count() == 0);
     });
     let composer_emoji = composer_icon("line-composer-emoji-symbolic");
-    let weak = composer.downgrade();
-    composer_emoji.connect_clicked(move |_| {
-        if let Some(composer) = weak.upgrade() {
-            composer.grab_focus();
-            composer.emit_insert_emoji();
-        }
-    });
     let attach_btn = composer_icon("line-composer-attachment-symbolic");
     let poll_create_btn = composer_icon("line-composer-poll-symbolic");
     poll_create_btn.set_sensitive(false);

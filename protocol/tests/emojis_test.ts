@@ -1,5 +1,9 @@
-import { assert, assertEquals } from "@std/assert";
-import { createEmojiService, lineEmojis } from "../src/emojis.ts";
+import { assert, assertEquals, assertThrows } from "@std/assert";
+import {
+  createEmojiService,
+  emojiMetadata,
+  lineEmojis,
+} from "../src/emojis.ts";
 
 const product = "5ac1bfd5040ab15980c9b435";
 const key = `${product}_001`;
@@ -136,4 +140,39 @@ Deno.test("背景取得を4件に制限し、取得失敗の連続再試行を�
   } finally {
     await Deno.remove(directory, { recursive: true });
   }
+});
+
+Deno.test("picked emoji become LINE metadata that reads back the same", () => {
+  const key = "670e0cce840a8236ddd4ee4c_128";
+  const text = "Hi 👋 (happy Moon)!";
+  const picked = [{ start: 5, end: 17, key, version: 3, resourceType: 1 }];
+  const { emojis, contentMetadata } = emojiMetadata(text, picked);
+  assertEquals(emojis, [{ start: 5, end: 17, key }]);
+  assertEquals(JSON.parse(contentMetadata.REPLACE), {
+    sticon: {
+      resources: [{
+        // LINE counts UTF-16 units, and the wave takes two.
+        S: 6,
+        E: 18,
+        productId: "670e0cce840a8236ddd4ee4c",
+        sticonId: "128",
+        version: 3,
+        resourceType: "STATIC",
+      }],
+    },
+  });
+  assertEquals(
+    contentMetadata.STICON_OWNERSHIP,
+    '["670e0cce840a8236ddd4ee4c"]',
+  );
+  assertEquals(lineEmojis(text, contentMetadata), emojis);
+  assertEquals(emojiMetadata(text, []).contentMetadata, {});
+  for (
+    const bad of [
+      [{ ...picked[0], end: 99 }],
+      [{ ...picked[0], key: "../x" }],
+      [picked[0], picked[0]],
+      "nope",
+    ]
+  ) assertThrows(() => emojiMetadata(text, bad), Error, "invalid_emojis");
 });

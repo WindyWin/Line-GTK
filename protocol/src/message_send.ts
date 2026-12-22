@@ -256,10 +256,15 @@ export function sendText(
     check,
     sending,
     prepare: async (encrypted) => {
+      // Emoji positions describe the text, so they travel inside the encrypted
+      // body and must not also be sent in the clear.
+      const { REPLACE, ...openMetadata } = payload.contentMetadata;
       const chunks = encrypted
         ? await base.e2ee.encryptE2EEMessage(
           payload.chatMid,
-          payload.text,
+          REPLACE
+            ? { text: payload.text, REPLACE: JSON.parse(REPLACE) }
+            : payload.text,
           "NONE",
         )
         : undefined;
@@ -274,7 +279,7 @@ export function sendText(
           contentType: "NONE",
           contentMetadata: encrypted
             ? {
-              ...payload.contentMetadata,
+              ...openMetadata,
               e2eeVersion: "2",
               contentType: "0",
               e2eeMark: "2",

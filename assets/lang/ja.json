@@ -68,6 +68,7 @@
   "reaction_list_title": "リアクション（{n}）",
   "reaction_remove": "リアクションを取り消す",
   "reaction_line_emoji": "LINE絵文字",
+  "emoji_standard": "標準の絵文字",
   "reaction_recent_tab": "最近使った絵文字",
   "reaction_pack_loading": "絵文字を読み込み中…",
   "reaction_pack_failed": "この絵文字セットを読み込めませんでした。",

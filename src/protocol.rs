@@ -240,6 +240,16 @@ pub struct MessageReaction {
     pub version: Option<i64>,
 }
 
+/// A LINE emoji picked for a message being written.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EmojiChoice {
+    pub key: String,
+    /// Alt text LINE shows where the picture is unavailable.
+    pub name: String,
+    pub resource_type: i64,
+    pub version: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Mention {
     pub start: usize,
@@ -248,6 +258,23 @@ pub struct Mention {
     pub mid: String,
     #[serde(default)]
     pub all: bool,
+    /// Set on the spans of a draft that are a LINE emoji instead of a mention,
+    /// so drafts and queued messages keep both. Split before sending or showing.
+    #[serde(skip)]
+    pub emoji: Option<EmojiChoice>,
+}
+
+/// Separates the mentions of an outgoing message from its LINE emoji.
+pub fn split_spans(spans: &[Mention]) -> (Vec<Mention>, Vec<LineEmoji>) {
+    let mentions = spans.iter().filter(|s| s.emoji.is_none()).cloned();
+    let emojis = spans.iter().filter_map(|span| {
+        Some(LineEmoji {
+            start: span.start,
+            end: span.end,
+            key: span.emoji.as_ref()?.key.clone(),
+        })
+    });
+    (mentions.collect(), emojis.collect())
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]

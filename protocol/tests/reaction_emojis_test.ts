@@ -4,6 +4,7 @@ import {
   createReactionEmojiPacks,
   ownedPacks,
   packEmojiIds,
+  packEmojiNames,
 } from "../src/reaction_emojis.ts";
 
 type Json = Record<string, unknown>;
@@ -102,6 +103,13 @@ Deno.test("パックの絵文字IDはLINEの並び順で読み、不正な値を
     "002",
   ]);
   assertEquals(packEmojiIds(null), []);
+  assertEquals(
+    packEmojiNames({
+      altTexts: { "001": "(happy) Moon", "x": "no", "002": 3 },
+    }),
+    { "001": "happy  Moon" },
+  );
+  assertEquals(packEmojiNames(null), {});
   assertEquals(
     packEmojiIds({ orders: Array(500).fill("1").map((_, i) => String(i)) })
       .length,

@@ -1270,6 +1270,11 @@ fn begin_optimistic_send(state: &AppState, req_id: u64, chat_mid: &str, mut msg:
     let placeholder_id = format!("pending-{req_id}");
     msg.id = placeholder_id.clone();
     msg.mine = true;
+    // A failed send gives the draft back with its emoji; the bubble shows them.
+    let spans = msg.mentions.clone();
+    if spans.iter().any(|span| span.emoji.is_some()) {
+        (msg.mentions, msg.emojis) = crate::protocol::split_spans(&spans);
+    }
     if msg.created_time <= 0 {
         msg.created_time = now_ms();
     }
@@ -1291,17 +1296,17 @@ fn begin_optimistic_send(state: &AppState, req_id: u64, chat_mid: &str, mut msg:
             generation: state.sidecar.session_generation(),
             chat_mid: chat_mid.into(),
             placeholder_id,
-            mention_draft: (!msg.mentions.is_empty()).then(|| mentions::MentionDraft {
+            mention_draft: (!spans.is_empty()).then(|| mentions::MentionDraft {
                 account: state.self_mid.borrow().clone(),
                 chat_mid: chat_mid.into(),
                 text: msg.text.clone(),
-                mentions: msg.mentions.clone(),
+                mentions: spans.clone(),
             }),
             reply_draft: msg.reply_to.clone().map(|quote| replies::ReplyDraft {
                 account: state.self_mid.borrow().clone(),
                 chat_mid: chat_mid.into(),
                 text: msg.text.clone(),
-                mentions: msg.mentions.clone(),
+                mentions: spans.clone(),
                 quote,
             }),
         },

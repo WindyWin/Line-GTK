@@ -49,6 +49,54 @@ export function lineEmojis(
   }
 }
 
+/** Builds the metadata LINE needs to draw picked emoji over their alt text. */
+export function emojiMetadata(
+  text: string,
+  input: unknown,
+): { emojis: LineEmoji[]; contentMetadata: Record<string, string> } {
+  if (input == null) return { emojis: [], contentMetadata: {} };
+  if (!Array.isArray(input) || input.length > 100) {
+    throw new Error("invalid_emojis");
+  }
+  if (!input.length) return { emojis: [], contentMetadata: {} };
+  const chars = [...text];
+  // Character offset to UTF-16 offset.
+  const units = [0];
+  for (const char of chars) units.push(units[units.length - 1] + char.length);
+  let previous = 0;
+  const emojis: LineEmoji[] = [];
+  const resources = input.map((entry) => {
+    const version = Number(entry?.version ?? 1);
+    if (
+      !entry || !Number.isSafeInteger(entry.start) ||
+      !Number.isSafeInteger(entry.end) || entry.start < previous ||
+      entry.end <= entry.start || entry.end > chars.length ||
+      typeof entry.key !== "string" || !KEY.test(entry.key) ||
+      !Number.isSafeInteger(version) || version < 1
+    ) throw new Error("invalid_emojis");
+    previous = entry.end;
+    emojis.push({ start: entry.start, end: entry.end, key: entry.key });
+    const [productId, sticonId] = entry.key.split("_");
+    return {
+      S: units[entry.start],
+      E: units[entry.end],
+      productId,
+      sticonId,
+      version,
+      resourceType: entry.resourceType === 2 ? "ANIMATION" : "STATIC",
+    };
+  });
+  return {
+    emojis,
+    contentMetadata: {
+      REPLACE: JSON.stringify({ sticon: { resources } }),
+      STICON_OWNERSHIP: JSON.stringify([
+        ...new Set(resources.map((resource) => resource.productId)),
+      ]),
+    },
+  };
+}
+
 function validPng(bytes: Uint8Array): boolean {
   if (
     bytes.length < 24 || bytes.length > MAX_BYTES ||

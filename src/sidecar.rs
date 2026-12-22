@@ -440,7 +440,26 @@ impl Sidecar {
         reply_to: Option<&str>,
         mentions: &[crate::protocol::Mention],
     ) -> Result<u64> {
+        // LINE emoji past the protocol limit stay as their alt text.
+        let emojis: Vec<_> = mentions
+            .iter()
+            .filter_map(|span| {
+                let emoji = span.emoji.as_ref()?;
+                Some(json!({
+                    "start": span.start,
+                    "end": span.end,
+                    "key": emoji.key,
+                    "resourceType": emoji.resource_type,
+                    "version": emoji.version,
+                }))
+            })
+            .take(100)
+            .collect();
+        let (mentions, _) = crate::protocol::split_spans(mentions);
         let mut params = json!({ "chatMid": chat_mid, "text": text, "mentions": mentions });
+        if !emojis.is_empty() {
+            params["emojis"] = json!(emojis);
+        }
         if let Some(message_id) = reply_to {
             params["replyToMessageId"] = json!(message_id);
         }

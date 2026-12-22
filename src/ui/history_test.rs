@@ -1714,3 +1714,160 @@ fn fixture_own_profile_edit_from_another_device_applies() {
     state.window.destroy();
     let _ = state.sidecar.request("fixture_exit", None);
 }
+
+#[test]
+#[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
+fn fixture_composer_line_emoji() {
+    const PACK: &str = "5ac1bfd5040ab15980c9b435";
+    let (state, root) = fixture_state("composer-emoji");
+    let chat = |mid: &str| -> ChatInfo {
+        serde_json::from_value(serde_json::json!({
+            "mid": mid, "name": "Weekend plans", "kind": "dm", "unread": 0,
+        }))
+        .unwrap()
+    };
+    let (first, second) = (chat("u-first"), chat("u-second"));
+    state.stack.set_visible_child_name("shell");
+    *state.session_ready.borrow_mut() = true;
+    state
+        .chats
+        .borrow_mut()
+        .extend([first.clone(), second.clone()]);
+    open_chat(&state, &first);
+    set_msg_state(&state, "list", None);
+    let mut incoming = message(1);
+    incoming.text = "Đỡ tốn token hẳn".into();
+    let reaction = |from: &str, kind: &str| crate::protocol::MessageReaction {
+        from: from.into(),
+        at: 0,
+        kind: kind.into(),
+        emoji: None,
+        resource_type: None,
+        version: None,
+    };
+    incoming.reactions = vec![reaction("u-fixture", "FUN"), reaction("u-friend", "LOVE")];
+    append_message(&state, &incoming, false);
+    state.window.set_default_size(940, 650);
+    state.window.present();
+    settle();
+
+    state.composer.set_text("Hi 👋  there");
+    state.composer.set_position(5);
+    state.composer_emoji.emit_clicked();
+    settle();
+    let picker = find(state.composer_emoji.upcast_ref(), &|w| {
+        w.has_css_class("line-reaction-picker")
+    })
+    .unwrap()
+    .downcast::<gtk::Popover>()
+    .unwrap();
+    assert!(picker.is_mapped());
+    reactions::packs_response(
+        &state,
+        "u-fixture",
+        true,
+        &serde_json::json!({"packs": [{"id": PACK, "name": "Moon"}]}),
+    );
+    for (id, color) in [("001", [250, 200, 40, 255]), ("002", [60, 160, 250, 255])] {
+        let path = root.join(format!("{id}.png"));
+        image::RgbaImage::from_pixel(60, 60, image::Rgba(color))
+            .save(&path)
+            .unwrap();
+        emojis::ready(
+            &state,
+            format!("{PACK}_{id}"),
+            path.to_string_lossy().into_owned(),
+        );
+    }
+    find(picker.upcast_ref(), &|w| {
+        w.tooltip_text().as_deref() == Some("Moon")
+    })
+    .unwrap()
+    .downcast::<gtk::Button>()
+    .unwrap()
+    .emit_clicked();
+    reactions::pack_response(
+        &state,
+        "u-fixture",
+        PACK,
+        true,
+        &serde_json::json!({"emojis": [
+            {"key": format!("{PACK}_001"), "resourceType": 1, "version": 3, "name": "happy Moon"},
+            {"key": format!("{PACK}_002"), "resourceType": 1, "version": 3, "name": "sad Moon"},
+        ]}),
+    );
+    let pick = |name: &str| {
+        find(picker.upcast_ref(), &|w| {
+            w.tooltip_text().as_deref() == Some(name)
+        })
+        .unwrap()
+        .downcast::<gtk::Button>()
+        .unwrap()
+        .emit_clicked()
+    };
+    pick("happy Moon");
+    pick("sad Moon");
+    settle();
+    assert!(picker.is_mapped(), "several emoji can be picked in a row");
+    screenshot(&state.window, &root.join("composer-emoji.png"));
+    picker.popdown();
+    settle();
+
+    let sent = || {
+        let (text, spans) = mentions::outgoing(&state);
+        let (_, emojis) = crate::protocol::split_spans(&spans);
+        let keys: Vec<String> = emojis.iter().map(|e| e.key[25..].to_string()).collect();
+        (text, keys)
+    };
+    let draft = (
+        "Hi 👋 (happy Moon)(sad Moon) there".to_string(),
+        vec!["001".to_string(), "002".to_string()],
+    );
+    assert_eq!(sent(), draft);
+    // The draft survives a visit to another chat, pictures and caret included.
+    let caret = state.composer.position();
+    open_chat(&state, &second);
+    assert!(state.composer.text().is_empty());
+    open_chat(&state, &first);
+    assert_eq!(sent(), draft);
+    assert_eq!(state.composer.position(), caret);
+    // Deleting the first of two neighbours keeps the right one.
+    let buffer = state.composer.buffer();
+    buffer.delete(&mut buffer.iter_at_offset(5), &mut buffer.iter_at_offset(6));
+    assert_eq!(sent().1, ["002"]);
+    // A failed send gives the draft back with its pictures.
+    let (text, spans) = mentions::outgoing(&state);
+    state.composer.set_text("");
+    mentions::restore_failed(
+        &state,
+        &mentions::MentionDraft {
+            account: state.self_mid.borrow().clone(),
+            chat_mid: first.mid.clone(),
+            text: text.clone(),
+            mentions: spans,
+        },
+    );
+    assert_eq!(state.composer.text(), "Hi 👋 \u{fffc} there");
+    assert_eq!(sent().0, text);
+
+    set_msg_state(&state, "list", None);
+    append_message(&state, &incoming, false);
+    let shell = find(state.window.upcast_ref(), &|w| {
+        w.has_css_class("line-shell")
+    })
+    .unwrap();
+    for (scheme, name) in [
+        (libadwaita::ColorScheme::ForceDark, "dark"),
+        (libadwaita::ColorScheme::ForceLight, "light"),
+    ] {
+        libadwaita::StyleManager::default().set_color_scheme(scheme);
+        settle();
+        // Switching the scheme recomputes this from the configured wallpaper.
+        shell.add_css_class("line-wallpaper-active");
+        settle();
+        screenshot(&state.window, &root.join(format!("reaction-{name}.png")));
+    }
+    state.window.destroy();
+    let _ = state.sidecar.request("fixture_exit", None);
+    println!("Composer emoji screenshots are in {}", root.display());
+}

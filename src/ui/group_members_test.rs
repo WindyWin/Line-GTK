@@ -343,6 +343,7 @@ fn group_settings_picker_refresh_failure_and_stale_responses() {
             end: 11,
             mid: "u-member".into(),
             all: false,
+            emoji: None,
         }],
     );
     quick_action(&person_at(&roster.members, 2))

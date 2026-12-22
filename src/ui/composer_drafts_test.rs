@@ -185,6 +185,7 @@ fn fixture_conversation_drafts_restore_text_photos_mentions_and_replies() {
         end: 14,
         mid: "u-friend".into(),
         all: false,
+        emoji: None,
     }];
     mentions::restore_composer(&state, text, 6, &spans);
     *state.reply_target.borrow_mut() = Some(replies::ReplyTarget {

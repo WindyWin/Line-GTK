@@ -302,12 +302,13 @@ fn flush(state: &AppState) {
 }
 
 fn placeholder(item: &Queued) -> MessageInfo {
+    let (mentions, emojis) = crate::protocol::split_spans(&item.mentions);
     MessageInfo {
         unsent_retained: false,
         unsent_owner: None,
         chat_event: None,
-        emojis: Vec::new(),
-        mentions: item.mentions.clone(),
+        emojis,
+        mentions,
         reactions: Vec::new(),
         id: item.placeholder_id.clone(),
         text: item.text.clone(),
@@ -489,6 +490,7 @@ mod tests {
             end: 1,
             mid: "u2".into(),
             all: false,
+            emoji: None,
         }];
         let (reply, mention) = drafts(&item);
         assert!(reply.is_none());

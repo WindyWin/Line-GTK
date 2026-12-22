@@ -1,5 +1,8 @@
 use super::*;
-use crate::protocol::Mention;
+use crate::protocol::{EmojiChoice, Mention};
+
+/// What GTK reports in place of a picture inside the text.
+const OBJECT: char = '\u{fffc}';
 
 #[derive(Clone, PartialEq, Eq, serde::Deserialize)]
 struct Member {
@@ -76,6 +79,9 @@ pub(super) struct MentionState {
     picker: Option<PickerUi>,
     query: Option<(usize, String)>,
     avatars: HashMap<String, gtk::Picture>,
+    /// Every LINE emoji put in the composer. Its picture in the text buffer is
+    /// what identifies it, so the buffer stays the only record of the draft.
+    emojis: Vec<(gdk::Texture, EmojiChoice)>,
 }
 
 #[derive(Debug, Clone)]
@@ -159,9 +165,8 @@ pub(super) fn suggestions_yield(state: &AppState) -> bool {
     {
         return true;
     }
-    let buffer = state.composer.buffer();
-    let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
-    let cursor = buffer.cursor_position().max(0) as usize;
+    let text = state.composer.text();
+    let cursor = state.composer.position().max(0) as usize;
     query(text.as_str(), cursor, &data.spans).is_some()
 }
 
@@ -184,15 +189,143 @@ pub(super) fn reset(state: &AppState) {
     }
 }
 
+fn place_picture(buffer: &gtk::TextBuffer, iter: &mut gtk::TextIter, texture: &gdk::Texture) {
+    // Undo records text only and would bring a removed picture back as an
+    // unknown character, so the undo history starts over here.
+    buffer.begin_irreversible_action();
+    buffer.insert_paintable(iter, texture);
+    buffer.end_irreversible_action();
+}
+
+/// Marks the mentions of a restored draft and turns its LINE emoji, given as
+/// alt text or as an object character, back into pictures.
 pub(super) fn restore(state: &AppState, spans: &[Mention]) {
+    let (mut emojis, mut mentions): (Vec<Mention>, Vec<Mention>) =
+        spans.iter().cloned().partition(|span| span.emoji.is_some());
+    emojis.sort_by_key(|span| span.start);
+    let replacing = std::mem::replace(&mut state.mentions.borrow_mut().replacing, true);
+    let buffer = state.composer.buffer();
+    // Last first, so the earlier offsets stay valid.
+    for span in emojis.iter().rev() {
+        if span.end <= span.start || span.end > buffer.char_count() as usize {
+            continue;
+        }
+        let mut start = buffer.iter_at_offset(span.start as i32);
+        if start.paintable().is_some() {
+            continue;
+        }
+        let texture = state
+            .mentions
+            .borrow()
+            .emojis
+            .iter()
+            .find(|(_, known)| Some(&known.key) == span.emoji.as_ref().map(|e| &e.key))
+            .map(|(texture, _)| texture.clone());
+        let Some(texture) = texture else {
+            continue;
+        };
+        let mut end = buffer.iter_at_offset(span.end as i32);
+        buffer.delete(&mut start, &mut end);
+        place_picture(&buffer, &mut start, &texture);
+        mentions = spans_after_edit(&mentions, span.start, span.end, span.start + 1);
+    }
     let mut data = state.mentions.borrow_mut();
     data.text = state.composer.text().to_string();
-    data.spans = spans.to_vec();
+    data.spans = mentions;
+    data.replacing = replacing;
     style_composer(&state.composer, &data.spans);
 }
 
+fn emoji_spans(state: &AppState) -> Vec<Mention> {
+    let data = state.mentions.borrow();
+    state
+        .composer
+        .text()
+        .chars()
+        .enumerate()
+        .filter(|(_, ch)| *ch == OBJECT)
+        .filter_map(|(start, _)| {
+            let picture = state
+                .composer
+                .buffer()
+                .iter_at_offset(start as i32)
+                .paintable()?;
+            let (_, emoji) = data
+                .emojis
+                .iter()
+                .find(|(texture, _)| *texture.upcast_ref::<gdk::Paintable>() == picture)?;
+            Some(Mention {
+                start,
+                end: start + 1,
+                mid: String::new(),
+                all: false,
+                emoji: Some(emoji.clone()),
+            })
+        })
+        .collect()
+}
+
+/// Puts a LINE emoji at the caret, replacing any selected text.
+pub(super) fn insert_emoji(state: &AppState, choice: EmojiChoice, texture: &gdk::Texture) {
+    let texture = {
+        let mut data = state.mentions.borrow_mut();
+        match data.emojis.iter().position(|(_, e)| e.key == choice.key) {
+            Some(index) => {
+                data.emojis[index].1 = choice;
+                data.emojis[index].0.clone()
+            }
+            None => {
+                data.emojis.push((texture.clone(), choice));
+                texture.clone()
+            }
+        }
+    };
+    let buffer = state.composer.buffer();
+    buffer.delete_selection(true, true);
+    let mut iter = buffer.iter_at_mark(&buffer.get_insert());
+    place_picture(&buffer, &mut iter, &texture);
+}
+
+/// Mentions and LINE emoji in the composer, in text order.
 pub(super) fn snapshot(state: &AppState) -> Vec<Mention> {
-    state.mentions.borrow().spans.clone()
+    let mut spans = state.mentions.borrow().spans.clone();
+    spans.extend(emoji_spans(state));
+    spans.sort_by_key(|span| span.start);
+    spans
+}
+
+/// Writes LINE emoji as "(name)", the text LINE keeps behind the picture.
+fn expand(text: &str, spans: &[Mention]) -> (String, Vec<Mention>) {
+    let mut expanded = String::new();
+    let mut length = 0;
+    let mut offsets = Vec::new();
+    for (index, ch) in text.chars().enumerate() {
+        offsets.push(length);
+        let emoji = spans
+            .iter()
+            .find(|span| span.start == index)
+            .and_then(|span| span.emoji.as_ref());
+        if let Some(emoji) = emoji {
+            let alt = format!("({})", emoji.name);
+            length += alt.chars().count();
+            expanded.push_str(&alt);
+        } else if ch != OBJECT {
+            expanded.push(ch);
+            length += 1;
+        }
+    }
+    offsets.push(length);
+    let spans = spans
+        .iter()
+        .filter_map(|span| {
+            Some(Mention {
+                start: *offsets.get(span.start)?,
+                end: *offsets.get(span.end)?,
+                ..span.clone()
+            })
+        })
+        .collect();
+    (expanded, spans)
 }
 
 pub(super) fn restore_composer(state: &AppState, text: &str, cursor: i32, spans: &[Mention]) {
@@ -201,8 +334,8 @@ pub(super) fn restore_composer(state: &AppState, text: &str, cursor: i32, spans:
     // until the entire conversation's draft has been installed.
     state.mentions.borrow_mut().replacing = true;
     state.composer.set_text(text);
-    state.composer.set_position(cursor);
     restore(state, spans);
+    state.composer.set_position(cursor);
     state.mentions.borrow_mut().replacing = false;
 }
 
@@ -228,10 +361,7 @@ pub(super) fn outgoing(state: &AppState) -> (String, Vec<Mention>) {
     let text = raw.trim().to_string();
     let leading = raw.chars().count() - raw.trim_start().chars().count();
     let end = leading + text.chars().count();
-    let spans = state
-        .mentions
-        .borrow()
-        .spans
+    let spans: Vec<Mention> = snapshot(state)
         .iter()
         .filter_map(|span| {
             if span.start < leading || span.end > end {
@@ -244,7 +374,7 @@ pub(super) fn outgoing(state: &AppState) -> (String, Vec<Mention>) {
             })
         })
         .collect();
-    (text, spans)
+    expand(&text, &spans)
 }
 
 fn request_members(state: &AppState) {
@@ -592,10 +722,15 @@ fn replace_with_mention(
         end: start + label.chars().count(),
         mid: member.mid,
         all: member.all,
+        emoji: None,
     });
     spans.sort_by_key(|span| span.start);
     state.mentions.borrow_mut().replacing = true;
-    state.composer.set_text(&updated);
+    // Edit only the mention, which keeps LINE emoji elsewhere in the text.
+    let buffer = state.composer.buffer();
+    let mut from = buffer.iter_at_offset(range.start as i32);
+    buffer.delete(&mut from, &mut buffer.iter_at_offset(range.end as i32));
+    buffer.insert(&mut from, &inserted);
     state.composer.set_position(new_end as i32);
     {
         let mut data = state.mentions.borrow_mut();
@@ -1086,6 +1221,7 @@ mod tests {
             end: 6,
             mid: String::new(),
             all: true,
+            emoji: None,
         };
         let shifted = edited_spans("😀 @all", "hi 😀 @all", std::slice::from_ref(&all));
         assert_eq!(
@@ -1111,8 +1247,33 @@ mod tests {
             end,
             mid: "u-person".into(),
             all: false,
+            emoji: None,
         }
     }
+    #[test]
+    fn emoji_are_sent_as_their_name_and_move_later_mentions() {
+        let emoji = Mention {
+            start: 2,
+            end: 3,
+            mid: String::new(),
+            all: false,
+            emoji: Some(EmojiChoice {
+                key: "5ac1bfd5040ab15980c9b435_001".into(),
+                name: "happy Moon".into(),
+                resource_type: 1,
+                version: 3,
+            }),
+        };
+        // The last object character has no emoji behind it and is dropped.
+        let (text, spans) = expand("👋 \u{fffc} @Amy\u{fffc}", &[emoji, mention(4, 8)]);
+        assert_eq!(text, "👋 (happy Moon) @Amy");
+        assert_eq!((spans[0].start, spans[0].end), (2, 14));
+        assert_eq!(spans[1], mention(15, 19));
+        let (mentions, emojis) = crate::protocol::split_spans(&spans);
+        assert_eq!(mentions, [mention(15, 19)]);
+        assert_eq!((emojis[0].start, emojis[0].end), (2, 14));
+    }
+
     #[test]
     fn edits_preserve_identity_only_outside_mention() {
         let spans = vec![mention(2, 6)];
@@ -1143,12 +1304,14 @@ mod tests {
                 end: 12,
                 mid: String::new(),
                 all: true,
+                emoji: None,
             },
             Mention {
                 start: 13,
                 end: 16,
                 mid: "c-group".into(),
                 all: false,
+                emoji: None,
             },
         ];
         assert_eq!(mention_at(&spans, 2), Some("u-person"));

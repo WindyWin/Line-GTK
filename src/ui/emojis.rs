@@ -351,6 +351,7 @@ mod tests {
             end: 27,
             mid: "u-person".into(),
             all: false,
+            emoji: None,
         }];
         let links = link_policy::link_spans(text);
         assert_eq!(links.len(), 1);

@@ -335,6 +335,7 @@ fn fixture_membership_change_drops_cached_members() {
                 end: 8,
                 mid: "u-mina".into(),
                 all: false,
+                emoji: None,
             }],
         );
         conversation_settings::update_count(&state, "c-group", 3);

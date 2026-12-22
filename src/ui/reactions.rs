@@ -1,5 +1,5 @@
 use super::*;
-use crate::protocol::MessageReaction;
+use crate::protocol::{EmojiChoice, MessageReaction};
 
 /// LINE's standard reactions: name, icon file in `assets/reactions`, label key.
 const PREDEFINED: [(&str, &str, &str); 6] = [
@@ -19,8 +19,15 @@ struct Slot {
     anchor: glib::WeakRef<gtk::Box>,
 }
 
+/// What a chosen emoji is for.
+#[derive(Clone, PartialEq)]
+enum Target {
+    Message(String),
+    Composer,
+}
+
 struct Picker {
-    message_id: String,
+    target: Target,
     grid: glib::WeakRef<gtk::FlowBox>,
     tabs: glib::WeakRef<gtk::Box>,
 }
@@ -43,6 +50,8 @@ pub(super) struct ReactionUi {
     packs_loading: bool,
     pack_emojis: HashMap<String, Vec<(String, i64, i64)>>,
     loading_packs: HashSet<String>,
+    /// Alt text by emoji key, known once the emoji's pack has loaded.
+    names: HashMap<String, String>,
     /// Empty means the recently seen emoji; otherwise a pack's product id.
     selected_tab: String,
     picker_images: HashMap<String, Vec<glib::WeakRef<gtk::Image>>>,
@@ -464,7 +473,11 @@ pub(super) fn apply(
 pub(super) fn forget(state: &AppState, id: &str) {
     let mut ui = state.reactions.borrow_mut();
     ui.slots.remove(id);
-    if ui.picker.as_ref().is_some_and(|p| p.message_id == id) {
+    if ui
+        .picker
+        .as_ref()
+        .is_some_and(|p| p.target == Target::Message(id.to_string()))
+    {
         ui.picker = None;
     }
 }
@@ -478,6 +491,7 @@ pub(super) fn clear(state: &AppState) {
     ui.packs_loaded = false;
     ui.pack_emojis.clear();
     ui.loading_packs.clear();
+    ui.names.clear();
     ui.selected_tab.clear();
 }
 
@@ -662,7 +676,7 @@ pub(super) fn recent_response(
     refill_picker(state);
 }
 
-fn popover_for(anchor: &gtk::Box, css: &str) -> gtk::Popover {
+fn popover_for(anchor: &impl IsA<gtk::Widget>, css: &str) -> gtk::Popover {
     let popover = gtk::Popover::builder()
         .css_classes([css])
         .position(gtk::PositionType::Top)
@@ -751,6 +765,35 @@ fn open_picker(state: &AppState, id: &str) {
     }
     root.append(&row);
     root.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    let (tabs, grid) = emoji_browser(&root);
+    if current.is_some() {
+        let remove = gtk::Button::builder()
+            .label(crate::i18n::t("reaction_remove"))
+            .css_classes(["flat"])
+            .build();
+        let s = state.clone();
+        let id = id.to_string();
+        let weak = popover.downgrade();
+        remove.connect_clicked(move |_| {
+            if let Some(popover) = weak.upgrade() {
+                popover.popdown();
+            }
+            send(&s, &id, None);
+        });
+        root.append(&remove);
+    }
+    popover.set_child(Some(&root));
+    show_picker(
+        state,
+        &popover,
+        Target::Message(id.to_string()),
+        &tabs,
+        &grid,
+    );
+}
+
+/// Pack tabs and emoji grid shared by the reaction and composer pickers.
+fn emoji_browser(root: &gtk::Box) -> (gtk::Box, gtk::FlowBox) {
     root.append(
         &gtk::Label::builder()
             .label(crate::i18n::t("reaction_line_emoji"))
@@ -783,37 +826,25 @@ fn open_picker(state: &AppState, id: &str) {
         .child(&grid)
         .build();
     root.append(&scroll);
-    if current.is_some() {
-        let remove = gtk::Button::builder()
-            .label(crate::i18n::t("reaction_remove"))
-            .css_classes(["flat"])
-            .build();
-        let s = state.clone();
-        let id = id.to_string();
-        let weak = popover.downgrade();
-        remove.connect_clicked(move |_| {
-            if let Some(popover) = weak.upgrade() {
-                popover.popdown();
-            }
-            send(&s, &id, None);
-        });
-        root.append(&remove);
-    }
-    popover.set_child(Some(&root));
+    (tabs, grid)
+}
+
+fn show_picker(
+    state: &AppState,
+    popover: &gtk::Popover,
+    target: Target,
+    tabs: &gtk::Box,
+    grid: &gtk::FlowBox,
+) {
     state.reactions.borrow_mut().picker = Some(Picker {
-        message_id: id.to_string(),
+        target: target.clone(),
         grid: grid.downgrade(),
         tabs: tabs.downgrade(),
     });
     let s = state.clone();
-    let picker_id = id.to_string();
     popover.connect_closed(move |_| {
         let mut ui = s.reactions.borrow_mut();
-        if ui
-            .picker
-            .as_ref()
-            .is_some_and(|p| p.message_id == picker_id)
-        {
+        if ui.picker.as_ref().is_some_and(|p| p.target == target) {
             ui.picker = None;
             ui.picker_images.clear();
         }
@@ -827,6 +858,70 @@ fn open_picker(state: &AppState, id: &str) {
         request_pack(state, &selected);
     }
     popover.popup();
+}
+
+/// LINE emoji for the message being written, with GTK's own emoji one click away.
+fn open_composer_picker(state: &AppState) {
+    if state.current_chat.borrow().is_none() {
+        return;
+    }
+    let popover = popover_for(&state.composer_emoji, "line-reaction-picker");
+    let root = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
+        .margin_top(4)
+        .margin_bottom(4)
+        .margin_start(4)
+        .margin_end(4)
+        .build();
+    let (tabs, grid) = emoji_browser(&root);
+    let standard = gtk::Button::builder()
+        .label(crate::i18n::t("emoji_standard"))
+        .css_classes(["flat"])
+        .build();
+    let weak = popover.downgrade();
+    let composer = state.composer.clone();
+    standard.connect_clicked(move |_| {
+        if let Some(popover) = weak.upgrade() {
+            popover.popdown();
+        }
+        let composer = composer.clone();
+        glib::idle_add_local_once(move || {
+            composer.grab_focus();
+            composer.emit_insert_emoji();
+        });
+    });
+    root.append(&standard);
+    popover.set_child(Some(&root));
+    let composer = state.composer.clone();
+    popover.connect_closed(move |_| {
+        composer.grab_focus();
+    });
+    show_picker(state, &popover, Target::Composer, &tabs, &grid);
+}
+
+/// Adds the emoji to the draft. The picker stays open to choose several.
+fn insert_into_composer(state: &AppState, key: &str, resource_type: i64, version: i64) {
+    let Some(texture) = state.emoji_textures.borrow().get(key).cloned() else {
+        return;
+    };
+    let choice = {
+        let ui = state.reactions.borrow();
+        let product = key.split('_').next().unwrap_or_default();
+        // A recent emoji can carry an older version than its pack.
+        let version = ui
+            .pack_emojis
+            .get(product)
+            .and_then(|pack| pack.iter().find(|(known, ..)| known == key))
+            .map_or(version, |(_, _, latest)| *latest);
+        EmojiChoice {
+            key: key.to_string(),
+            name: ui.names.get(key).cloned().unwrap_or("emoji".into()),
+            resource_type,
+            version,
+        }
+    };
+    mentions::insert_emoji(state, choice, &texture);
 }
 
 fn emoji_image(state: &AppState, key: &str, size: i32) -> gtk::Image {
@@ -930,7 +1025,7 @@ fn grid_note(grid: &gtk::FlowBox, key: &str) {
 }
 
 fn refill_picker(state: &AppState) {
-    let (id, grid, items, selected, loading) = {
+    let (target, grid, items, selected, loading) = {
         let ui = state.reactions.borrow();
         let Some(picker) = ui.picker.as_ref() else {
             return;
@@ -940,17 +1035,27 @@ fn refill_picker(state: &AppState) {
         };
         let selected = ui.selected_tab.clone();
         let items = if selected.is_empty() {
-            Some(ui.recent.clone())
+            let mut recent = ui.recent.clone();
+            if picker.target == Target::Composer {
+                // Recent emoji include other people's. LINE only sends owned ones.
+                recent.retain(|(key, ..)| ui.packs.iter().any(|pack| key.starts_with(&pack.id)));
+            }
+            Some(recent)
         } else {
             ui.pack_emojis.get(&selected).cloned()
         };
         let loading = ui.loading_packs.contains(&selected);
-        (picker.message_id.clone(), grid, items, selected, loading)
+        (picker.target.clone(), grid, items, selected, loading)
     };
-    let Some(message) = state.reply_messages.borrow().get(&id).cloned() else {
-        return;
+    let current = match &target {
+        Target::Message(id) => {
+            let Some(message) = state.reply_messages.borrow().get(id).cloned() else {
+                return;
+            };
+            mine(state, &message)
+        }
+        Target::Composer => None,
     };
-    let current = mine(state, &message);
     state.reactions.borrow_mut().picker_images.clear();
     grid.remove_all();
     let Some(items) = items else {
@@ -979,21 +1084,25 @@ fn refill_picker(state: &AppState) {
         let selected = current
             .as_ref()
             .is_some_and(|r| r.kind == EMOJI && r.emoji.as_deref() == Some(key.as_str()));
+        let name = state.reactions.borrow().names.get(&key).cloned();
+        let label = name.unwrap_or_else(|| crate::i18n::t("reaction_line_emoji"));
         let button = gtk::Button::builder()
             .child(&choice_icon(&emoji_image(state, &key, 28), selected))
-            .tooltip_text(crate::i18n::t("reaction_line_emoji"))
+            .tooltip_text(&label)
             .css_classes(["flat", "line-reaction-option"])
             .build();
-        button.update_property(&[gtk::accessible::Property::Label(&crate::i18n::t(
-            "reaction_line_emoji",
-        ))]);
+        button.update_property(&[gtk::accessible::Property::Label(&label)]);
         pressed(&button, selected);
         if selected {
             button.add_css_class("line-reaction-selected");
         }
         let s = state.clone();
-        let id = id.clone();
+        let target = target.clone();
         button.connect_clicked(move |button| {
+            let Target::Message(id) = &target else {
+                insert_into_composer(&s, &key, resource_type, version);
+                return;
+            };
             if let Some(popover) = button
                 .ancestor(gtk::Popover::static_type())
                 .and_downcast::<gtk::Popover>()
@@ -1006,7 +1115,7 @@ fn refill_picker(state: &AppState) {
                 resource_type,
                 version,
             };
-            send(&s, &id, (!selected).then_some(choice));
+            send(&s, id, (!selected).then_some(choice));
         });
         grid.append(&button);
     }
@@ -1140,11 +1249,19 @@ pub(super) fn pack_response(
                 })
             })
             .collect();
-        state
-            .reactions
-            .borrow_mut()
-            .pack_emojis
-            .insert(product.to_string(), emojis);
+        let names = result
+            .get("emojis")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|item| {
+                let key = item.get("key")?.as_str()?;
+                let name = item.get("name")?.as_str()?;
+                Some((key.to_string(), name.to_string()))
+            });
+        let mut ui = state.reactions.borrow_mut();
+        ui.names.extend(names);
+        ui.pack_emojis.insert(product.to_string(), emojis);
     }
     if state.reactions.borrow().selected_tab == product {
         refill_picker(state);
@@ -1295,6 +1412,10 @@ pub(super) fn wire(state: &AppState) {
         }
     });
     state.window.add_action(&list);
+    let s = state.clone();
+    state
+        .composer_emoji
+        .connect_clicked(move |_| open_composer_picker(&s));
 }
 
 #[cfg(test)]

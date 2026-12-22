@@ -3188,6 +3188,7 @@ async function handle(req: Json) {
           params.mentions,
           params.operationId,
           params.notificationReply,
+          params.emojis,
         );
         break;
       case "send_audio":
