@@ -72,6 +72,9 @@ pub struct AppConfig {
     /// Files chosen from the picker or dropped onto the chat wait in the
     /// composer's attachment list for review instead of sending immediately.
     pub queue_selected_attachments: bool,
+    /// A folder chosen in the attachment picker is packed into one `.zip`.
+    /// Off adds the folder's files one by one instead.
+    pub zip_attached_folders: bool,
     /// Desktop notifications show the message text and sticker or photo.
     /// Off shows only who wrote, with a generic line in place of the content.
     pub notification_preview: bool,
@@ -170,6 +173,7 @@ impl Default for AppConfig {
             send_on_enter: true,
             keep_received_unsent: false,
             queue_selected_attachments: false,
+            zip_attached_folders: true,
             notification_preview: true,
             sticker_preview_size: DEFAULT_STICKER_PREVIEW_SIZE,
             sticker_suggestions: true,
@@ -224,6 +228,7 @@ impl Default for AppConfig {
 #[derive(Clone, Copy)]
 pub enum ChatPreference {
     QueueAttachments(bool),
+    ZipFolders(bool),
     NotificationPreview(bool),
     StickerPreviewSize(i32),
 }
@@ -237,11 +242,13 @@ impl AppConfig {
     ) -> std::io::Result<()> {
         let previous = (
             self.queue_selected_attachments,
+            self.zip_attached_folders,
             self.notification_preview,
             self.sticker_preview_size,
         );
         match preference {
             ChatPreference::QueueAttachments(value) => self.queue_selected_attachments = value,
+            ChatPreference::ZipFolders(value) => self.zip_attached_folders = value,
             ChatPreference::NotificationPreview(value) => self.notification_preview = value,
             ChatPreference::StickerPreviewSize(value) => {
                 if !STICKER_PREVIEW_SIZES.contains(&value) {
@@ -256,6 +263,7 @@ impl AppConfig {
         if let Err(error) = self.save_atomic(data_dir) {
             (
                 self.queue_selected_attachments,
+                self.zip_attached_folders,
                 self.notification_preview,
                 self.sticker_preview_size,
             ) = previous;
@@ -889,15 +897,17 @@ mod tests {
         assert_eq!(
             (
                 config.queue_selected_attachments,
+                config.zip_attached_folders,
                 config.notification_preview,
                 config.sticker_preview_size
             ),
-            (false, true, 160)
+            (false, true, true, 160)
         );
         let directory =
             std::env::temp_dir().join(format!("line-gtk-chat-preferences-{}", std::process::id()));
         for preference in [
             ChatPreference::QueueAttachments(true),
+            ChatPreference::ZipFolders(false),
             ChatPreference::NotificationPreview(false),
             ChatPreference::StickerPreviewSize(220),
         ] {
@@ -907,10 +917,11 @@ mod tests {
         assert_eq!(
             (
                 loaded.queue_selected_attachments,
+                loaded.zip_attached_folders,
                 loaded.notification_preview,
                 loaded.sticker_preview_size
             ),
-            (true, false, 220)
+            (true, false, false, 220)
         );
         assert!(!loaded.send_on_enter);
         assert_eq!(loaded.language, "ja");
@@ -934,6 +945,7 @@ mod tests {
         fs::create_dir(directory.join(".settings.json.tmp")).unwrap();
         for preference in [
             ChatPreference::QueueAttachments(true),
+            ChatPreference::ZipFolders(false),
             ChatPreference::NotificationPreview(false),
             ChatPreference::StickerPreviewSize(0),
         ] {
@@ -941,10 +953,11 @@ mod tests {
             assert_eq!(
                 (
                     config.queue_selected_attachments,
+                    config.zip_attached_folders,
                     config.notification_preview,
                     config.sticker_preview_size
                 ),
-                (false, true, 160)
+                (false, true, true, 160)
             );
         }
         fs::remove_dir_all(directory).unwrap();

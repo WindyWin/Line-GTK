@@ -34,6 +34,7 @@ Everything checked below is implemented in the current Line-GTK feature set. The
 - [x] Chat filters, name/preview search, pinning, hiding, blocking, muting, and per-account persistence
 - [x] Read-receipt pause globally or per contact, mark read up to now, and unread sync from other devices
 - [x] Drafts, attachment previews, paste and drag-and-drop, and messages queued while reconnecting
+- [x] Picking several files at once, and attaching a folder as one .zip (right-click the attach button or press Ctrl+Shift+O)
 - [x] "Open With LINE GTK" from a file manager: pick a chat, and the files wait as attachments until you press Send
 - [x] [Safer text sends](docs/messaging-m0.md): unknown outcomes remain visible; check the destination before resending, with no automatic replay after timeouts
 
@@ -59,6 +60,7 @@ Everything checked below is implemented in the current Line-GTK feature set. The
 - [x] Desktop notifications with sender/group titles, sticker images, mention titles, sound, volume, and per-chat mute
 - [x] [Reply from notifications](docs/notification-replies.md) in a separate composer, preserving the active chat and its draft
 - [x] System tray with recent chats, unread badge, mute timers, close-to-tray, and autostart
+- [x] Unread count on the dock/taskbar icon (KDE Plasma, Ubuntu Dock, Dash to Dock, Plank), which asks for attention on an unread mention
 - [x] Resume after sleep and network recovery, reconnect retries, stalled-receiver detection, and cached chats at startup
 - [x] Discord Rich Presence, themes, font and UI scaling, animations, and Vietnamese (default), Thai, English, and Japanese UI
 - [x] Cache retention, per-chat message limits, granular cache clearing, diagnostics, and protocol-engine restart

@@ -484,6 +484,12 @@ pub fn open_settings(parent: &impl IsA<gtk::Window>, deps: SettingsDeps) {
     ));
     chat_grp.add(&chat_preference_switch(
         &deps,
+        "zip_attached_folders",
+        |config| config.zip_attached_folders,
+        ChatPreference::ZipFolders,
+    ));
+    chat_grp.add(&chat_preference_switch(
+        &deps,
         "notification_preview",
         |config| config.notification_preview,
         ChatPreference::NotificationPreview,

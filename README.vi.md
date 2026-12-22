@@ -34,6 +34,7 @@ Mọi mục được đánh dấu [x] bên dưới đã có trong bản Line-GTK
 - [x] Lọc cuộc trò chuyện, tìm theo tên/bản xem trước, ghim, ẩn, chặn, tắt tiếng và lưu theo tài khoản
 - [x] Tạm dừng đã đọc toàn cục hoặc theo liên hệ, đánh dấu đã đọc đến hiện tại và đồng bộ chưa đọc từ thiết bị khác
 - [x] Bản nháp, xem trước tệp đính kèm, dán và kéo thả, và xếp tin nhắn chờ khi mất kết nối
+- [x] Chọn nhiều tệp một lần, và đính kèm thư mục dưới dạng một tệp .zip (bấm chuột phải vào nút đính kèm hoặc nhấn Ctrl+Shift+O)
 - [x] "Mở bằng LINE GTK" từ trình quản lý tệp: chọn cuộc trò chuyện, tệp nằm chờ trong phần đính kèm đến khi bạn bấm Gửi
 - [x] [Gửi văn bản an toàn hơn](docs/messaging-m0.md): hiện **Chưa xác định** khi chưa rõ kết quả; kiểm tra đích trước khi gửi lại, không tự gửi lại sau timeout
 
@@ -59,6 +60,7 @@ Mọi mục được đánh dấu [x] bên dưới đã có trong bản Line-GTK
 - [x] Thông báo desktop với tên người gửi/nhóm, ảnh sticker, tiêu đề nhắc tên, âm thanh, âm lượng và tắt tiếng theo cuộc trò chuyện
 - [x] [Trả lời từ thông báo](docs/notification-replies.md) bằng hộp soạn riêng, giữ nguyên cuộc trò chuyện và bản nháp đang mở
 - [x] Khay hệ thống với cuộc trò chuyện gần đây, huy hiệu chưa đọc, hẹn giờ tắt tiếng, thu nhỏ vào khay và tự chạy khi đăng nhập
+- [x] Số tin chưa đọc trên biểu tượng dock/thanh tác vụ (KDE Plasma, Ubuntu Dock, Dash to Dock, Plank), biểu tượng báo hiệu khi có tin nhắc tên chưa đọc
 - [x] Khôi phục sau ngủ/mất mạng, thử lại kết nối, phát hiện luồng nhận bị treo và khôi phục cuộc trò chuyện đã lưu khi khởi động
 - [x] Discord Rich Presence, giao diện, tỷ lệ phông/chữ, hiệu ứng và tiếng Việt (mặc định), Thái, Anh, Nhật
 - [x] Giữ bộ nhớ đệm, giới hạn tin nhắn mỗi cuộc trò chuyện, xóa cache theo phần, chẩn đoán và khởi động lại tiến trình giao thức
