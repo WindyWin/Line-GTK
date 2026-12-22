@@ -1871,3 +1871,125 @@ fn fixture_composer_line_emoji() {
     let _ = state.sidecar.request("fixture_exit", None);
     println!("Composer emoji screenshots are in {}", root.display());
 }
+
+#[test]
+#[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
+fn fixture_emoji_bubbles_wrap_only_when_full() {
+    const KEY: &str = "5ac1bfd5040ab15980c9b435_001";
+    let (state, root) = fixture_state("emoji-bubble");
+    state.stack.set_visible_child_name("shell");
+    *state.session_ready.borrow_mut() = true;
+    set_msg_state(&state, "list", None);
+    let picture = root.join("emoji.png");
+    image::RgbaImage::from_pixel(60, 60, image::Rgba([250, 200, 40, 255]))
+        .save(&picture)
+        .unwrap();
+    let texts = [
+        "hi * test",
+        "* ok",
+        "ok *",
+        "*",
+        "***",
+        "Đỡ tốn token hẳn *",
+        "nó sẽ bỏ hết mấy cái tool đi * nhé",
+        "@Friend * xem cái này",
+        "nó sẽ bỏ hết mấy cái tool đi * nhé, đỡ tốn token hẳn * nên chắc là dùng được lâu hơn",
+    ];
+    state.window.set_default_size(940, 900);
+    state.window.present();
+    settle();
+    let mut wrapped = Vec::new();
+    for (round, font) in [
+        ("", 1.0),
+        ("", 1.3),
+        ("Noto Serif", 1.0),
+        ("monospace", 1.15),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        super::super::theme::apply_font(font.0, font.1);
+        settle();
+        for (index, text) in texts.iter().enumerate() {
+            let id = 100 * (round + 1) + index;
+            let mut message = message(id as u32);
+            message.text = text.replace('*', "(m)");
+            let mut offset = 0;
+            for ch in text.chars() {
+                if ch == '*' {
+                    message.emojis.push(crate::protocol::LineEmoji {
+                        start: offset,
+                        end: offset + 3,
+                        key: KEY.into(),
+                    });
+                    offset += 3;
+                } else {
+                    offset += 1;
+                }
+            }
+            if text.starts_with('@') {
+                message.mentions.push(crate::protocol::Mention {
+                    start: 0,
+                    end: 7,
+                    mid: "u-friend".into(),
+                    all: false,
+                    emoji: None,
+                });
+            }
+            append_message(&state, &message, false);
+        }
+        settle();
+        // The first round shows the bubbles before the picture has loaded.
+        emojis::ready(&state, KEY.into(), picture.to_string_lossy().into_owned());
+        settle();
+        let mut long_seen = false;
+        for bottom in [false, true] {
+            let adjustment = state.message_scroll.vadjustment();
+            adjustment.set_value(if bottom { adjustment.upper() } else { 0.0 });
+            settle();
+            // Bubbles of earlier rounds must follow the new font too.
+            for (index, text) in texts
+                .iter()
+                .cycle()
+                .take(texts.len() * (round + 1))
+                .enumerate()
+            {
+                let round = index / texts.len();
+                let index = index % texts.len();
+                let row =
+                    state.message_rows.borrow()[&(100 * (round + 1) + index).to_string()].clone();
+                let view = find(row.upcast_ref(), &|w| w.has_css_class("line-emoji-text"))
+                    .unwrap()
+                    .downcast::<gtk::TextView>()
+                    .unwrap();
+                if !view.is_mapped() {
+                    continue;
+                }
+                // One line of text and one 28 px picture, without space below.
+                let end = view.iter_location(&view.buffer().end_iter());
+                let lines = 1 + end.y() / 28;
+                let spare = view.height() - end.y() - end.height();
+                long_seen |= text.chars().count() > 60;
+                println!(
+                    "{font:?} {text}: {lines} lines, {}x{} spare={spare}",
+                    view.width(),
+                    view.height()
+                );
+                let long = text.chars().count() > 60;
+                if (end.y() > 20) != long || !(0..=6).contains(&spare) {
+                    wrapped.push(format!("{font:?} {text}"));
+                }
+            }
+            let place = if bottom { "bottom" } else { "top" };
+            screenshot(
+                &state.window,
+                &root.join(format!("bubbles-{round}-{place}.png")),
+            );
+        }
+        assert!(long_seen);
+    }
+    println!("Emoji bubble screenshots are in {}", root.display());
+    assert!(wrapped.is_empty(), "wrong bubble size: {wrapped:#?}");
+    state.window.destroy();
+    let _ = state.sidecar.request("fixture_exit", None);
+}

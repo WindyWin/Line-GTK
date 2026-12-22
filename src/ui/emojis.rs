@@ -4,6 +4,7 @@ use crate::protocol::LineEmoji;
 #[derive(Clone)]
 pub(super) struct EmojiText {
     view: gtk::TextView,
+    list: glib::WeakRef<gtk::Widget>,
     text: String,
     emojis: Vec<LineEmoji>,
     mentions: Vec<crate::protocol::Mention>,
@@ -140,29 +141,22 @@ fn render(textures: &HashMap<String, gdk::Texture>, content: &EmojiText) {
     buffer.set_text("");
     let mut iter = buffer.end_iter();
     let mut previous = 0;
-    let mut measured = String::new();
-    let mut images = 0;
     let mut shifts: Vec<(usize, usize)> = Vec::new();
     for (start, end, key) in ranges(&content.text, &content.emojis) {
         buffer.insert(&mut iter, &content.text[previous..start]);
-        measured.push_str(&content.text[previous..start]);
         if let Some(texture) = textures.get(&key) {
             buffer.insert_paintable(&mut iter, texture);
             shifts.push((
                 content.text[..end].chars().count(),
                 content.text[start..end].chars().count() - 1,
             ));
-            measured.push('　');
-            images += 1;
         } else {
             // 取得失敗時も代替テキストを残し、本文を欠落させない。
             buffer.insert(&mut iter, &content.text[start..end]);
-            measured.push_str(&content.text[start..end]);
         }
         previous = end;
     }
     buffer.insert(&mut iter, &content.text[previous..]);
-    measured.push_str(&content.text[previous..]);
     let tag = buffer.tag_table().lookup("mention").unwrap_or_else(|| {
         let tag = gtk::TextTag::builder()
             .name("mention")
@@ -209,9 +203,88 @@ fn render(textures: &HashMap<String, gdk::Texture>, content: &EmojiText) {
             &buffer.iter_at_offset(adjust(link.end) as i32),
         );
     }
-    let layout = content.view.create_pango_layout(Some(&measured));
-    let width = (layout.pixel_size().0 + images * 14).clamp(28, 340);
-    content.view.set_width_request(width);
+    if let Some(list) = content.list.upgrade() {
+        fit(&content.view, &list);
+    }
+}
+
+/// Sizes the view to its text, up to the width of other bubbles, because a text
+/// view asks for no size of its own before it is drawn.
+/// A new view reports the default font until its first frame, so the font comes
+/// from the conversation around it, which already has the chosen one.
+fn fit(view: &gtk::TextView, list: &gtk::Widget) {
+    let buffer = view.buffer();
+    let text = buffer.slice(&buffer.start_iter(), &buffer.end_iter(), true);
+    let layout = view.create_pango_layout(Some(&text));
+    layout.set_font_description(list.pango_context().font_description().as_ref());
+    let attrs = gtk::pango::AttrList::new();
+    let mention = buffer.tag_table().lookup("mention");
+    let mut iter = buffer.start_iter();
+    for (index, ch) in text.char_indices() {
+        let (start, end) = (index as u32, (index + ch.len_utf8()) as u32);
+        if let Some(picture) = iter.paintable() {
+            let (width, height) = (picture.intrinsic_width(), picture.intrinsic_height());
+            // Pictures stand on the baseline of their line.
+            let area = gtk::pango::Rectangle::new(
+                0,
+                -height * gtk::pango::SCALE,
+                width * gtk::pango::SCALE,
+                height * gtk::pango::SCALE,
+            );
+            let mut shape = gtk::pango::AttrShape::new(&area, &area);
+            shape.set_start_index(start);
+            shape.set_end_index(end);
+            attrs.insert(shape);
+        } else if mention.as_ref().is_some_and(|tag| iter.has_tag(tag)) {
+            let mut bold = gtk::pango::AttrInt::new_weight(gtk::pango::Weight::Bold);
+            bold.set_start_index(start);
+            bold.set_end_index(end);
+            attrs.insert(bold);
+        }
+        iter.forward_char();
+    }
+    layout.set_attributes(Some(&attrs));
+    // Each run of text is rounded up on its own when it is drawn.
+    let width = layout.pixel_size().0 + 4;
+    let wraps = width > 340;
+    if wraps {
+        layout.set_width(340 * gtk::pango::SCALE);
+        layout.set_wrap(gtk::pango::WrapMode::WordChar);
+    }
+    view.set_wrap_mode(if wraps {
+        gtk::WrapMode::WordChar
+    } else {
+        gtk::WrapMode::None
+    });
+    // The list measures a row before its text view has laid out any text, and
+    // can keep that height, so ask for the height as well.
+    view.set_size_request(width.clamp(28, 340), layout.pixel_size().1);
+}
+
+/// Fits the view again after the user changes the font. New styles reach the
+/// widgets during a frame, so measure at the start of the one after it.
+fn refit_on_font_change(view: &gtk::TextView, list: &gtk::Widget) {
+    let (view, list) = (view.downgrade(), list.downgrade());
+    theme::observe_fonts(move |before| {
+        let (Some(current), Some(_)) = (view.upgrade(), list.upgrade()) else {
+            return false;
+        };
+        if !before {
+            let list = list.clone();
+            let frames = std::cell::Cell::new(0);
+            current.add_tick_callback(move |view, _| {
+                frames.set(frames.get() + 1);
+                if frames.get() < 2 {
+                    return glib::ControlFlow::Continue;
+                }
+                if let Some(list) = list.upgrade() {
+                    fit(view, &list);
+                }
+                glib::ControlFlow::Break
+            });
+        }
+        true
+    });
 }
 
 fn links_for(
@@ -247,8 +320,10 @@ pub(super) fn append(state: &AppState, bubble: &gtk::Box, message: &MessageInfo)
         .build();
     view.set_cursor_from_name(Some("default"));
     view.update_property(&[gtk::accessible::Property::Label(&message.text)]);
+    let list: &gtk::Widget = state.message_scroll.upcast_ref();
     let content = EmojiText {
         view: view.clone(),
+        list: list.downgrade(),
         text: message.text.clone(),
         emojis: message.emojis.clone(),
         mentions: message.mentions.clone(),
@@ -266,12 +341,14 @@ pub(super) fn append(state: &AppState, bubble: &gtk::Box, message: &MessageInfo)
     let emojis = message.emojis.clone();
     let mentions = message.mentions.clone();
     let links = content.links.clone();
+    let list = content.list.clone();
     view.connect_map(move |_| {
         if let Some(view) = weak.upgrade() {
             render(
                 &textures.borrow(),
                 &EmojiText {
                     view,
+                    list: list.clone(),
                     text: text.clone(),
                     emojis: emojis.clone(),
                     mentions: mentions.clone(),
@@ -281,6 +358,7 @@ pub(super) fn append(state: &AppState, bubble: &gtk::Box, message: &MessageInfo)
         }
     });
     wire_click(state, &content);
+    refit_on_font_change(&view, state.message_scroll.upcast_ref());
     state.emoji_views.borrow_mut().push(content);
     bubble.append(&view);
 }
