@@ -5,6 +5,7 @@ mod desktop_notify;
 mod discord_rpc;
 mod gif_catalog;
 mod i18n;
+mod launcher_entry;
 mod protocol;
 mod read_receipts;
 mod sidecar;
