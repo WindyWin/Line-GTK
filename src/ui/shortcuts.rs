@@ -41,6 +41,11 @@ const CHAT: &[Binding] = &[
     ("attach-file", "attach_file", "<Control>o", |s| {
         click(&s.attach_btn)
     }),
+    ("attach-folder", "attach_folder", "<Control><Shift>o", |s| {
+        if s.attach_btn.is_mapped() && s.attach_btn.is_sensitive() {
+            pick_and_attach_folder(s);
+        }
+    }),
     ("open-poll", "poll_create", "<Control><Shift>p", |s| {
         click(&s.poll_create_btn)
     }),

@@ -35,6 +35,10 @@ tracing-appender = "0.2"
 discord-rich-presence = "1.1"
 notify-rust = "4"
 pulldown-cmark = { version = "0.13", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# zip leaves the compression backend open; this keeps the pure-Rust one the
+# image crates already use.
+flate2 = "1"
 
 [profile.release]
 lto = "thin"

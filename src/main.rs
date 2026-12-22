@@ -3,6 +3,7 @@ mod config;
 mod credentials;
 mod desktop_notify;
 mod discord_rpc;
+mod folder_archive;
 mod gif_catalog;
 mod i18n;
 mod protocol;

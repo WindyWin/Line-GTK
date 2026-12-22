@@ -1718,6 +1718,7 @@ fn wire_actions(state: &AppState) {
     state.attach_btn.connect_clicked(move |_| {
         pick_and_send_media(&s);
     });
+    wire_attach_menu(state);
 
     let s = state.clone();
     state.sticker_btn.connect_clicked(move |_| {
