@@ -466,6 +466,7 @@ impl Sidecar {
         file_path: &str,
         o_type: &str,
         duration_ms: Option<u64>,
+        file_name: Option<&str>,
     ) -> Result<u64> {
         let mut params = json!({
             "chatMid": chat_mid,
@@ -474,6 +475,10 @@ impl Sidecar {
         });
         if let Some(ms) = duration_ms {
             params["durationMs"] = json!(ms);
+        }
+        // `file_path` is a cache copy; LINE shows the name the person picked.
+        if let Some(name) = file_name {
+            params["fileName"] = json!(name);
         }
         self.request_with_timeout("send_media", Some(params), upload_timeout(file_path))
     }
