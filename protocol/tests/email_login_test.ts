@@ -1,7 +1,7 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { join } from "@std/path";
 import type { Client } from "@evex/linejs";
-import { AuthStore, restoreSession } from "../src/auth.ts";
+import { AuthStore, DESKTOP_VERSION, restoreSession } from "../src/auth.ts";
 import {
   authenticateEmail,
   emailLoginError,
@@ -17,7 +17,7 @@ Deno.test("メール認証はPC用セッションと認証番号を使い、パ�
   try {
     const authenticate: PasswordAuthenticator = async (options, init) => {
       assertEquals(init.device, "DESKTOPWIN");
-      assertEquals(init.version, undefined);
+      assertEquals(init.version, DESKTOP_VERSION);
       assertEquals(options.email, "test@example.invalid");
       assertEquals(options.password, password);
       assert(/^\d{6}$/.test(options.pincode!));
@@ -135,7 +135,7 @@ Deno.test("PC用トークンを削除せず同じ機種で復元し、QRのAndro
           assertEquals(init.device, device);
           assertEquals(
             init.version,
-            device === "DESKTOPWIN" ? undefined : "26.6.2",
+            device === "DESKTOPWIN" ? DESKTOP_VERSION : "26.6.2",
           );
           return Promise.resolve({ authToken: token } as Client);
         },

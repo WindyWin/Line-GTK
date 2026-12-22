@@ -358,6 +358,8 @@ type Runtime = {
   dataDir: string;
   getClient: () => Client | null;
   emit: (event: string, payload: Json) => void;
+  /** Fetches the image of a custom reaction that arrived live. */
+  loadEmoji?: (key: string) => void;
   now?: () => number;
 };
 
@@ -465,6 +467,7 @@ export function createReactionService(runtime: Runtime) {
         from,
         reaction: choice ? { ...choice, from, at } : null,
       });
+      if (choice?.kind === "EMOJI") runtime.loadEmoji?.(choice.emoji);
     }
     await save(indexPath(account), snapshot);
   }

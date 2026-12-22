@@ -1001,6 +1001,7 @@ const reactions = createReactionService({
   dataDir,
   getClient: () => authDead ? null : client,
   emit: emitEvent,
+  loadEmoji: (key) => emojiService.observe([{ emojis: [{ key }] }]),
 });
 
 const reactionEmojiPacks = createReactionEmojiPacks({

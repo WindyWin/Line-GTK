@@ -1,9 +1,11 @@
 import { assertEquals, assertRejects } from "@std/assert";
 import type { Client } from "@evex/linejs";
+import { BaseClient } from "@evex/linejs/base";
 import { join } from "@std/path";
 import {
   AuthStore,
   isAppTypeMismatchError,
+  loginInit,
   restoreSessionWithFallback,
 } from "../src/auth.ts";
 
@@ -139,4 +141,13 @@ Deno.test("an ANDROID session has no fallback device", async () => {
     );
     assertEquals(calls, 1);
   });
+});
+
+Deno.test("PC sessions report a LINE version that supports custom reactions", () => {
+  const base = new BaseClient(loginInit("DESKTOPWIN", "26.6.2"));
+  const [device, version] = base.request.systemType.split("\t");
+  assertEquals(device, "DESKTOPWIN");
+  const [major, minor] = version.split(".").map(Number);
+  // LINE for Windows/Mac needs 9.9.0 or later.
+  assertEquals(major > 9 || (major === 9 && minor >= 9), true, version);
 });

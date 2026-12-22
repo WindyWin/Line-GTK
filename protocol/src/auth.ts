@@ -11,10 +11,17 @@ import {
 
 export type LineDevice = "ANDROID" | "ANDROIDSECONDARY" | "DESKTOPWIN";
 
+/**
+ * LINE for Windows version sent for DESKTOPWIN sessions. linejs defaults to
+ * 9.7.0, but LINE supports custom emoji reactions on PC only from 9.9.0:
+ * https://help.line.me/line/desktop/?contentId=20020725
+ */
+export const DESKTOP_VERSION = "26.0.2.3828";
+
 // セッションの機種と同じ設定で復元する。PCにはAndroidのバージョンを渡さない。
 export function loginInit(device: LineDevice, androidVersion: string) {
   return device === "DESKTOPWIN"
-    ? { device }
+    ? { device, version: DESKTOP_VERSION }
     : { device, version: androidVersion };
 }
 

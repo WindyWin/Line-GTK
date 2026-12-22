@@ -525,3 +525,42 @@ Deno.test("受信したLINE絵文字リアクションの番号配置で送信�
     await Deno.remove(dir, { recursive: true });
   }
 });
+
+Deno.test("a live custom reaction loads its image, standard and removed ones do not", async () => {
+  const directory = await Deno.makeTempDir();
+  const steps: string[] = [];
+  const service = createReactionService({
+    dataDir: directory,
+    getClient: () =>
+      ({ base: { profile: { mid: "u0123456789" } } }) as unknown as Client,
+    emit: (event) => steps.push(event),
+    loadEmoji: (key) => steps.push(key),
+  });
+  const receive = (curr: unknown) =>
+    service.handleOperation({
+      type: "SEND_REACTION",
+      param1: "616934195205767730",
+      param2: JSON.stringify({ chatMid: CHAT, curr }),
+    });
+  try {
+    receive({
+      paidReactionType: {
+        productId: PRODUCT,
+        emojiId: "128",
+        resourceType: 1,
+        version: "3",
+      },
+    });
+    receive({ predefinedReactionType: 2 });
+    receive(null);
+    await service.flush();
+    assertEquals(steps, [
+      "message_reaction",
+      `${PRODUCT}_128`,
+      "message_reaction",
+      "message_reaction",
+    ]);
+  } finally {
+    await Deno.remove(directory, { recursive: true });
+  }
+});
