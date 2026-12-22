@@ -3204,6 +3204,7 @@ async function handle(req: Json) {
           String(params.filePath ?? ""),
           typeof params.oType === "string" ? params.oType : "auto",
           params.durationMs != null ? Number(params.durationMs) : undefined,
+          typeof params.fileName === "string" ? params.fileName : undefined,
         );
         break;
       case "download_media":
