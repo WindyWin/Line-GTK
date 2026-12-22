@@ -102,23 +102,215 @@ pub(super) fn pick_and_send_media(state: &AppState) {
         .build();
 
     let s = state.clone();
-    dialog.open(
+    dialog.open_multiple(
         Some(&state.window),
         None::<&gio::Cancellable>,
         move |result| {
-            let Ok(file) = result else {
+            let Ok(files) = result else {
                 return;
             };
-            let Some(path) = file.path() else {
+            let paths: Vec<PathBuf> = (0..files.n_items())
+                .filter_map(|index| files.item(index).and_downcast::<gio::File>())
+                .filter_map(|file| file.path())
+                .collect();
+            if paths.len() < files.n_items() as usize {
+                toast(
+                    &s,
+                    &crate::i18n::tf("media_send_failed", &[("error", "no path")]),
+                );
+            }
+            // In the order the person picked them, as they will arrive.
+            for path in paths {
+                send_local_media_path(&s, path);
+            }
+        },
+    );
+}
+
+/// Right click, long press or the Menu key on the attach button offers a
+/// folder as well as files.
+pub(super) fn wire_attach_menu(state: &AppState) {
+    let button = state.attach_btn.clone();
+    let popup = Rc::new(move |button: &gtk::Button| {
+        let menu = gio::Menu::new();
+        menu.append(
+            Some(&crate::i18n::t("attach_files_menu")),
+            Some("win.attach-file"),
+        );
+        menu.append(
+            Some(&crate::i18n::t("attach_folder_menu")),
+            Some("win.attach-folder"),
+        );
+        let popover = gtk::PopoverMenu::from_model(Some(&menu));
+        popover.set_parent(button);
+        popover.connect_closed(|popover| {
+            let popover = popover.clone();
+            glib::idle_add_local_once(move || popover.unparent());
+        });
+        popover.popup();
+    });
+
+    let click = gtk::GestureClick::new();
+    click.set_button(gdk::BUTTON_SECONDARY);
+    let open = popup.clone();
+    let weak = button.downgrade();
+    click.connect_pressed(move |gesture, _, _, _| {
+        if let Some(button) = weak.upgrade()
+            && button.is_sensitive()
+        {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            open(&button);
+        }
+    });
+    button.add_controller(click);
+
+    let press = gtk::GestureLongPress::new();
+    press.set_touch_only(true);
+    press.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let open = popup.clone();
+    let weak = button.downgrade();
+    press.connect_pressed(move |gesture, _, _| {
+        if let Some(button) = weak.upgrade()
+            && button.is_sensitive()
+        {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            open(&button);
+        }
+    });
+    button.add_controller(press);
+
+    let keys = gtk::EventControllerKey::new();
+    let weak = button.downgrade();
+    keys.connect_key_pressed(move |_, key, _, modifiers| {
+        let menu_key = key == gdk::Key::Menu
+            || (key == gdk::Key::F10 && modifiers.contains(gdk::ModifierType::SHIFT_MASK));
+        match weak.upgrade() {
+            Some(button) if menu_key && button.is_sensitive() => {
+                popup(&button);
+                glib::Propagation::Stop
+            }
+            _ => glib::Propagation::Proceed,
+        }
+    });
+    button.add_controller(keys);
+}
+
+pub(super) fn pick_and_attach_folder(state: &AppState) {
+    let Some(_chat_mid) = state.current_chat.borrow().clone() else {
+        toast(state, &crate::i18n::t("select_chat_first"));
+        return;
+    };
+    if !*state.session_ready.borrow() {
+        toast(state, &crate::i18n::t("still_restoring"));
+        return;
+    }
+    let dialog = gtk::FileDialog::builder()
+        .title(crate::i18n::t("attach_folder"))
+        .modal(true)
+        .build();
+    let s = state.clone();
+    dialog.select_folder(
+        Some(&state.window),
+        None::<&gio::Cancellable>,
+        move |result| {
+            let Ok(folder) = result else {
+                return;
+            };
+            let Some(root) = folder.path() else {
                 toast(
                     &s,
                     &crate::i18n::tf("media_send_failed", &[("error", "no path")]),
                 );
                 return;
             };
-            send_local_media_path(&s, path);
+            attach_folder(&s, root);
         },
     );
+}
+
+/// Where packed folders wait until they are sent: one subfolder per pick, so
+/// the archive keeps the folder's own name.
+fn folder_archive_dir(state: &AppState) -> PathBuf {
+    state.data_dir.join("cache/media/folders")
+}
+
+/// Packs the folder into a zip, or lists its files, away from the main
+/// thread, then hands the result to the chat the folder was chosen for.
+pub(super) fn attach_folder(state: &AppState, root: PathBuf) {
+    let scope = composer_drafts::scope(state);
+    let pack = state.config.borrow().zip_attached_folders;
+    let parent = folder_archive_dir(state);
+    let pick = format!("{}-{}", now_ms(), std::process::id());
+    if pack {
+        state.status.set_text(&crate::i18n::t("folder_zipping"));
+    }
+    let s = state.clone();
+    glib::spawn_future_local(async move {
+        let result = gio::spawn_blocking(move || {
+            use crate::folder_archive as archive;
+            if pack {
+                archive::prune(&parent, std::time::Duration::from_secs(7 * 24 * 60 * 60));
+                archive::pack(&root, &parent.join(pick))
+                    .map(|packed| (vec![packed.archive], packed.skipped))
+            } else {
+                archive::separate_files(&root).map(|found| {
+                    let paths = found.files.into_iter().map(|file| file.path).collect();
+                    (paths, found.skipped)
+                })
+            }
+        })
+        .await;
+        if pack && s.status.text() == crate::i18n::t("folder_zipping") {
+            s.status.set_text("");
+        }
+        match result {
+            Ok(Ok((paths, skipped))) => {
+                deliver_folder_paths(&s, &scope, paths);
+                if skipped > 0 {
+                    toast(
+                        &s,
+                        &crate::i18n::tf("folder_skipped", &[("count", &skipped.to_string())]),
+                    );
+                }
+            }
+            Ok(Err(error)) => toast(&s, &folder_error_text(&error)),
+            Err(_) => toast(
+                &s,
+                &crate::i18n::tf("folder_read_failed", &[("error", "stopped")]),
+            ),
+        }
+    });
+}
+
+/// Sends at once only when the person chose not to review attachments and
+/// still has the same chat open. Otherwise the files wait in the draft of the
+/// chat the folder was chosen for, as late clipboard reads do.
+fn deliver_folder_paths(state: &AppState, scope: &composer_drafts::Scope, paths: Vec<PathBuf>) {
+    let send_now = !state.config.borrow().queue_selected_attachments
+        && composer_drafts::scope(state) == *scope;
+    for path in paths {
+        if send_now {
+            try_send_local_media_path(state, path);
+        } else {
+            composer_drafts::stage(state, scope, path);
+        }
+    }
+}
+
+fn folder_error_text(error: &crate::folder_archive::FolderError) -> String {
+    use crate::folder_archive::FolderError;
+    match error {
+        FolderError::Empty => crate::i18n::t("folder_empty"),
+        FolderError::TooManyFiles { limit } => {
+            crate::i18n::tf("folder_too_many", &[("limit", &limit.to_string())])
+        }
+        FolderError::TooLarge { limit } => {
+            crate::i18n::tf("folder_too_large", &[("size", &glib::format_size(*limit))])
+        }
+        FolderError::Io(error) => {
+            crate::i18n::tf("folder_read_failed", &[("error", &error.to_string())])
+        }
+    }
 }
 
 /// Ctrl+V attachment: files (URI list / FileList) or a clipboard image.
@@ -365,6 +557,8 @@ pub(super) fn try_send_local_media_path(state: &AppState, path: PathBuf) -> bool
         .send_media(&chat_mid, &path_str, o_type, duration_ms, Some(&file_name))
     {
         Ok(id) => {
+            // A packed folder has been copied for sending; drop the original.
+            crate::folder_archive::discard_sent(&folder_archive_dir(state), &path);
             let (content_type, text, image_path, audio_path, file_path) = match o_type {
                 "image" | "gif" => (
                     "IMAGE",
