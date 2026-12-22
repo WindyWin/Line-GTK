@@ -203,6 +203,8 @@ pub(super) struct AppState {
     pub emoji_views: Rc<RefCell<Vec<super::emojis::EmojiText>>>,
     pub emoji_textures: Rc<RefCell<HashMap<String, gtk::gdk::Texture>>>,
     pub reactions: Rc<RefCell<super::reactions::ReactionUi>>,
+    /// Files opened from a file manager, waiting for the user to pick a chat.
+    pub open_files: Rc<RefCell<super::open_files::Pending>>,
 }
 
 #[derive(Debug, Clone)]

@@ -38,6 +38,12 @@ impl ChatCategory {
     }
 }
 
+/// Whether the sidebar search, with no category chosen, shows this chat.
+/// `query` is already trimmed and lowercased.
+pub(super) fn matches_search(chat: &ChatInfo, query: &str) -> bool {
+    ChatCategory::All.matches(chat, query)
+}
+
 fn is_group(chat: &ChatInfo) -> bool {
     matches!(chat.kind.as_str(), "group" | "room") || chat.mid.starts_with(['c', 'r'])
 }
