@@ -1,1 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" aria-label="line-gtk" role="img" viewBox="0 0 512 512"><path fill="#06C755" d="M96 72 h320 c39.765 0 72 32.235 72 72 v176 c0 39.765-32.235 72-72 72 H248 l-72 88 v-88 H96 c-39.765 0-72-32.235-72-72 V144 c0-39.765 32.235-72 72-72 z"/><text x="256" y="268" fill="#fff" dominant-baseline="middle" font-family="Arial Black, Arial, Helvetica, sans-serif" font-size="148" font-weight="900" letter-spacing="2" text-anchor="middle">gtk</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="line-gtk">
+  <defs>
+    <linearGradient id="line-gtk-tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2aae90"/>
+      <stop offset="1" stop-color="#167a6a"/>
+    </linearGradient>
+  </defs>
+  <circle cx="64" cy="68" r="54" fill="#0f5a4f"/>
+  <circle cx="64" cy="64" r="54" fill="url(#line-gtk-tile)"/>
+  <path d="M44 32a8 8 0 0 1 8 8v40h30a8 8 0 0 1 0 16H52l-14 12V40a8 8 0 0 1 6-8z" fill="#ffffff"/>
+  <circle cx="84" cy="52" r="9" fill="#ffffff"/>
+</svg>
