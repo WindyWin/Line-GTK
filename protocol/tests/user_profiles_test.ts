@@ -1,6 +1,6 @@
 import { assertEquals, assertRejects } from "@std/assert";
 import type { Client } from "@evex/linejs";
-import { createUserProfiles } from "../src/user_profiles.ts";
+import { createUserProfiles, isFriend } from "../src/user_profiles.ts";
 
 function fixture() {
   const calls: string[] = [];
@@ -8,6 +8,9 @@ function fixture() {
   let fail = false;
   let release: (() => void) | null = null;
   let hold = false;
+  let refuse = false;
+  const requests: unknown[] = [];
+  const added: string[] = [];
   const contact: Record<string, unknown> = {
     displayName: "表示名",
     displayNameOverridden: "",
@@ -16,6 +19,14 @@ function fixture() {
   };
   const client = {
     base: {
+      relation: {
+        addFriendByMid: (options: unknown) => {
+          requests.push(options);
+          return refuse
+            ? Promise.reject(new Error("ABUSE_BLOCK"))
+            : Promise.resolve();
+        },
+      },
       talk: {
         getContact: async ({ mid }: { mid: string }) => {
           calls.push(mid);
@@ -35,6 +46,10 @@ function fixture() {
     avatarPathFor: (mid) => Promise.resolve(`/avatar/${mid}.jpg`),
     kindOf: () => "dm",
     emit: (_event, payload) => events.push(payload),
+    added: (mid) => {
+      added.push(mid);
+      return Promise.resolve();
+    },
     now: () => time,
   });
   return {
@@ -42,6 +57,9 @@ function fixture() {
     calls,
     events,
     contact,
+    requests,
+    added,
+    setRefuse: (v: boolean) => (refuse = v),
     setFail: (v: boolean) => (fail = v),
     setHold: (v: boolean) => (hold = v),
     release: () => release?.(),
@@ -109,4 +127,40 @@ Deno.test("user profile cache is isolated per account", async () => {
   assertEquals(f.calls.length, 2);
   f.setClient(null);
   await assertRejects(() => f.service.get("u-a"), Error, "not_logged_in");
+});
+
+Deno.test("friendship is read from names and numbers", () => {
+  assertEquals(isFriend({ status: "FRIEND" }), true);
+  assertEquals(isFriend({ status: 2 }), true);
+  assertEquals(isFriend({ status: "RECOMMEND" }), false);
+  assertEquals(isFriend({ status: 0 }), false);
+  assertEquals(isFriend({}), null);
+});
+
+Deno.test("adding a friend sends one request and gives them a chat", async () => {
+  const f = fixture();
+  f.contact.status = "UNSPECIFIED";
+  assertEquals((await f.service.get("u-a")).isFriend, false);
+  // LINE may still report the old state right after the request.
+  assertEquals((await f.service.add("u-a", "c-group")).isFriend, true);
+  assertEquals(f.requests, [{ mid: "u-a", trackingMetaHint: "c-group" }]);
+  assertEquals(f.added, ["u-a"]);
+  assertEquals((await f.service.get("u-a")).isFriend, true);
+
+  for (const mid of ["u-self", "c-group", null]) {
+    await assertRejects(() => f.service.add(mid), Error, "invalid_user");
+  }
+  assertEquals(f.requests.length, 1);
+});
+
+Deno.test("a refused friend request is reported, unless already friends", async () => {
+  const f = fixture();
+  f.setRefuse(true);
+  f.contact.status = "UNSPECIFIED";
+  await assertRejects(() => f.service.add("u-a"), Error, "friend_add_failed");
+  assertEquals(f.added, []);
+  assertEquals((await f.service.get("u-a")).isFriend, false);
+  f.contact.status = "FRIEND";
+  assertEquals((await f.service.add("u-a")).isFriend, true);
+  assertEquals(f.added, ["u-a"]);
 });

@@ -141,12 +141,7 @@ fn texture(state: &AppState, mid: &str) -> Option<gdk::Texture> {
     if let Some(texture) = state.reader_avatars.borrow().get(mid) {
         return Some(texture.clone());
     }
-    let path = state
-        .chats
-        .borrow()
-        .iter()
-        .find(|chat| chat.mid == mid)
-        .and_then(|chat| chat.avatar_path.clone())?;
+    let path = user_profile::known_avatar(state, mid)?;
     let pixbuf = Pixbuf::from_file_at_scale(path, 48, 48, true).ok()?;
     let texture = gdk::Texture::for_pixbuf(&pixbuf);
     state
@@ -167,6 +162,17 @@ fn avatar(name: &str, texture: Option<&gdk::Texture>, size: i32) -> libadwaita::
 
 pub(super) fn avatar_ready(state: &AppState, mid: &str, path: &str) {
     if !*state.session_ready.borrow() {
+        return;
+    }
+    // Most pictures belong to people who are not shown as readers right now.
+    let shown = UI.with(|ui| ui.borrow().is_some())
+        || state
+            .receipt_slots
+            .borrow()
+            .values()
+            .any(|slot| slot.reader_mids.iter().any(|reader| reader == mid));
+    if !shown {
+        state.reader_avatars.borrow_mut().remove(mid);
         return;
     }
     if let Ok(pixbuf) = Pixbuf::from_file_at_scale(path, 48, 48, true) {

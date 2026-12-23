@@ -637,12 +637,15 @@ const contactBlocks = createContactBlocks({
   getClient: () => authDead ? null : client,
   selfMid: myMid,
   name: (mid) => contactIndex.get(mid)?.name,
+  showAvatars: (mids) => messageSenders.resolve(mids, true),
   emit: emitEvent,
 });
 
 const conversationSettings = createConversationSettings({
   getClient: () => authDead ? null : client,
   selfMid: myMid,
+  showAvatars: (people) =>
+    void hydrateAvatars(people.map((p) => ({ ...p, avatarPath: null }))),
 });
 
 const userProfiles = createUserProfiles({
@@ -654,6 +657,7 @@ const userProfiles = createUserProfiles({
       contact as Parameters<typeof contactKind>[0],
       undefined,
     ),
+  added: (mid) => refreshContact(mid),
   emit: emitEvent,
 });
 
@@ -666,6 +670,7 @@ const profileCover = createProfileCover({
 const profileVideo = createProfileVideo({
   getClient: () => authDead ? null : client,
   selfMid: myMid,
+  pictureOf: async (mid) => (await userProfiles.get(mid)).picturePath,
   workDir: mediaDir,
 });
 
@@ -2856,6 +2861,18 @@ async function handle(req: Json) {
         break;
       case "get_user_profile":
         ok(id, await userProfiles.get(params.mid, params.force === true));
+        break;
+      case "add_user_as_friend":
+        ok(id, await userProfiles.add(params.mid, params.chatMid));
+        break;
+      case "get_user_avatar_video":
+        ok(id, await profileVideo.get(params.mid ?? null));
+        break;
+      case "get_user_cover_video":
+        ok(id, await profileCover.video(params.mid ?? null));
+        break;
+      case "get_user_cover":
+        ok(id, await profileCover.get(params.mid ?? null));
         break;
       case "set_keep_received_unsent":
         if (typeof params.enabled !== "boolean") {

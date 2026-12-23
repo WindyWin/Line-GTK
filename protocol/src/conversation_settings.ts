@@ -5,6 +5,8 @@ import { isProfileMid } from "./user_profiles.ts";
 type Runtime = {
   getClient: () => Client | null;
   selfMid: () => string;
+  /** Load the pictures of the people listed; each one is announced later. */
+  showAvatars?: (people: { mid: string; picturePath: string }[]) => void;
 };
 type Person = { mid: string; name: string };
 
@@ -50,6 +52,7 @@ export function createConversationSettings(runtime: Runtime) {
 
   async function people(s: Session, mids: string[], friendsOnly = false) {
     const found = new Map<string, Person>();
+    const pictures: { mid: string; picturePath: string }[] = [];
     if (!friendsOnly) {
       for (const mid of mids) found.set(mid, { mid, name: mid });
     }
@@ -67,6 +70,12 @@ export function createConversationSettings(runtime: Runtime) {
             name: contact.displayNameOverridden?.trim() ||
               contact.displayName?.trim() || contact.mid,
           });
+          if (contact.picturePath) {
+            pictures.push({
+              mid: contact.mid,
+              picturePath: contact.picturePath,
+            });
+          }
         }
       } catch (error) {
         if (friendsOnly) throw error;
@@ -74,6 +83,7 @@ export function createConversationSettings(runtime: Runtime) {
       }
       s.check();
     }
+    if (pictures.length) runtime.showAvatars?.(pictures);
     return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 

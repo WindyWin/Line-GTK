@@ -4,6 +4,7 @@
 //! search. The sidecar prepares it, and nothing is uploaded until the preview
 //! is confirmed.
 
+use super::profile_card::{AVATAR_FRAME, Portrait, Screen, circle_picture, note};
 use super::*;
 use crate::i18n::{t, tf};
 use crate::protocol::StickerPack;
@@ -15,15 +16,10 @@ use std::time::Duration;
 /// LINE's limit for a display name.
 const NAME_MAX: i32 = 20;
 const STATUS_MAX: usize = 500;
-/// Height of the profile when the window has room for it.
-const PROFILE_HEIGHT: i32 = 680;
-const AVATAR_SIZE: i32 = 112;
 /// Longest video picture; the sidecar trims to the same length.
 const CLIP_MAX_MS: u64 = 5_900;
 const STICKERS_PER_BATCH: usize = 60;
-/// Pixels decoded for a video picture and for a 9:16 video cover.
-const AVATAR_FRAME: (i32, i32) = (256, 256);
-const COVER_FRAME: (i32, i32) = (360, 640);
+/// Pixels decoded for a video picture seen larger.
 const VIEW_FRAME: (i32, i32) = (480, 480);
 
 type Completion = dyn Fn(&AppState, Result<&Value, String>);
@@ -34,6 +30,13 @@ pub(super) struct Request {
     completed: Box<Completion>,
 }
 
+#[cfg(test)]
+impl Request {
+    pub(super) fn is(&self, method: &str) -> bool {
+        self.method == method
+    }
+}
+
 impl std::fmt::Debug for Request {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MyProfileRequest")
@@ -42,7 +45,7 @@ impl std::fmt::Debug for Request {
     }
 }
 
-fn request(
+pub(super) fn request(
     state: &AppState,
     method: &'static str,
     params: Value,
@@ -120,14 +123,6 @@ fn sheet(state: &AppState, title: &str, height: i32) -> (libadwaita::Dialog, gtk
     (dialog, content)
 }
 
-fn circle_picture() -> gtk::Picture {
-    gtk::Picture::builder()
-        .content_fit(gtk::ContentFit::Cover)
-        .can_shrink(true)
-        .css_classes(["line-avatar"])
-        .build()
-}
-
 fn own_avatar(state: &AppState) -> Option<String> {
     state
         .self_avatar_path
@@ -142,17 +137,9 @@ fn show_own_avatar(state: &AppState, picture: &gtk::Picture) {
     }
 }
 
-/// The picture on the profile: the still, with the video over it when the
-/// picture is one.
-#[derive(Clone)]
-struct Portrait {
-    still: glib::WeakRef<gtk::Picture>,
-    video: video_frames::Clip,
-}
-
 impl Portrait {
     /// Show the picture LINE has now.
-    fn refresh(&self, state: &AppState) {
+    pub(super) fn refresh(&self, state: &AppState) {
         if let Some(still) = self.still.upgrade() {
             show_own_avatar(state, &still);
         }
@@ -162,9 +149,9 @@ impl Portrait {
         // An old video must not stay on top of a new picture.
         self.video.stop();
         picture.set_visible(false);
-        let video = self.video.clone();
+        let portrait = self.clone();
         request(state, "get_my_avatar_video", json!({}), move |_, result| {
-            play_downloaded(&video, result, AVATAR_FRAME);
+            portrait.play(result);
         });
     }
 }
@@ -272,23 +259,8 @@ fn editable(text: &gtk::Label, key: &str) -> gtk::Button {
 
 /// The round picture; clicking it lists everything that can be done with it.
 fn avatar_menu(state: &AppState) -> (gtk::MenuButton, Portrait) {
-    let still = circle_picture();
-    let video = circle_picture();
-    video.set_widget_name("my_profile_avatar_video");
-    video.set_overflow(gtk::Overflow::Hidden);
-    video.set_visible(false);
-    let stack = gtk::Overlay::builder()
-        .child(&avatars::wrap(
-            &still,
-            &state.self_display_name.borrow(),
-            AVATAR_SIZE,
-        ))
-        .build();
-    stack.add_overlay(&avatars::wrap(&video, "", AVATAR_SIZE));
-    let portrait = Portrait {
-        still: still.downgrade(),
-        video: video_frames::Clip::new(&video),
-    };
+    let (stack, portrait) =
+        Portrait::new(&state.self_display_name.borrow(), "my_profile_avatar_video");
     stack.add_overlay(
         &gtk::Image::builder()
             .icon_name("camera-photo-symbolic")
@@ -339,7 +311,7 @@ fn avatar_menu(state: &AppState) -> (gtk::MenuButton, Portrait) {
         let (state, video) = (state.clone(), portrait.video.clone());
         view.connect_clicked(move |_| {
             if let Some(path) = video.path() {
-                view_video(&state, &path);
+                view_video(&state, &state.window, &path);
             } else if let Some(path) = own_avatar(&state) {
                 media::open_attachment_preview(&state, &path, "IMAGE", "avatar.jpg");
             }
@@ -378,41 +350,7 @@ pub(super) fn open(state: &AppState) {
         toast(state, &t("still_restoring"));
         return;
     }
-    // LINE's covers are 9:16; a smaller window gets a smaller profile of the
-    // same shape rather than a cropped cover.
-    let height = (state.window.height() - 60).clamp(480, PROFILE_HEIGHT);
-    let dialog = libadwaita::Dialog::builder()
-        .title(t("my_profile_title"))
-        .content_width(height * 9 / 16)
-        .content_height(height)
-        .build();
-
-    // A plain colour wash stays visible until LINE's cover has loaded.
-    let screen = gtk::Overlay::builder()
-        .child(
-            &gtk::Box::builder()
-                .css_classes(["line-profile-cover"])
-                .build(),
-        )
-        .overflow(gtk::Overflow::Hidden)
-        .build();
-    let cover = gtk::Picture::builder()
-        .content_fit(gtk::ContentFit::Cover)
-        .can_shrink(true)
-        .accessible_role(gtk::AccessibleRole::Presentation)
-        .build();
-    screen.add_overlay(&cover);
-    // A video cover plays over its still.
-    let cover_video = gtk::Picture::builder()
-        .name("my_profile_cover_video")
-        .content_fit(gtk::ContentFit::Cover)
-        .can_shrink(true)
-        .accessible_role(gtk::AccessibleRole::Presentation)
-        .visible(false)
-        .build();
-    screen.add_overlay(&cover_video);
-    let cover_video = video_frames::Clip::new(&cover_video);
-
+    let screen = Screen::new(state, &t("my_profile_title"), "my_profile_cover_video");
     let (avatar, portrait) = avatar_menu(state);
     let card = Rc::new(Card {
         saved: RefCell::default(),
@@ -438,53 +376,17 @@ pub(super) fn open(state: &AppState) {
         let (state, card) = (state.clone(), card.clone());
         button.connect_clicked(move |_| edit_field(&state, &card, field));
     }
-    let message = label(&t("user_profile_loading"));
-    message.set_xalign(0.5);
-    message.set_justify(gtk::Justification::Center);
-    message.set_margin_start(16);
-    message.set_margin_end(16);
-    message.add_css_class("line-profile-text");
-
-    // Shaded from the bottom so the text reads on any cover.
-    let body = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(4)
-        .valign(gtk::Align::End)
-        .vexpand(true)
-        .css_classes(["line-profile-info"])
-        .build();
+    let message = note();
+    let body = &screen.body;
     body.append(&avatar);
     body.append(&name);
     body.append(&status);
     body.append(&message);
-    let scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .child(&body)
-        .build();
-    screen.add_overlay(&scroll);
-    let header = libadwaita::HeaderBar::builder().show_title(false).build();
-    header.add_css_class("line-profile-header");
-    let toolbar = libadwaita::ToolbarView::builder()
-        .extend_content_to_top_edge(true)
-        .content(&screen)
-        .build();
-    toolbar.add_top_bar(&header);
-    dialog.set_child(Some(&toolbar));
-    sticker_library::track_dialog(state, &dialog);
-    dialog.present(Some(&state.window));
+    sticker_library::track_dialog(state, &screen.dialog);
+    screen.dialog.present(Some(&state.window));
     portrait.refresh(state);
 
-    request(state, "get_my_cover_video", json!({}), move |_, result| {
-        play_downloaded(&cover_video, result, COVER_FRAME);
-    });
-    let cover = cover.downgrade();
-    request(state, "get_my_cover", json!({}), move |_, result| {
-        if let Some(path) = result.ok().and_then(|reply| reply["coverPath"].as_str())
-            && let Some(cover) = cover.upgrade()
-        {
-            attach_texture_async(cover, path.to_string(), 900);
-        }
-    });
+    screen.load_cover(state, "get_my_cover", "get_my_cover_video", json!({}));
     request(
         state,
         "get_my_profile",
@@ -717,19 +619,8 @@ impl Preview {
     }
 }
 
-/// Play the video the sidecar answered with, if there is one.
-fn play_downloaded(
-    video: &video_frames::Clip,
-    result: Result<&Value, String>,
-    (width, height): (i32, i32),
-) {
-    if let Some(path) = result.ok().and_then(|reply| reply["videoPath"].as_str()) {
-        video.play(path, width, height);
-    }
-}
-
 /// The video picture, larger.
-fn view_video(state: &AppState, path: &str) {
+pub(super) fn view_video(state: &AppState, parent: &impl IsA<gtk::Widget>, path: &str) {
     let (dialog, content) = sheet(state, &t("my_profile_view_picture"), 460);
     let picture = gtk::Picture::builder()
         .name("my_profile_view_media")
@@ -739,7 +630,7 @@ fn view_video(state: &AppState, path: &str) {
         .build();
     content.append(&picture);
     let video = video_frames::Clip::new(&picture);
-    dialog.present(Some(&state.window));
+    dialog.present(Some(parent));
     video.play(path, VIEW_FRAME.0, VIEW_FRAME.1);
 }
 

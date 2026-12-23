@@ -7,6 +7,7 @@ type Runtime = {
   selfMid: () => string;
   name: (mid: string) => string | undefined;
   emit: (event: string, payload: Json) => void;
+  showAvatars?: (mids: string[]) => void;
 };
 const user = (mid: string) => /^u[a-zA-Z0-9_-]{1,128}$/.test(mid);
 
@@ -72,6 +73,7 @@ export function createContactBlocks(runtime: Runtime) {
       }));
       known = true;
       publish();
+      runtime.showAvatars?.(contacts.map((c) => c.mid));
     }
     return snapshot();
   }

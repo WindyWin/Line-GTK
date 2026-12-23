@@ -289,3 +289,28 @@ Deno.test("名前の変更・キャッシュ期限と、個別の表示名を反
   await settle();
   assertEquals(f.events.at(-1)?.name, "変更した名前");
 });
+
+Deno.test("group senders get their picture once, not with every message", async () => {
+  const pictures: string[] = [];
+  const f = fixture({
+    avatarPathFor: (mid) => Promise.resolve(`/avatars/${mid}.jpg`),
+    emitAvatar: (mid) => pictures.push(mid),
+  });
+  f.talk.getContacts = ({ mids }) =>
+    Promise.resolve(mids.map((mid) => ({
+      mid,
+      displayName: "名前",
+      displayNameOverridden: "",
+      picturePath: "/picture",
+    })));
+  f.service.observe([groupMessage("u-stranger")]);
+  await settle();
+  assertEquals(pictures, ["u-stranger"]);
+  f.service.observe([groupMessage("u-stranger")]);
+  await settle();
+  assertEquals(pictures, ["u-stranger"]);
+  f.advance(600_001);
+  f.service.observe([groupMessage("u-stranger")]);
+  await settle();
+  assertEquals(pictures, ["u-stranger", "u-stranger"]);
+});

@@ -208,13 +208,34 @@ button.line-read-pause:active, button.line-read-pause:checked:active { backgroun
         button.line-profile-text:hover {
             background: alpha(white, 0.18);
         }
+        button.line-profile-avatar,
         .line-profile-avatar > button {
             padding: 3px;
             border-radius: 999px;
             background: white;
         }
+        button.line-profile-avatar:hover,
         .line-profile-avatar > button:hover {
             box-shadow: 0 0 0 3px alpha(@accent_bg_color, 0.55);
+        }
+        button.line-profile-action {
+            padding: 6px 4px;
+            min-width: 64px;
+            border-radius: 14px;
+        }
+        .line-profile-action-icon {
+            padding: 13px;
+            border-radius: 999px;
+            background: alpha(white, 0.2);
+        }
+        .line-profile-primary .line-profile-action-icon {
+            background: #06c755;
+        }
+        .line-profile-blocked {
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: @destructive_bg_color;
+            color: @destructive_fg_color;
         }
         .line-profile-badge {
             padding: 7px;

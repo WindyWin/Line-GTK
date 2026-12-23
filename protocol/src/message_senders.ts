@@ -207,7 +207,11 @@ export function createMessageSenders(runtime: Runtime) {
       const reply = message.replyTo as Json | null | undefined;
       if (reply && !reply.mine && userMid(reply.from)) mids.add(reply.from);
     }
-    resolve([...mids]);
+    // Pictures shown a moment ago are not announced again for every message.
+    const shown = (mid: string) => (avatars.get(mid)?.until ?? 0) > now();
+    const withAvatars = !!runtime.avatarPathFor;
+    resolve([...mids].filter((mid) => !shown(mid)), withAvatars);
+    resolve([...mids].filter(shown));
   }
 
   function resolve(mids: string[], withAvatars = false) {

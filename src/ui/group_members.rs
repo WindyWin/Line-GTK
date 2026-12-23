@@ -160,7 +160,7 @@ fn populate(
     }
 }
 
-fn person_row(person: &Person, account: &str) -> libadwaita::ActionRow {
+fn person_row(state: &AppState, person: &Person, account: &str) -> libadwaita::ActionRow {
     let row = libadwaita::ActionRow::builder()
         .title(&person.name)
         .use_markup(false)
@@ -172,10 +172,8 @@ fn person_row(person: &Person, account: &str) -> libadwaita::ActionRow {
             String::new()
         })
         .build();
-    let avatar = libadwaita::Avatar::new(32, Some(&person.name), true);
-    avatar
-        .upcast_ref::<gtk::Widget>()
-        .set_accessible_role(gtk::AccessibleRole::Presentation);
+    let avatar = user_profile::list_avatar(state, &person.mid, &person.name);
+    avatar.set_valign(gtk::Align::Center);
     row.add_prefix(&avatar);
     row
 }
@@ -267,7 +265,7 @@ fn wire_member_actions(state: &AppState, ui: &Ui) {
 }
 
 fn member_row(state: &AppState, ui: &Ui, person: &Person) -> libadwaita::ActionRow {
-    let row = person_row(person, &ui.account);
+    let row = person_row(state, person, &ui.account);
     let target = (person.mid.as_str(), person.name.as_str()).to_variant();
     row.set_activatable(true);
     let profile_target = target.clone();
@@ -732,7 +730,7 @@ pub(super) fn response(
                 member_row(state, &ui, person)
             });
             populate(&ui.pending, details.invitees, |person| {
-                person_row(person, &ui.account)
+                person_row(state, person, &ui.account)
             });
             ui.title.set_subtitle(&details.name);
             set_status(&ui.status, None);
@@ -754,7 +752,9 @@ pub(super) fn response(
             ui.selected
                 .borrow_mut()
                 .retain(|mid| eligible.contains(mid));
-            populate(&ui.candidates, people, |person| candidate_row(&ui, person));
+            populate(&ui.candidates, people, |person| {
+                candidate_row(state, &ui, person)
+            });
             set_status(&ui.invite_status, hint);
             ui.candidates.scroll.set_visible(true);
         }
@@ -770,8 +770,8 @@ pub(super) fn response(
     set_busy(&ui, false);
 }
 
-fn candidate_row(ui: &Ui, person: &Person) -> libadwaita::ActionRow {
-    let row = person_row(person, &ui.account);
+fn candidate_row(state: &AppState, ui: &Ui, person: &Person) -> libadwaita::ActionRow {
+    let row = person_row(state, person, &ui.account);
     let check = gtk::CheckButton::builder()
         .active(ui.selected.borrow().contains(&person.mid))
         .valign(gtk::Align::Center)

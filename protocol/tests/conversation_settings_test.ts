@@ -10,6 +10,7 @@ function fixture() {
   let mutation: () => Promise<void> = () => Promise.resolve();
   const sent: { chatMid: string; targetUserMids: string[] }[] = [];
   const reads: unknown[] = [];
+  const shown: { mid: string; picturePath: string }[][] = [];
   const client = {
     base: {
       talk: {
@@ -47,6 +48,7 @@ function fixture() {
             displayName: `Name ${mid}`,
             displayNameOverridden: mid === "u-friend" ? "My friend" : "",
             type: mid === "u-bot" ? "BOT" : "MID",
+            picturePath: mid === "u-self" ? "" : `/picture-${mid}`,
           }));
         },
         inviteIntoChat: async (
@@ -63,10 +65,12 @@ function fixture() {
   const service = createConversationSettings({
     getClient: () => current,
     selfMid: () => account,
+    showAvatars: (people) => shown.push(people),
   });
   return {
     service,
     sent,
+    shown,
     reads,
     logout: () => {
       current = null;
@@ -247,4 +251,17 @@ Deno.test("failed invitations release lock and simultaneous submission sends onl
   finish();
   await first;
   assertEquals(f.sent.length, 2);
+});
+
+Deno.test("pictures are loaded for everyone listed, strangers included", async () => {
+  const f = fixture();
+  await f.service.details("c-group");
+  await f.service.candidates("c-group");
+  assertEquals(f.shown, [
+    [
+      { mid: "u-member", picturePath: "/picture-u-member" },
+      { mid: "u-invited", picturePath: "/picture-u-invited" },
+    ],
+    [{ mid: "u-friend", picturePath: "/picture-u-friend" }],
+  ]);
 });

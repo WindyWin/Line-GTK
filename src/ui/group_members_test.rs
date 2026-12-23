@@ -198,6 +198,37 @@ fn group_settings_picker_refresh_failure_and_stale_responses() {
             .is_some_and(|focus| focus.is_ancestor(&roster.search))
     );
 
+    // Someone outside the chat list: their picture arrives after the list, and
+    // is still there when the list is built again.
+    let picture = root.join("linh.png");
+    let image = Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 64, 64).unwrap();
+    image.fill(0xd6336cff);
+    image.savev(&picture, "png", &[]).unwrap();
+    let shows_picture = |row: &libadwaita::ActionRow| {
+        descendants(row)
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<gtk::Picture>().ok())
+            .any(|picture| picture.paintable().is_some())
+    };
+    assert!(!shows_picture(&person_at(&roster.members, 2)));
+    let announce = || {
+        handle_event(
+            &state,
+            crate::protocol::ProtocolEvent::AvatarReady {
+                mid: "u-no-direct".into(),
+                avatar_path: picture.to_string_lossy().into_owned(),
+            },
+        );
+        settle();
+    };
+    announce();
+    assert!(shows_picture(&person_at(&roster.members, 2)));
+    screenshot(&roster.window, "members-pictures");
+    respond(Request::Details, true, &details);
+    settle();
+    assert!(shows_picture(&person_at(&roster.members, 2)));
+    roster.search.grab_focus();
+
     let alex = person_at(&roster.members, 0);
     let jamie = person_at(&roster.members, 1);
     let linh = person_at(&roster.members, 2);

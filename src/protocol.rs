@@ -146,6 +146,10 @@ pub struct UserProfile {
     pub avatar_path: Option<String>,
     #[serde(rename = "isSelf", default)]
     pub is_self: bool,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(rename = "isFriend", default)]
+    pub is_friend: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]

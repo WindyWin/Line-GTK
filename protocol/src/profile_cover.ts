@@ -1,9 +1,11 @@
 import type { Client } from "@evex/linejs";
-import { join } from "@std/path";
+import { dirname, join } from "@std/path";
+import { isProfileMid } from "./user_profiles.ts";
 
-// The cover (background) of the signed-in user's profile: a picture, and for a
-// video cover also the video, with the picture as its still. LINE documents no
-// API for it, so any failure just means there is nothing to show.
+// The cover (background) of a profile, the signed-in user's or someone else's:
+// a picture, and for a video cover also the video, with the picture as its
+// still. LINE documents no API for it, so any failure just means there is
+// nothing to show.
 
 const HOME_CHANNEL_ID = "1341209850";
 const GATEWAY = "https://gw.line.naver.jp";
@@ -78,21 +80,46 @@ async function exists(path: string) {
 }
 
 async function store(path: string, bytes: Uint8Array) {
-  await Deno.writeFile(`${path}.tmp`, bytes);
-  await Deno.rename(`${path}.tmp`, path);
+  await Deno.mkdir(dirname(path), { recursive: true });
+  // The same cover can be asked for twice at once.
+  const temporary = `${path}.${crypto.randomUUID()}.tmp`;
+  await Deno.writeFile(temporary, bytes);
+  await Deno.rename(temporary, path);
 }
 
 export function createProfileCover(runtime: Runtime) {
   const fetchPublic = runtime.fetchPublic ?? fetch;
 
-  async function lookup(client: Client, mid: string) {
+  type Found = { id: string | null; videoId: string | null; token: string };
+  let lookups = new Map<string, Promise<Found | null>>();
+  let lookupClient: Client | null = null;
+
+  /** The picture and the video are asked for together; look them up once. */
+  function lookup(client: Client, self: string, mid: string) {
+    if (lookupClient !== client) {
+      lookupClient = client;
+      lookups = new Map();
+    }
+    const running = lookups;
+    const pending = running.get(mid);
+    if (pending) return pending;
+    const task = find(client, self, mid).finally(() => running.delete(mid));
+    running.set(mid, task);
+    return task;
+  }
+
+  async function find(
+    client: Client,
+    self: string,
+    mid: string,
+  ): Promise<Found | null> {
     const { channelAccessToken } = await client.base.channel
       .approveChannelAndIssueChannelToken({ channelId: HOME_CHANNEL_ID });
     const headers = {
       accept: "application/json",
       "user-agent": client.base.request.userAgent,
       "x-line-application": client.base.request.systemType,
-      "x-line-mid": mid,
+      "x-line-mid": self,
       "x-line-channeltoken": channelAccessToken ?? "",
       "x-line-bdbtemplateversion": "v1",
       "x-lhm": "GET",
@@ -112,7 +139,7 @@ export function createProfileCover(runtime: Runtime) {
         const id = coverObjectId(reply);
         const videoId = coverVideoId(reply);
         if (id || videoId) {
-          return { id, videoId, channelToken: channelAccessToken ?? "" };
+          return { id, videoId, token: channelAccessToken ?? "" };
         }
         // Field names only, enough to adjust the parser.
         console.error(
@@ -172,46 +199,56 @@ export function createProfileCover(runtime: Runtime) {
     return null;
   }
 
-  function session() {
+  function session(target: unknown) {
     const client = runtime.getClient();
-    const mid = runtime.selfMid();
-    if (!client || !mid) throw new Error("my_profile_not_logged_in");
+    const self = runtime.selfMid();
+    if (!client || !self) throw new Error("my_profile_not_logged_in");
     const check = () => {
-      if (runtime.getClient() !== client || runtime.selfMid() !== mid) {
+      if (runtime.getClient() !== client || runtime.selfMid() !== self) {
         throw new Error("my_profile_not_logged_in");
       }
     };
-    return { client, mid, check };
+    if (target !== undefined && !isProfileMid(target)) {
+      throw new Error("user_profile_invalid_user");
+    }
+    return { client, self, mid: target ?? self, check };
   }
 
-  /** A local copy of the cover; the previous copy when LINE can't be asked. */
-  async function get() {
-    const { client, mid, check } = session();
-    let bytes: Uint8Array | null = null;
+  /**
+   * A local copy of the cover of `target`, or of the signed-in user. Their own
+   * previous copy is kept for when LINE can't be asked.
+   */
+  async function get(target?: unknown) {
+    const { client, self, mid, check } = session(target);
+    const own = mid === self;
+    let path = own ? join(runtime.workDir, `my-cover-${mid}.jpg`) : null;
     try {
-      const found = await lookup(client, mid);
+      const found = await lookup(client, self, mid);
       check();
       if (found?.id) {
-        bytes = await download(
-          client,
-          mid,
-          found.id,
-          found.channelToken,
-          PICTURE,
-        );
+        // A new cover gets a new id, so someone else's copy never goes stale.
+        const next = path ?? join(runtime.workDir, `cover-${found.id}.jpg`);
+        if (own || !await exists(next)) {
+          const bytes = await download(
+            client,
+            mid,
+            found.id,
+            found.token,
+            PICTURE,
+          );
+          check();
+          if (bytes) await store(next, bytes);
+        }
+        path = next;
       }
     } catch (error) {
       console.error("[profile cover]", error);
     }
     check();
-    const path = join(runtime.workDir, `my-cover-${mid}.jpg`);
-    if (bytes) {
-      await Deno.mkdir(runtime.workDir, { recursive: true });
-      await store(path, bytes);
-    }
     return {
-      accountMid: mid,
-      coverPath: await exists(path) ? path : null,
+      accountMid: self,
+      mid,
+      coverPath: path && await exists(path) ? path : null,
     };
   }
 
@@ -219,29 +256,29 @@ export function createProfileCover(runtime: Runtime) {
    * A local copy of the cover video, if the cover is one. Asked for on its own
    * so that the picture does not wait for it.
    */
-  async function video() {
-    const { client, mid, check } = session();
-    const none = { accountMid: mid, videoPath: null };
+  async function video(target?: unknown) {
+    const { client, self, mid, check } = session(target);
+    const none = { accountMid: self, mid, videoPath: null };
     try {
-      const found = await lookup(client, mid);
+      const found = await lookup(client, self, mid);
       check();
       if (!found?.videoId) return none;
       // A new video gets a new id, so a copy never goes stale.
-      const path = join(runtime.workDir, `my-cover-video-${found.videoId}.mp4`);
+      const prefix = mid === self ? "my-cover-video" : "cover-video";
+      const path = join(runtime.workDir, `${prefix}-${found.videoId}.mp4`);
       if (!await exists(path)) {
         const bytes = await download(
           client,
           mid,
           found.videoId,
-          found.channelToken,
+          found.token,
           VIDEO,
         );
         check();
         if (!bytes) return none;
-        await Deno.mkdir(runtime.workDir, { recursive: true });
         await store(path, bytes);
       }
-      return { accountMid: mid, videoPath: path };
+      return { accountMid: self, mid, videoPath: path };
     } catch (error) {
       check();
       console.error("[profile cover] video", error);

@@ -12,6 +12,7 @@ const MP4 = new TextEncoder().encode("\0\0\0\x18ftypisom-video");
 function fixture(workDir: string) {
   const urls: string[] = [];
   const publicHeaders: unknown[] = [];
+  const lookupMids: unknown[] = [];
   let reply: unknown = {
     code: 0,
     result: { coverObsInfo: { objectId: "c1" } },
@@ -29,9 +30,10 @@ function fixture(workDir: string) {
         getHeader: () => ({ "x-line-access": "secret" }),
       },
       obs: { prefix: "https://obs.invalid/" },
-      fetch: (url: string) => {
+      fetch: (url: string, init: { headers: Record<string, string> }) => {
         urls.push(url);
         if (url.includes(".json")) {
+          lookupMids.push(init.headers["x-line-mid"]);
           return Promise.resolve(Response.json(reply));
         }
         const file = url.includes("/myhome/vc/") ? MP4 : JPEG;
@@ -58,6 +60,7 @@ function fixture(workDir: string) {
     service,
     urls,
     publicHeaders,
+    lookupMids,
     setReply: (v: unknown) => (reply = v),
     setPrivateStatus: (v: number) => (privateStatus = v),
     logout: () => (current = null),
@@ -144,4 +147,48 @@ Deno.test("a picture cover has no video", () =>
       coverVideoId({ result: { videoCoverObsInfo: { objectId: "../x" } } }),
       null,
     );
+  }));
+
+Deno.test("someone else's cover is asked for as the signed-in user", () =>
+  withDir(async (dir) => {
+    const f = fixture(dir);
+    f.setReply({
+      code: 0,
+      result: {
+        coverObsInfo: { objectId: "c9" },
+        videoCoverObsInfo: { objectId: "v9" },
+      },
+    });
+    const [cover, video] = await Promise.all([
+      f.service.get("u-friend"),
+      f.service.video("u-friend"),
+    ]);
+    assertEquals(cover.mid, "u-friend");
+    assertEquals(await Deno.readFile(cover.coverPath!), JPEG);
+    assertEquals(await Deno.readFile(video.videoPath!), MP4);
+    // Both share one lookup, for the friend but in the user's own name.
+    const lookups = f.urls.filter((url) => url.includes(".json"));
+    assertEquals(lookups.length, 1);
+    assertEquals(lookups[0].endsWith("homeId=u-friend"), true);
+    assertEquals(f.lookupMids, ["u-self"]);
+    // The same cover is not downloaded again.
+    await f.service.get("u-friend");
+    assertEquals(f.urls.filter((url) => url.endsWith("/c/c9")).length, 1);
+    // One person's cover never stands in for another's.
+    f.setReply({ code: 500 });
+    assertEquals((await f.service.get("u-other")).coverPath, null);
+    assertEquals((await f.service.get()).coverPath, null);
+  }));
+
+Deno.test("covers are only looked up for users", () =>
+  withDir(async (dir) => {
+    const f = fixture(dir);
+    for (const mid of ["../u", "c-group", null]) {
+      await assertRejects(
+        () => f.service.get(mid),
+        Error,
+        "user_profile_invalid_user",
+      );
+    }
+    assertEquals(f.urls, []);
   }));

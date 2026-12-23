@@ -27,6 +27,9 @@ pub(super) type MessageListFingerprint = (String, Vec<MessageInfo>);
 /// Messages loaded for the open chat that are not drawn yet.
 pub(super) type RenderBatch = Rc<RefCell<Vec<MessageInfo>>>;
 
+/// A picture on disk and when it was written.
+pub type KnownAvatar = (String, Option<std::time::SystemTime>);
+
 #[derive(Clone)]
 pub(super) struct AppState {
     pub auto_login: Rc<RefCell<super::auto_login::State>>,
@@ -98,6 +101,9 @@ pub(super) struct AppState {
     pub media_msgs: Rc<RefCell<HashMap<String, MessageInfo>>>,
     pub receipt_slots: Rc<RefCell<HashMap<String, super::read_details::Slot>>>,
     pub reader_avatars: Rc<RefCell<HashMap<String, gtk::gdk::Texture>>>,
+    /// Pictures announced so far, with when the file was written. Covers people
+    /// who are not in the chat list.
+    pub avatar_paths: Rc<RefCell<HashMap<String, KnownAvatar>>>,
     pub msg_created: Rc<RefCell<HashMap<String, i64>>>,
     pub last_msg_day: Rc<RefCell<Option<chrono::NaiveDate>>>,
     pub seen_msg_ids: Rc<RefCell<HashSet<String>>>,

@@ -557,9 +557,12 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
         ProtocolEvent::SenderProfile { mid, name } => message_senders::apply(state, mid, name),
         ProtocolEvent::EmojiReady { key, path } => emojis::ready(state, key, path),
         ProtocolEvent::AvatarReady { mid, avatar_path } => {
-            read_details::avatar_ready(state, &mid, &avatar_path);
+            // The same file is announced again whenever someone lists the person.
+            if user_profile::remember_avatar(state, &mid, &avatar_path) {
+                read_details::avatar_ready(state, &mid, &avatar_path);
+                user_profile::avatar_ready(&mid, &avatar_path);
+            }
             mentions::avatar_ready(state, &mid, &avatar_path);
-            user_profile::avatar_ready(&mid, &avatar_path);
             user_profile::header_avatar_ready(state, &mid, &avatar_path);
             if state.self_mid.borrow().as_deref() == Some(mid.as_str()) {
                 *state.self_avatar_path.borrow_mut() = Some(avatar_path.clone());
@@ -1372,6 +1375,7 @@ pub(super) fn on_logged_in(state: &AppState, result: &serde_json::Value) {
     read_details::close();
     sticker_suggest::reset(state);
     state.reader_avatars.borrow_mut().clear();
+    state.avatar_paths.borrow_mut().clear();
     let saved_view = cache_boot::active(state);
     chat_snapshots::clear();
     contact_blocks::reset(state);
@@ -1478,6 +1482,7 @@ pub(super) fn show_login(state: &AppState, hint: &str) {
     notification_reply::reset(state);
     read_details::close();
     state.reader_avatars.borrow_mut().clear();
+    state.avatar_paths.borrow_mut().clear();
     read_position::reset(state);
     cache_boot::abort(state);
     conversation_settings::set_header(state, None);

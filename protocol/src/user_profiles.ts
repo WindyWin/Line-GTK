@@ -8,6 +8,8 @@ export type UserProfile = {
   avatarPath: string | null;
   kind: string;
   isSelf: boolean;
+  /** Unknown for official accounts and when LINE leaves it out. */
+  isFriend: boolean | null;
 };
 
 type Runtime = {
@@ -20,6 +22,8 @@ type Runtime = {
   ) => Promise<string | null>;
   kindOf: (contact: unknown) => string;
   emit: (event: string, payload: Record<string, unknown>) => void;
+  /** Called once a new friend is on LINE, to give them a chat. */
+  added?: (mid: string) => Promise<void>;
   now?: () => number;
 };
 
@@ -32,6 +36,13 @@ export function isProfileMid(value: unknown): value is string {
 
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+/** The two "blocked" and "recommended" states carry the friendship too. */
+export function isFriend(contact: unknown): boolean | null {
+  const status = (contact as { status?: unknown } | null)?.status;
+  if (status === undefined || status === null) return null;
+  return ["FRIEND", "FRIEND_BLOCKED", "1", "2"].includes(String(status));
 }
 
 export function createUserProfiles(runtime: Runtime) {
@@ -61,6 +72,7 @@ export function createUserProfiles(runtime: Runtime) {
   ): Promise<UserProfile> {
     const contact = await client.base.talk.getContact({ mid });
     const picturePath = contact.picturePath || null;
+    const kind = runtime.kindOf(contact);
     const profile: UserProfile = {
       mid,
       name: text(contact.displayNameOverridden) || text(contact.displayName) ||
@@ -68,8 +80,9 @@ export function createUserProfiles(runtime: Runtime) {
       statusMessage: text(contact.statusMessage),
       picturePath,
       avatarPath: null,
-      kind: runtime.kindOf(contact),
+      kind,
       isSelf: mid === self,
+      isFriend: kind === "bot" ? null : isFriend(contact),
     };
     try {
       profile.avatarPath = await runtime.avatarPathFor(mid, picturePath, true);
@@ -116,5 +129,42 @@ export function createUserProfiles(runtime: Runtime) {
     inflight.delete(mid);
   }
 
-  return { get, forget };
+  /** Add someone as a friend; `chatMid` is the group they were found in. */
+  async function add(mid: unknown, chatMid?: unknown): Promise<UserProfile> {
+    if (!isProfileMid(mid)) throw new Error("user_profile_invalid_user");
+    const { client, self } = sync();
+    if (mid === self) throw new Error("user_profile_invalid_user");
+    const check = () => {
+      if (runtime.getClient() !== client || runtime.selfMid() !== self) {
+        throw new Error("user_profile_not_logged_in");
+      }
+    };
+    const group = typeof chatMid === "string" &&
+        /^[cr][a-zA-Z0-9_-]{1,128}$/.test(chatMid)
+      ? chatMid
+      : undefined;
+    let failed = false;
+    try {
+      await client.base.relation.addFriendByMid({
+        mid,
+        trackingMetaHint: group,
+      });
+    } catch (error) {
+      console.error("[add friend]", error);
+      failed = true;
+    }
+    check();
+    // LINE also refuses someone who was added on another device meanwhile.
+    const profile = await get(mid, true).catch(() => null);
+    check();
+    if (failed && !profile?.isFriend) throw new Error("friend_add_failed");
+    await runtime.added?.(mid);
+    check();
+    if (!profile) throw new Error("user_profile_failed");
+    // LINE can take a moment to report the new state.
+    profile.isFriend = true;
+    return profile;
+  }
+
+  return { get, forget, add };
 }

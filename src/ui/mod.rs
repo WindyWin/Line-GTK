@@ -42,6 +42,7 @@ mod notification_reply;
 mod notifications;
 mod pinned_chats;
 mod poll_create;
+mod profile_card;
 mod profile_edit;
 mod reactions;
 mod read_details;
@@ -297,6 +298,7 @@ fn build_ui(
         media_msgs: Rc::new(RefCell::new(HashMap::new())),
         receipt_slots: Rc::new(RefCell::new(HashMap::new())),
         reader_avatars: Rc::new(RefCell::new(HashMap::new())),
+        avatar_paths: Rc::new(RefCell::new(HashMap::new())),
         msg_created: Rc::new(RefCell::new(HashMap::new())),
         last_msg_day: Rc::new(RefCell::new(None)),
         seen_msg_ids: Rc::new(RefCell::new(HashSet::new())),

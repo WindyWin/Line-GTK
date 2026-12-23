@@ -16,6 +16,7 @@ function fixture(workDir: string) {
   const service = createProfileVideo({
     getClient: () => current,
     selfMid: () => "u-self",
+    pictureOf: (mid) => Promise.resolve(`/picture-of-${mid}`),
     workDir,
     fetchPublic: (url, init) => {
       urls.push(String(url));
@@ -78,5 +79,20 @@ Deno.test("video picture needs a signed-in account", () =>
       () => f.service.get(),
       Error,
       "my_profile_not_logged_in",
+    );
+  }));
+
+Deno.test("someone else's video picture comes from their own picture", () =>
+  withDir(async (dir) => {
+    const f = fixture(dir);
+    const video = await f.service.get("u-friend");
+    assertEquals(await Deno.readFile(video.videoPath!), MP4);
+    assertEquals(f.urls, [
+      "https://profile.line-scdn.net/picture-of-u-friend/vp",
+    ]);
+    await assertRejects(
+      () => f.service.get("c-group"),
+      Error,
+      "user_profile_invalid_user",
     );
   }));

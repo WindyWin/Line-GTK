@@ -177,13 +177,16 @@ pub(super) fn change(state: &AppState, mid: &str, next: bool) {
     dialog.set_close_response("cancel");
     dialog.set_response_appearance("block", libadwaita::ResponseAppearance::Destructive);
     let s = state.clone();
+    let asked = mid;
     let mid = mid.to_string();
     dialog.connect_response(None, move |_, response| {
         if response == "block" {
             submit(&s, &account, &mid, true);
         }
     });
-    dialog.present(Some(&state.window));
+    // Over the profile when asked from there: it may have its own window.
+    let parent = user_profile::showing(asked);
+    dialog.present(Some(parent.as_ref().unwrap_or(state.window.upcast_ref())));
 }
 
 pub(super) fn wire(state: &AppState) {
@@ -294,6 +297,9 @@ fn render(state: &AppState) {
             .margin_start(12)
             .margin_end(12)
             .build();
+        let avatar = user_profile::list_avatar(state, &contact.mid, &contact.name);
+        avatar.set_valign(gtk::Align::Center);
+        row.append(&avatar);
         row.append(
             &gtk::Label::builder()
                 .label(&contact.name)
