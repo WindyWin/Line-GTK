@@ -40,6 +40,7 @@ mod message_senders;
 mod messages;
 mod notification_reply;
 mod notifications;
+mod open_files;
 mod pinned_chats;
 mod poll_create;
 mod profile_card;
@@ -98,27 +99,50 @@ use theme::apply_animations;
 pub fn run(repo_root: PathBuf, data_dir: PathBuf, background: bool) -> Result<()> {
     let app = Application::builder()
         .application_id("dev.linegtk.LineGtk")
-        .flags(gio::ApplicationFlags::FLAGS_NONE)
+        // "Open with LINE GTK" in a file manager arrives as `open`, also when
+        // forwarded from a second launch to the running instance.
+        .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
+    // Kept for `open`, which needs the running UI. Dropped at shutdown so the
+    // state (and the sidecar it owns) is not kept alive by the app itself.
+    let ui: Rc<RefCell<Option<AppState>>> = Rc::default();
+    {
+        let ui = ui.clone();
+        app.connect_shutdown(move |_| {
+            ui.replace(None);
+        });
+    }
 
-    app.connect_activate(move |app| {
-        // 再起動要求は既存の画面を表示する。鍵を共有する通信処理を重複させない。
-        if let Some(window) = app
-            .windows()
-            .into_iter()
-            .find(|w| w.is::<ApplicationWindow>())
-        {
-            // Only a later launch reaches here, forwarded from another process.
-            // `background` belongs to this primary's own start, not to that
-            // launch, so it must not decide; background launches never forward.
-            window.set_visible(true);
-            window.present();
-            return;
-        }
-        if let Err(e) = build_ui(app, repo_root.clone(), data_dir.clone(), background) {
-            eprintln!("failed to start UI: {e:#}");
-        }
-    });
+    {
+        let ui = ui.clone();
+        let repo_root = repo_root.clone();
+        let data_dir = data_dir.clone();
+        app.connect_activate(move |app| {
+            // 再起動要求は既存の画面を表示する。鍵を共有する通信処理を重複させない。
+            if let Some(window) = main_window(app) {
+                // Only a later launch reaches here, forwarded from another process.
+                // `background` belongs to this primary's own start, not to that
+                // launch, so it must not decide; background launches never forward.
+                window.set_visible(true);
+                window.present();
+                return;
+            }
+            start_ui(app, &ui, repo_root.clone(), data_dir.clone(), background);
+        });
+    }
+
+    {
+        let ui = ui.clone();
+        app.connect_open(move |app, files, _hint| {
+            let running = main_window(app).and_then(|_| ui.borrow().clone());
+            // Opening files is a user action, so the window always shows.
+            let state =
+                running.or_else(|| start_ui(app, &ui, repo_root.clone(), data_dir.clone(), false));
+            if let Some(state) = state {
+                open_files::receive(&state, files);
+            }
+        });
+    }
 
     // A hidden autostart launch must not pop a running instance's window open,
     // so it exits instead of forwarding an activation to that instance.
@@ -136,6 +160,31 @@ pub fn run(repo_root: PathBuf, data_dir: PathBuf, background: bool) -> Result<()
         anyhow::bail!("gtk exited with {code:?}");
     }
     Ok(())
+}
+
+fn main_window(app: &Application) -> Option<gtk::Window> {
+    app.windows()
+        .into_iter()
+        .find(|w| w.is::<ApplicationWindow>())
+}
+
+fn start_ui(
+    app: &Application,
+    ui: &Rc<RefCell<Option<AppState>>>,
+    repo_root: PathBuf,
+    data_dir: PathBuf,
+    background: bool,
+) -> Option<AppState> {
+    match build_ui(app, repo_root, data_dir, background) {
+        Ok(state) => {
+            ui.replace(Some(state.clone()));
+            Some(state)
+        }
+        Err(e) => {
+            eprintln!("failed to start UI: {e:#}");
+            None
+        }
+    }
 }
 
 fn build_ui(
@@ -406,6 +455,7 @@ fn build_ui(
         emoji_views: Rc::new(RefCell::new(Vec::new())),
         emoji_textures: Rc::new(RefCell::new(HashMap::new())),
         reactions: Rc::new(RefCell::new(reactions::ReactionUi::default())),
+        open_files: Rc::new(RefCell::new(open_files::Pending::default())),
     };
 
     read_pause::wire(&state);

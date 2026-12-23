@@ -25,6 +25,8 @@ pub(super) fn apply_chats(state: &AppState, mut chats: Vec<ChatInfo>, cached: bo
         update_mute_btn(state, chat.muted);
     }
     chat_filter::refresh(state);
+    // Files opened before the chat list loaded can now go to a chat.
+    open_files::offer(state);
 
     if n == 0 {
         set_side_state(state, "empty", Some(&crate::i18n::t("no_chats")));
