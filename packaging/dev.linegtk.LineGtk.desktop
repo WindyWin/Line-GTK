@@ -1,10 +1,13 @@
 [Desktop Entry]
 Name=LINE GTK
 Comment=Native unofficial LINE client
-Exec=line-gtk
+Exec=line-gtk %U
 Icon=line-gtk
 Terminal=false
 Type=Application
 Categories=Network;InstantMessaging;
 StartupWMClass=dev.linegtk.LineGtk
 StartupNotify=true
+# Every file type inherits from application/octet-stream, so LINE GTK is
+# offered in "Open With" for any file, behind apps for the file's own type.
+MimeType=application/octet-stream;
