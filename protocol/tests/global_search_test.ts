@@ -49,11 +49,13 @@ function runtime(
       memory: (chat: string) => options.memory?.[chat] ?? [],
       mask: (_chat: string, messages: Json[]) => {
         masked.push(...messages.map((m) => String(m.id)));
-        return Promise.resolve(messages.map((m) =>
-          options.unsent?.has(String(m.id))
-            ? { ...m, contentType: "UNSENT" }
-            : m
-        ));
+        return Promise.resolve(
+          messages.map((m) =>
+            options.unsent?.has(String(m.id))
+              ? { ...m, contentType: "UNSENT" }
+              : m
+          ),
+        );
       },
     },
   };
