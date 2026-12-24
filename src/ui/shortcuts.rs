@@ -16,6 +16,18 @@ const APP: &[Binding] = &[
     ("next-chat", "next_chat", "<Alt>Down", |s| {
         switch_chat(s, true)
     }),
+    (
+        "previous-unread-chat",
+        "previous_unread_chat",
+        "<Alt><Shift>Up",
+        |s| switch_unread_chat(s, false),
+    ),
+    (
+        "next-unread-chat",
+        "next_unread_chat",
+        "<Alt><Shift>Down",
+        |s| switch_unread_chat(s, true),
+    ),
     ("open-settings", "settings", "<Control>comma", |s| {
         click(&s.settings_btn)
     }),
@@ -156,6 +168,43 @@ fn switch_chat(state: &AppState, forward: bool) {
     };
     if let Some(row) = row {
         open_chat_row(state, &row);
+    }
+}
+
+/// Opens the nearest visible chat with unread messages, skipping the open one.
+/// Unlike Alt+Up/Down this wraps around, because a chat that gets a new message
+/// moves to the top of the list, above the one being read.
+fn switch_unread_chat(state: &AppState, forward: bool) {
+    let selected = state.chat_list.selected_row().map(|row| row.index());
+    let unread: Vec<gtk::ListBoxRow> = {
+        let chats = state.chats.borrow();
+        chat_rows(state)
+            .filter(|row| Some(row.index()) != selected)
+            .filter(|row| {
+                usize::try_from(row.index())
+                    .ok()
+                    .and_then(|index| chats.get(index))
+                    .is_some_and(|chat| chat.unread > 0)
+            })
+            .collect()
+    };
+    let indexes: Vec<i32> = unread.iter().map(gtk::ListBoxRow::index).collect();
+    if let Some(target) = next_unread_index(&indexes, selected, forward)
+        && let Some(row) = unread.iter().find(|row| row.index() == target)
+    {
+        open_chat_row(state, row);
+    }
+}
+
+/// Picks from `unread` (row indexes in list order) the first one after
+/// `selected` in the given direction, wrapping around at either end.
+fn next_unread_index(unread: &[i32], selected: Option<i32>, forward: bool) -> Option<i32> {
+    let after = |index: &&i32| selected.is_none_or(|selected| **index > selected);
+    let before = |index: &&i32| selected.is_none_or(|selected| **index < selected);
+    if forward {
+        unread.iter().find(after).or(unread.first()).copied()
+    } else {
+        unread.iter().rev().find(before).or(unread.last()).copied()
     }
 }
 
@@ -343,6 +392,23 @@ mod tests {
     use super::*;
     use history::integration_tests::{fixture_state, settle};
 
+    #[test]
+    fn next_unread_index_moves_in_list_order_and_wraps() {
+        let unread = [1, 4, 7];
+        assert_eq!(next_unread_index(&unread, Some(4), true), Some(7));
+        assert_eq!(next_unread_index(&unread, Some(4), false), Some(1));
+        assert_eq!(next_unread_index(&unread, Some(2), true), Some(4));
+        assert_eq!(next_unread_index(&unread, Some(2), false), Some(1));
+        assert_eq!(next_unread_index(&unread, Some(7), true), Some(1));
+        assert_eq!(next_unread_index(&unread, Some(9), true), Some(1));
+        assert_eq!(next_unread_index(&unread, Some(1), false), Some(7));
+        assert_eq!(next_unread_index(&unread, Some(0), false), Some(7));
+        assert_eq!(next_unread_index(&unread, None, true), Some(1));
+        assert_eq!(next_unread_index(&unread, None, false), Some(7));
+        assert_eq!(next_unread_index(&[], Some(3), true), None);
+        assert_eq!(next_unread_index(&[], None, false), None);
+    }
+
     fn press_escape(window: &impl IsA<gtk::Window>) {
         let controllers = window.as_ref().observe_controllers();
         let handled = (0..controllers.n_items())
@@ -374,8 +440,14 @@ mod tests {
             ("c-third", "Third"),
         ]
         .map(|(mid, name)| {
+            let unread = match mid {
+                "c-first" => 1,
+                "c-third" => 2,
+                _ => 0,
+            };
             serde_json::from_value::<ChatInfo>(serde_json::json!({
-                "mid": mid, "name": name, "preview": "Hello", "kind": "group"
+                "mid": mid, "name": name, "preview": "Hello", "kind": "group",
+                "unread": unread
             }))
             .unwrap()
         });
@@ -385,6 +457,12 @@ mod tests {
         let activate = |name| WidgetExt::activate_action(&state.window, name, None).unwrap();
 
         activate("win.previous-chat");
+        assert_eq!(state.current_chat.borrow().as_deref(), Some("c-first"));
+        activate("win.next-chat");
+        assert_eq!(state.current_chat.borrow().as_deref(), Some("c-second"));
+        activate("win.next-unread-chat");
+        assert_eq!(state.current_chat.borrow().as_deref(), Some("c-third"));
+        activate("win.next-unread-chat");
         assert_eq!(state.current_chat.borrow().as_deref(), Some("c-first"));
         activate("win.next-chat");
         assert_eq!(state.current_chat.borrow().as_deref(), Some("c-second"));

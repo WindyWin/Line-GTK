@@ -9,6 +9,8 @@
   "search_chats": "Tìm cuộc trò chuyện",
   "previous_chat": "Cuộc trò chuyện trước",
   "next_chat": "Cuộc trò chuyện tiếp theo",
+  "previous_unread_chat": "Cuộc trò chuyện chưa đọc trước",
+  "next_unread_chat": "Cuộc trò chuyện chưa đọc tiếp theo",
   "focus_composer": "Đặt con trỏ vào ô soạn tin nhắn",
   "insert_newline": "Xuống dòng",
   "dismiss_panel": "Đóng bảng đang mở",
