@@ -55,6 +55,7 @@ pub struct ShellWidgets {
     pub settings_btn: gtk::Button,
     pub friends_btn: gtk::Button,
     pub message_search_btn: gtk::Button,
+    pub global_search_btn: gtk::Button,
     pub poll_create_btn: gtk::Button,
     pub conversation_menu: gtk::MenuButton,
     pub side_title: gtk::Label,
@@ -205,8 +206,15 @@ pub fn build_shell_page() -> ShellWidgets {
         .css_classes(["title-3", "line-side-title"])
         .build();
     let side_spinner = gtk::Spinner::new();
+    let global_search_btn = gtk::Button::builder()
+        .icon_name("system-search-symbolic")
+        .action_name("win.search-all-messages")
+        .valign(gtk::Align::Center)
+        .css_classes(["flat", "circular"])
+        .build();
     side_header.append(&side_title);
     side_header.append(&side_spinner);
+    side_header.append(&global_search_btn);
 
     let compact_search_btn = gtk::Button::builder()
         .icon_name("system-search-symbolic")
@@ -832,6 +840,7 @@ pub fn build_shell_page() -> ShellWidgets {
         (&read_once_btn, Key::MarkRead),
         (&last_read_btn, Key::LastRead),
         (&message_search_btn, Key::Search),
+        (&global_search_btn, Key::Search),
         (&record_cancel_btn, Key::CancelRecording),
         (&record_send_btn, Key::Send),
         (&reply_cancel, Key::Close),
@@ -899,6 +908,7 @@ pub fn build_shell_page() -> ShellWidgets {
         settings_btn,
         friends_btn,
         message_search_btn,
+        global_search_btn,
         poll_create_btn,
         conversation_menu,
         side_title,

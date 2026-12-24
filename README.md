@@ -31,6 +31,7 @@ Everything checked below is implemented in the current Line-GTK feature set. The
 - [x] Unicode emoji input and inline display of received LINE emoji
 - [x] Native LINE text polls: view, vote, and create with multiple choice, anonymous votes, member-added options, and a closing date
 - [x] In-chat message search over saved history, 50 results per page, with jump to the message
+- [x] Search across all chats (saved history, grouped by chat, hidden chats left out)
 - [x] Chat filters, name/preview search, pinning, hiding, blocking, muting, and per-account persistence
 - [x] Read-receipt pause globally or per contact, mark read up to now, and unread sync from other devices
 - [x] Drafts, attachment previews, paste and drag-and-drop, and messages queued while reconnecting
@@ -91,7 +92,6 @@ These are native LINE features this client does not provide. The experimental vo
 - [ ] Creating groups, leaving or deleting groups, removing members, renaming, changing group pictures, and invitation-link controls
 - [ ] Group Notes/posts and group album management
 - [ ] Forwarding and sharing messages, multi-select actions, and pinning individual messages
-- [ ] Full-text search across all chats (search is per conversation and limited to saved history)
 - [ ] Per-chat backgrounds/themes, message translation, typing replies directly inside notifications, and message effects
 - [ ] Keep, Keep Memo, and saving messages to Keep
 - [ ] Official-account rich menus, buttons, and quick replies
@@ -129,6 +129,8 @@ Use **Mark read up to here** at the top of a chat or in its context menu to mark
 Click the arrow beside a message or choose **Reply** from its context menu to quote it. Cancel with × or Esc; switching chats clears the quote. Use the smile button or **React** menu to pick one of six standard reactions, a recent LINE emoji, or an emoji from an owned set. Click a reaction under a bubble to toggle yours; right-click or long-press it to see who reacted. Reactions from other devices are stored per account. The six standard reactions use LINE icons in `assets/reactions`. LINE may reject sending an emoji reaction, depending on conditions such as ownership; the official desktop client only displays received LINE emoji reactions.
 
 Open a conversation and click the search icon or press **Ctrl+F** to search saved message text and file names. Results appear newest first, with 50 per page; select one to jump to it in the conversation. Search covers history saved on this computer, so load older messages first if they are missing. Press **Esc** to close search.
+
+To search every chat at once, click the search icon beside **Chats** or press **Ctrl+Shift+F**. Results are grouped by chat, with the chat that has the newest match first and its three newest matches under it. Select a match to jump to it, or select the chat to open it with its own search already filled in. Hidden chats are left out, and only history saved on this computer is searched.
 
 Right-click a contact chat and confirm **Block** to block that person on LINE. Unblock from the same menu or **Settings → Features → Blocked users**. History remains, the list shows a blocked mark, and the one-to-one composer and send requests are disabled. Their group messages still appear. The server block list refreshes at startup, on resume, and after changes from another device. A failed request retains the last confirmed state. Blocking does not change read-pause settings or send a read receipt. Group behavior follows [LINE's help](https://help2.line.me/line/smartphone?contentId=200002013&lang=ja).
 

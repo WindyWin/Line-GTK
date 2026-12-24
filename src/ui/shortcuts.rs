@@ -16,6 +16,12 @@ const APP: &[Binding] = &[
     ("next-chat", "next_chat", "<Alt>Down", |s| {
         switch_chat(s, true)
     }),
+    (
+        global_search::ACTION,
+        "message_search_all",
+        "<Control><Shift>f",
+        global_search::open,
+    ),
     ("open-settings", "settings", "<Control>comma", |s| {
         click(&s.settings_btn)
     }),
@@ -258,6 +264,11 @@ pub(super) fn localize(state: &AppState) {
     label_shortcut(state, &state.composer, "type_message", "focus-composer");
     for (button, label, action) in [
         (&state.settings_btn, "settings", "open-settings"),
+        (
+            &state.global_search_btn,
+            "message_search_all",
+            global_search::ACTION,
+        ),
         (
             &state.compact_search_btn,
             "search_chats",
