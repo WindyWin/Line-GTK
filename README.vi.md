@@ -36,6 +36,7 @@ Mọi mục được đánh dấu [x] bên dưới đã có trong bản Line-GTK
 - [x] Bản nháp, xem trước tệp đính kèm, dán và kéo thả, và xếp tin nhắn chờ khi mất kết nối
 - [x] Chọn nhiều tệp một lần, và đính kèm thư mục dưới dạng một tệp .zip (bấm chuột phải vào nút đính kèm hoặc nhấn Ctrl+Shift+O)
 - [x] "Mở bằng LINE GTK" từ trình quản lý tệp: chọn cuộc trò chuyện, tệp nằm chờ trong phần đính kèm đến khi bạn bấm Gửi
+- [x] Chuyển tiếp chữ, nhãn dán, ảnh, video hay tệp từ menu chuột phải: chọn cuộc trò chuyện, chữ hoặc tệp nằm chờ trong ô soạn tin đến khi bạn bấm Gửi (nhãn dán được gửi ngay khi chọn)
 - [x] [Gửi văn bản an toàn hơn](docs/messaging-m0.md): hiện **Chưa xác định** khi chưa rõ kết quả; kiểm tra đích trước khi gửi lại, không tự gửi lại sau timeout
 
 **Sticker và emoji**
@@ -84,7 +85,7 @@ Mọi mục được đánh dấu [x] bên dưới đã có trong bản Line-GTK
 
 - [ ] Tạo nhóm, rời/xóa nhóm, xóa thành viên, đổi tên, đổi ảnh nhóm và quản lý liên kết mời
 - [ ] Note/bài đăng nhóm và quản lý album nhóm
-- [ ] Chuyển tiếp/chia sẻ tin nhắn, thao tác nhiều tin và ghim từng tin nhắn
+- [ ] Chia sẻ tin nhắn sang ứng dụng khác, chuyển tiếp nhiều tin cùng lúc, thao tác nhiều tin và ghim từng tin nhắn
 - [ ] Tìm toàn văn trên mọi cuộc trò chuyện (hiện chỉ tìm trong một cuộc trò chuyện và lịch sử đã lưu)
 - [ ] Nền/giao diện riêng cho cuộc trò chuyện, dịch tin nhắn, nhập trả lời trực tiếp trong thông báo và hiệu ứng tin nhắn
 - [ ] Keep, Keep Memo và lưu tin nhắn vào Keep
