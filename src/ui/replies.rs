@@ -240,6 +240,7 @@ pub(super) fn menu(message: &MessageInfo) -> gio::Menu {
         menu.append_item(&item);
     }
     message_copy::append_menu(&menu, message);
+    message_forward::append_menu(&menu, message);
     menu
 }
 
@@ -286,6 +287,7 @@ pub(super) fn wire_context(bubble: &gtk::Box, message: &MessageInfo) {
         && !unsend::eligible(message)
         && !reactions::eligible(message)
         && !message_copy::eligible(message)
+        && !message_forward::eligible(message)
     {
         return;
     }
