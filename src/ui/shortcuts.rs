@@ -5,10 +5,10 @@ type Binding = (&'static str, &'static str, &'static str, fn(&AppState));
 const APP: &[Binding] = &[
     ("keyboard-shortcuts", "keyboard_shortcuts", "F1", show_help),
     (
-        "focus-chat-search",
-        "search_chats",
+        global_search::ACTION,
+        "search_everything_placeholder",
         "<Control>k",
-        focus_chat_search,
+        global_search::open,
     ),
     ("previous-chat", "previous_chat", "<Alt>Up", |s| {
         switch_chat(s, false)
@@ -16,6 +16,12 @@ const APP: &[Binding] = &[
     ("next-chat", "next_chat", "<Alt>Down", |s| {
         switch_chat(s, true)
     }),
+    (
+        global_search::MESSAGES_ACTION,
+        "message_search_all",
+        "<Control><Shift>f",
+        global_search::open_messages,
+    ),
     ("open-settings", "settings", "<Control>comma", |s| {
         click(&s.settings_btn)
     }),
@@ -91,6 +97,18 @@ pub(super) fn wire(state: &AppState) {
             .app
             .set_accels_for_action(&format!("win.{name}"), &[accelerator]);
     }
+    // Ctrl+K now opens the search for chats, friends and messages; the
+    // sidebar's own chat search keeps an action without a shortcut.
+    let action = gio::SimpleAction::new("focus-chat-search", None);
+    let s = state.clone();
+    action.connect_activate(move |_, _| {
+        if s.window.visible_dialog().is_none()
+            && s.stack.visible_child_name().as_deref() == Some("shell")
+        {
+            focus_chat_search(&s);
+        }
+    });
+    state.window.add_action(&action);
     for entry in [&state.search_entry, &state.compact_search_entry] {
         let s = state.clone();
         entry.connect_activate(move |entry| {
@@ -255,13 +273,20 @@ fn wire_escape(state: &AppState) {
 }
 
 pub(super) fn localize(state: &AppState) {
+    let search_chats = crate::i18n::t("search_chats");
+    state
+        .compact_search_btn
+        .set_tooltip_text(Some(&search_chats));
+    state
+        .compact_search_btn
+        .update_property(&[gtk::accessible::Property::Label(&search_chats)]);
     label_shortcut(state, &state.composer, "type_message", "focus-composer");
     for (button, label, action) in [
         (&state.settings_btn, "settings", "open-settings"),
         (
-            &state.compact_search_btn,
-            "search_chats",
-            "focus-chat-search",
+            &state.global_search_btn,
+            "search_everything_placeholder",
+            global_search::ACTION,
         ),
         (&state.attach_btn, "attach_file", "attach-file"),
         (&state.poll_create_btn, "poll_create", "open-poll"),

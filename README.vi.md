@@ -31,6 +31,7 @@ Mọi mục được đánh dấu [x] bên dưới đã có trong bản Line-GTK
 - [x] Chèn emoji Unicode và hiển thị emoji LINE nhận được trong nội dung
 - [x] Poll LINE gốc: xem, bình chọn và tạo poll văn bản với nhiều lựa chọn, ẩn danh, cho thành viên thêm lựa chọn và hạn chót
 - [x] Tìm tin nhắn trong cuộc trò chuyện trên lịch sử đã lưu, 50 kết quả mỗi trang, nhảy đến tin
+- [x] Một ô tìm chung cho chat, bạn bè và tin nhắn trong mọi cuộc trò chuyện (Ctrl+K; lịch sử đã lưu, gom theo cuộc trò chuyện, bỏ qua cuộc trò chuyện đã ẩn)
 - [x] Lọc cuộc trò chuyện, tìm theo tên/bản xem trước, ghim, ẩn, chặn, tắt tiếng và lưu theo tài khoản
 - [x] Tạm dừng đã đọc toàn cục hoặc theo liên hệ, đánh dấu đã đọc đến hiện tại và đồng bộ chưa đọc từ thiết bị khác
 - [x] Bản nháp, xem trước tệp đính kèm, dán và kéo thả, và xếp tin nhắn chờ khi mất kết nối
@@ -86,7 +87,6 @@ Mọi mục được đánh dấu [x] bên dưới đã có trong bản Line-GTK
 - [ ] Tạo nhóm, rời/xóa nhóm, xóa thành viên, đổi tên, đổi ảnh nhóm và quản lý liên kết mời
 - [ ] Note/bài đăng nhóm và quản lý album nhóm
 - [ ] Chia sẻ tin nhắn sang ứng dụng khác, chuyển tiếp nhiều tin cùng lúc, thao tác nhiều tin và ghim từng tin nhắn
-- [ ] Tìm toàn văn trên mọi cuộc trò chuyện (hiện chỉ tìm trong một cuộc trò chuyện và lịch sử đã lưu)
 - [ ] Nền/giao diện riêng cho cuộc trò chuyện, dịch tin nhắn, nhập trả lời trực tiếp trong thông báo và hiệu ứng tin nhắn
 - [ ] Keep, Keep Memo và lưu tin nhắn vào Keep
 - [ ] Menu phong phú của tài khoản chính thức, nút và trả lời nhanh
@@ -122,6 +122,8 @@ Dùng **Đánh dấu đã đọc đến đây** ở đầu cuộc trò chuyện 
 ### Tin nhắn và quản lý cuộc trò chuyện
 
 Nhấn mũi tên cạnh tin nhắn hoặc chọn **Trả lời** trong menu chuột phải để trích dẫn. Hủy bằng × hoặc Esc; chuyển sang cuộc trò chuyện khác cũng xóa trích dẫn. Nút mặt cười hoặc mục **Biểu cảm** cho phép chọn sáu biểu cảm chuẩn, emoji LINE dùng gần đây hoặc emoji thuộc bộ đã sở hữu. Nhấn biểu cảm dưới bong bóng để thêm hoặc gỡ; nhấp chuột phải hoặc nhấn giữ để xem ai đã dùng. Biểu cảm từ người khác và thiết bị khác được lưu theo tài khoản. Sáu biểu cảm chuẩn dùng biểu tượng LINE trong `assets/reactions`. LINE có thể từ chối gửi biểu cảm emoji tùy điều kiện như quyền sở hữu; ứng dụng PC chính thức cũng chỉ hiển thị biểu cảm emoji LINE đã nhận.
+
+Để tìm mọi thứ cùng lúc, nhấn **Ctrl+K** hoặc biểu tượng tìm kiếm cạnh **Trò chuyện**. Chat và bạn bè khớp hiện ngay khi gõ; tin nhắn từ mọi cuộc trò chuyện hiện sau, gom theo cuộc trò chuyện, cuộc có tin khớp mới nhất đứng đầu. Dùng **Tất cả**, **Chat**, **Bạn bè** hoặc **Tin nhắn** để thu hẹp kết quả; **Ctrl+Shift+F** mở thẳng phần **Tin nhắn**. Chọn một tin để nhảy đến tin đó, hoặc chọn tên cuộc trò chuyện trong phần tin nhắn để mở nó với ô tìm kiếm đã điền sẵn. Cuộc trò chuyện đã ẩn không được tìm, và chỉ tìm trong lịch sử đã lưu trên máy này.
 
 Nhấp chuột phải vào cuộc trò chuyện riêng và xác nhận **Chặn** để chặn người đó trên LINE. Bỏ chặn ở cùng menu hoặc **Cài đặt → Tính năng → Người dùng bị chặn**. Lịch sử được giữ lại, danh sách có dấu chặn, và ô nhập cùng yêu cầu gửi trong cuộc trò chuyện riêng bị vô hiệu hóa. Tin nhắn của người đó trong nhóm vẫn hiển thị. Danh sách chặn trên máy chủ được làm mới khi khởi động, sau khi máy thức dậy và khi thiết bị khác thay đổi; nếu yêu cầu lỗi, trạng thái đã xác nhận trước đó được giữ. Chặn không thay đổi thiết lập đã đọc. Cách xử lý trong nhóm theo [trợ giúp LINE](https://help2.line.me/line/smartphone?contentId=200002013&lang=ja).
 

@@ -24,6 +24,7 @@ mod emojis;
 mod events;
 mod friends;
 mod gif_picker;
+mod global_search;
 mod group_members;
 mod hidden_chats;
 mod history;
@@ -384,6 +385,8 @@ fn build_ui(
         album_ui: Rc::new(RefCell::new(None)),
         message_search_btn: shell.message_search_btn,
         message_search_ui: Rc::new(RefCell::new(None)),
+        global_search_btn: shell.global_search_btn,
+        global_search_ui: Rc::new(RefCell::new(None)),
         group_member_count: Rc::new(std::cell::Cell::new(None)),
         poll_create_btn: shell.poll_create_btn,
         conversation_menu: shell.conversation_menu,
