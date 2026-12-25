@@ -3030,6 +3030,9 @@ async function handle(req: Json) {
         ok(id, result);
         break;
       }
+      case "warm_message_search":
+        ok(id, await globalSearch.warm(globalSearchChats(params.chatMids)));
+        break;
       case "search_all_messages": {
         const owner = sharedSession();
         if (!owner) throw new Error("not_logged_in");

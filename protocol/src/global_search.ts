@@ -89,19 +89,48 @@ export interface GlobalSearchRuntime {
 export function createGlobalSearch(runtime: GlobalSearchRuntime) {
   let generation = 0;
   let owner: object | null = null;
+  // Bumped by clear(), so a read that finishes afterwards is not kept.
+  let epoch = 0;
   const saved = new Map<
     string,
     { stamp: string; accountMid: string; messages: Json[] }
   >();
+  const reading = new Map<string, Promise<Json[]>>();
   let cancelIdle: (() => void) | null = null;
 
   const clear = () => {
     cancelIdle?.();
     cancelIdle = null;
     saved.clear();
+    reading.clear();
+    epoch++;
   };
 
-  async function savedMessages(chatMid: string, accountMid: string) {
+  const adopt = (session: { owner: object }) => {
+    if (owner !== session.owner) {
+      clear();
+      owner = session.owner;
+    }
+  };
+
+  const restartIdle = () => {
+    cancelIdle?.();
+    cancelIdle = runtime.idle?.(clear) ?? null;
+  };
+
+  /** Concurrent callers (warming and searching) share one read per chat. */
+  function savedMessages(chatMid: string, accountMid: string) {
+    const key = `${accountMid}:${chatMid}`;
+    const running = reading.get(key);
+    if (running) return running;
+    const read = readSaved(chatMid, accountMid, epoch).finally(() => {
+      if (reading.get(key) === read) reading.delete(key);
+    });
+    reading.set(key, read);
+    return read;
+  }
+
+  async function readSaved(chatMid: string, accountMid: string, at: number) {
     let stamp: string | null = null;
     try {
       stamp = await runtime.stamp(chatMid);
@@ -119,7 +148,7 @@ export function createGlobalSearch(runtime: GlobalSearchRuntime) {
     try {
       const stored = await runtime.disk(chatMid);
       const messages = stored.accountMid === accountMid ? stored.messages : [];
-      saved.set(chatMid, { stamp, accountMid, messages });
+      if (at === epoch) saved.set(chatMid, { stamp, accountMid, messages });
       return messages;
     } catch {
       /* Unreadable saved history still permits searching what is in memory. */
@@ -131,10 +160,7 @@ export function createGlobalSearch(runtime: GlobalSearchRuntime) {
   async function search(chatMids: string[], query: string, offset = 0) {
     const session = runtime.session();
     if (!session) throw new Error("not_logged_in");
-    if (owner !== session.owner) {
-      clear();
-      owner = session.owner;
-    }
+    adopt(session);
     const mine = ++generation;
     const check = () => {
       if (mine !== generation || runtime.session()?.owner !== session.owner) {
@@ -162,10 +188,29 @@ export function createGlobalSearch(runtime: GlobalSearchRuntime) {
         if (found) hits.push(found);
       }
     }
-    cancelIdle?.();
-    cancelIdle = runtime.idle?.(clear) ?? null;
+    restartIdle();
     return pageChatHits(hits, offset);
   }
 
-  return { search, clear };
+  /**
+   * Read the saved histories ahead of the first search, for example when the
+   * search window opens. Stops when the session changes.
+   */
+  async function warm(chatMids: string[]) {
+    const session = runtime.session();
+    if (!session) throw new Error("not_logged_in");
+    adopt(session);
+    let read = 0;
+    for (const chatMid of chatMids) {
+      if (runtime.session()?.owner !== session.owner) {
+        throw new Error("message_search_cancelled");
+      }
+      await savedMessages(chatMid, session.accountMid);
+      read++;
+    }
+    restartIdle();
+    return { chats: read };
+  }
+
+  return { search, warm, clear };
 }

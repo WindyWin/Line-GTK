@@ -1,33 +1,115 @@
-//! Search saved messages in every chat at once, grouped by chat.
+//! One search box for chats, friends and saved messages (Ctrl+K).
 //!
-//! The sidecar scans the saved history of the chats listed here (hidden chats
-//! are never listed) and returns each matching chat with its newest few hits.
-//! Choosing a hit jumps to it like the in-chat search does; choosing a chat
-//! opens it with the in-chat search already filled in.
+//! Chat and friend names are matched here, in memory, on every key press.
+//! Messages are searched by the sidecar over the saved history of every chat
+//! the sidebar can show (hidden chats are never listed) and appear below the
+//! names when the reply comes. Saved histories start loading as soon as the
+//! window opens, so the first message search does not wait on that.
 
 use super::*;
 use std::cell::Cell;
 
 const PAGE_SIZE: u64 = 20;
-pub(super) const ACTION: &str = "search-all-messages";
+/// Names shown per section in the "All" view; a filter shows more.
+const NAMES_IN_ALL: usize = 5;
+const NAMES_FILTERED: usize = 50;
+/// Chats with message hits shown in the "All" view.
+const MESSAGE_CHATS_IN_ALL: usize = 5;
+/// Shorter queries match too many messages to be useful in the "All" view.
+const MESSAGE_MIN_CHARS_IN_ALL: usize = 2;
+
+pub(super) const ACTION: &str = "search-everything";
+pub(super) const MESSAGES_ACTION: &str = "search-all-messages";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Scope {
+    All,
+    Chats,
+    Friends,
+    Messages,
+}
+
+impl Scope {
+    const ITEMS: [(Self, &'static str); 4] = [
+        (Self::All, "search_scope_all"),
+        (Self::Chats, "search_scope_chats"),
+        (Self::Friends, "search_scope_friends"),
+        (Self::Messages, "search_scope_messages"),
+    ];
+
+    fn names_limit(self) -> usize {
+        if self == Self::All {
+            NAMES_IN_ALL
+        } else {
+            NAMES_FILTERED
+        }
+    }
+
+    fn shows_chats(self) -> bool {
+        matches!(self, Self::All | Self::Chats)
+    }
+
+    fn shows_friends(self) -> bool {
+        matches!(self, Self::All | Self::Friends)
+    }
+
+    fn searches_messages(self, query: &str) -> bool {
+        match self {
+            Self::Messages => !query.is_empty(),
+            Self::All => query.chars().count() >= MESSAGE_MIN_CHARS_IN_ALL,
+            Self::Chats | Self::Friends => false,
+        }
+    }
+}
 
 #[derive(Clone)]
 enum Target {
-    Chat(String),
-    Message { chat: String, id: String },
+    /// Open a chat, or start one with a friend.
+    Chat(ChatInfo),
+    /// Open a chat with its in-chat search filled in.
+    ChatSearch(String),
+    Message {
+        chat: String,
+        id: String,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum MessageState {
+    Off,
+    Loading,
+    Found,
+    Nothing,
+    Failed,
+}
+
+struct Section {
+    root: gtk::Box,
+    list: gtk::ListBox,
+    targets: Rc<RefCell<Vec<Target>>>,
 }
 
 pub(super) struct GlobalSearchUi {
     window: gtk::Window,
     entry: gtk::SearchEntry,
-    groups: gtk::Box,
+    scope: Cell<Scope>,
+    scope_buttons: Vec<(Scope, gtk::ToggleButton)>,
     pages: gtk::Stack,
     scroll: gtk::ScrolledWindow,
-    footer: gtk::Box,
-    count: gtk::Label,
+    chats: Section,
+    friends: Section,
+    messages_root: gtk::Box,
+    message_status: gtk::Stack,
+    message_groups: gtk::Box,
+    message_count: gtk::Label,
     spinner: gtk::Spinner,
+    retry: gtk::Button,
+    more: gtk::Button,
+    footer: gtk::Box,
     previous: gtk::Button,
     next: gtk::Button,
+    friend_list: RefCell<Option<Vec<ChatInfo>>>,
+    message_state: Cell<MessageState>,
     account: String,
     generation: Cell<u64>,
     offset: Cell<u64>,
@@ -56,6 +138,46 @@ fn page_button(icon: &str, key: &str) -> gtk::Button {
     button
 }
 
+fn heading(key: &str) -> gtk::Label {
+    gtk::Label::builder()
+        .label(crate::i18n::t(key))
+        .xalign(0.0)
+        .hexpand(true)
+        .css_classes(["heading"])
+        .build()
+}
+
+fn section(key: &str) -> Section {
+    let root = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(6)
+        .visible(false)
+        .build();
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    root.append(&heading(key));
+    root.append(&list);
+    Section {
+        root,
+        list,
+        targets: Rc::new(RefCell::new(Vec::new())),
+    }
+}
+
+fn clear_list(list: &gtk::ListBox) {
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
+    }
+}
+
+fn clear_box(container: &gtk::Box) {
+    while let Some(child) = container.first_child() {
+        container.remove(&child);
+    }
+}
+
 /// Text typed in the sidebar's chat search, used as a starting query.
 fn sidebar_query(state: &AppState) -> String {
     let entry = if *state.sidebar_compact.borrow() {
@@ -67,6 +189,15 @@ fn sidebar_query(state: &AppState) -> String {
 }
 
 pub(super) fn open(state: &AppState) {
+    open_in(state, Scope::All);
+}
+
+/// Ctrl+Shift+F: the same window, showing only messages.
+pub(super) fn open_messages(state: &AppState) {
+    open_in(state, Scope::Messages);
+}
+
+fn open_in(state: &AppState, scope: Scope) {
     if !*state.session_ready.borrow() {
         toast(state, &crate::i18n::t("still_restoring"));
         return;
@@ -79,6 +210,7 @@ pub(super) fn open(state: &AppState) {
     if let Some(ui) = existing {
         if !ui.closed.get() && ui.account == account {
             ui.window.present();
+            select_scope(&ui, scope);
             if !query.is_empty() && ui.entry.text().trim().is_empty() {
                 ui.entry.set_text(&query);
             }
@@ -88,95 +220,180 @@ pub(super) fn open(state: &AppState) {
         }
         close(state);
     }
+    let ui = build(state, account);
+    *state.global_search_ui.borrow_mut() = Some(ui.clone());
+    connect(state, &ui);
+    select_scope(&ui, scope);
+    ui.window.present();
+    warm(state);
+    request_friends(state, &ui);
+    if !query.is_empty() {
+        ui.entry.set_text(&query);
+    }
+    ui.entry.grab_focus();
+    ui.entry.select_region(0, -1);
+}
+
+fn build(state: &AppState, account: String) -> Rc<GlobalSearchUi> {
     let window = gtk::Window::builder()
         .transient_for(&state.window)
         .destroy_with_parent(true)
-        .title(crate::i18n::t("message_search_all"))
-        .default_width(560)
-        .default_height(620)
+        .title(crate::i18n::t("search_everything"))
+        .default_width(580)
+        .default_height(640)
         .build();
     crate::ui::theme::scope(&window);
     window.add_css_class("line-message-search");
     window.set_titlebar(Some(
         &libadwaita::HeaderBar::builder()
             .title_widget(&libadwaita::WindowTitle::new(
-                &crate::i18n::t("message_search_all"),
+                &crate::i18n::t("search_everything"),
                 "",
             ))
             .build(),
     ));
     let entry = gtk::SearchEntry::builder()
-        .placeholder_text(crate::i18n::t("message_search_placeholder"))
+        .placeholder_text(crate::i18n::t("search_everything_placeholder"))
         .hexpand(true)
         .build();
     entry.update_property(&[gtk::accessible::Property::Label(&crate::i18n::t(
-        "message_search_all",
+        "search_everything_placeholder",
     ))]);
+
+    let scope_bar = gtk::Box::builder()
+        .css_classes(["linked"])
+        .halign(gtk::Align::Start)
+        .build();
+    let mut scope_buttons = Vec::new();
+    let mut first: Option<gtk::ToggleButton> = None;
+    for (scope, key) in Scope::ITEMS {
+        let button = gtk::ToggleButton::builder()
+            .label(crate::i18n::t(key))
+            .build();
+        if let Some(first) = &first {
+            button.set_group(Some(first));
+        } else {
+            button.set_active(true);
+            first = Some(button.clone());
+        }
+        scope_bar.append(&button);
+        scope_buttons.push((scope, button));
+    }
+
+    let chats = section("search_scope_chats");
+    let friends = section("search_scope_friends");
+
     let spinner = gtk::Spinner::new();
-    spinner.set_size_request(28, 28);
-    spinner.set_halign(gtk::Align::Center);
     let loading = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(12)
-        .halign(gtk::Align::Center)
-        .valign(gtk::Align::Center)
+        .spacing(8)
+        .margin_top(6)
+        .margin_bottom(6)
         .build();
     loading.append(&spinner);
-    loading.append(&gtk::Label::new(Some(&crate::i18n::t(
-        "message_search_loading",
-    ))));
-    let groups = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(18)
-        .valign(gtk::Align::Start)
-        .build();
-    let scroll = gtk::ScrolledWindow::builder()
-        .vexpand(true)
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .child(&groups)
-        .build();
-    let pages = gtk::Stack::builder()
-        .vexpand(true)
-        .vhomogeneous(false)
-        .build();
-    let idle = status_page(
-        "system-search-symbolic",
-        "message_search_all",
-        Some("message_search_all_scope"),
+    loading.append(
+        &gtk::Label::builder()
+            .label(crate::i18n::t("search_messages_searching"))
+            .css_classes(["dim-label"])
+            .build(),
     );
-    let empty = status_page(
-        "edit-find-symbolic",
-        "message_search_no_results",
-        Some("message_search_all_empty"),
+    let nothing = gtk::Label::builder()
+        .label(crate::i18n::t("message_search_no_results"))
+        .xalign(0.0)
+        .css_classes(["dim-label"])
+        .build();
+    let failed = gtk::Box::builder().spacing(8).build();
+    failed.append(
+        &gtk::Label::builder()
+            .label(crate::i18n::t("message_search_failed"))
+            .xalign(0.0)
+            .hexpand(true)
+            .css_classes(["dim-label"])
+            .build(),
     );
-    let failed = status_page("dialog-warning-symbolic", "message_search_failed", None);
     let retry = gtk::Button::builder()
         .label(crate::i18n::t("retry"))
-        .halign(gtk::Align::Center)
         .build();
-    failed.set_child(Some(&retry));
-    pages.add_named(&idle, Some("idle"));
-    pages.add_named(&loading, Some("loading"));
-    pages.add_named(&empty, Some("empty"));
-    pages.add_named(&failed, Some("failed"));
-    pages.add_named(&scroll, Some("results"));
-
-    let count = gtk::Label::builder()
-        .hexpand(true)
+    failed.append(&retry);
+    let message_groups = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(12)
+        .build();
+    let message_status = gtk::Stack::builder()
+        .vhomogeneous(false)
+        .hhomogeneous(false)
+        .build();
+    message_status.add_named(&loading, Some("loading"));
+    message_status.add_named(&nothing, Some("nothing"));
+    message_status.add_named(&failed, Some("failed"));
+    message_status.add_named(&message_groups, Some("found"));
+    let message_count = gtk::Label::builder()
         .wrap(true)
-        .xalign(0.0)
-        .css_classes(["line-search-meta"])
+        .css_classes(["line-search-meta", "caption"])
+        .build();
+    let message_heading = gtk::Box::builder().spacing(8).build();
+    message_heading.append(&heading("search_scope_messages"));
+    message_heading.append(&message_count);
+    let more = gtk::Button::builder()
+        .label(crate::i18n::t("search_messages_more"))
+        .halign(gtk::Align::Start)
+        .css_classes(["flat"])
+        .visible(false)
         .build();
     let previous = page_button("go-previous-symbolic", "message_search_newer");
     let next = page_button("go-next-symbolic", "message_search_older");
     let footer = gtk::Box::builder()
         .spacing(8)
+        .halign(gtk::Align::End)
         .visible(false)
         .css_classes(["line-search-footer"])
         .build();
-    footer.append(&count);
     footer.append(&previous);
     footer.append(&next);
+    let messages_root = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(6)
+        .visible(false)
+        .build();
+    messages_root.append(&message_heading);
+    messages_root.append(&message_status);
+    messages_root.append(&more);
+    messages_root.append(&footer);
+
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(18)
+        .valign(gtk::Align::Start)
+        .build();
+    content.append(&chats.root);
+    content.append(&friends.root);
+    content.append(&messages_root);
+    let scroll = gtk::ScrolledWindow::builder()
+        .vexpand(true)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&content)
+        .build();
+    let pages = gtk::Stack::builder()
+        .vexpand(true)
+        .vhomogeneous(false)
+        .build();
+    pages.add_named(
+        &status_page(
+            "system-search-symbolic",
+            "search_everything",
+            Some("search_everything_scope"),
+        ),
+        Some("idle"),
+    );
+    pages.add_named(
+        &status_page(
+            "edit-find-symbolic",
+            "search_everything_no_results",
+            Some("message_search_all_empty"),
+        ),
+        Some("empty"),
+    );
+    pages.add_named(&scroll, Some("results"));
+
     let root = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(12)
@@ -186,67 +403,116 @@ pub(super) fn open(state: &AppState) {
         .margin_end(16)
         .build();
     root.append(&entry);
+    root.append(&scope_bar);
     root.append(&pages);
-    root.append(&footer);
     window.set_child(Some(&root));
-    let ui = Rc::new(GlobalSearchUi {
+    Rc::new(GlobalSearchUi {
         window,
         entry,
-        groups,
+        scope: Cell::new(Scope::All),
+        scope_buttons,
         pages,
         scroll,
-        footer,
-        count,
+        chats,
+        friends,
+        messages_root,
+        message_status,
+        message_groups,
+        message_count,
         spinner,
+        retry,
+        more,
+        footer,
         previous,
         next,
+        friend_list: RefCell::new(None),
+        message_state: Cell::new(MessageState::Off),
         account,
         generation: Cell::new(0),
         offset: Cell::new(0),
         closed: Cell::new(false),
-    });
-    *state.global_search_ui.borrow_mut() = Some(ui.clone());
+    })
+}
 
-    // Invalidate immediately, before SearchEntry's debounce can deliver an old result.
-    let weak = Rc::downgrade(&ui);
+fn connect(state: &AppState, ui: &Rc<GlobalSearchUi>) {
+    // Names follow every key press; messages wait for SearchEntry's debounce.
+    let s = state.clone();
+    let weak = Rc::downgrade(ui);
     ui.entry.connect_changed(move |_| {
         if let Some(ui) = weak.upgrade() {
             ui.generation.set(ui.generation.get().wrapping_add(1));
-            clear_results(&ui);
-            set_page(
-                &ui,
-                if ui.entry.text().trim().is_empty() {
-                    "idle"
-                } else {
-                    "loading"
-                },
-            );
+            refresh_names(&s, &ui);
+            let query = query(&ui);
+            if ui.scope.get().searches_messages(&query) {
+                clear_box(&ui.message_groups);
+                set_message_state(&ui, MessageState::Loading);
+            } else {
+                set_message_state(&ui, MessageState::Off);
+            }
+            update_page(&ui);
         }
     });
     let s = state.clone();
-    let weak = Rc::downgrade(&ui);
+    let weak = Rc::downgrade(ui);
     ui.entry.connect_search_changed(move |_| {
         if let Some(ui) = weak.upgrade() {
-            load(&s, &ui, 0);
+            load_messages(&s, &ui, 0);
         }
     });
+    for (scope, button) in &ui.scope_buttons {
+        let s = state.clone();
+        let weak = Rc::downgrade(ui);
+        let scope = *scope;
+        button.connect_toggled(move |button| {
+            if button.is_active()
+                && let Some(ui) = weak.upgrade()
+                && ui.scope.get() != scope
+            {
+                ui.scope.set(scope);
+                refresh_names(&s, &ui);
+                load_messages(&s, &ui, 0);
+                ui.entry.grab_focus();
+                ui.entry.set_position(-1);
+            }
+        });
+    }
     for (button, change) in [
         (&ui.previous, -(PAGE_SIZE as i64)),
         (&ui.next, PAGE_SIZE as i64),
-        (&retry, 0),
+        (&ui.retry, 0),
     ] {
         let s = state.clone();
-        let weak = Rc::downgrade(&ui);
+        let weak = Rc::downgrade(ui);
         button.connect_clicked(move |_| {
             if let Some(ui) = weak.upgrade() {
                 let offset = ui.offset.get().saturating_add_signed(change);
-                ui.entry.grab_focus();
-                load(&s, &ui, offset);
+                load_messages(&s, &ui, offset);
+            }
+        });
+    }
+    let weak = Rc::downgrade(ui);
+    ui.more.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            select_scope(&ui, Scope::Messages);
+        }
+    });
+    for section in [&ui.chats, &ui.friends] {
+        let s = state.clone();
+        let weak = Rc::downgrade(ui);
+        let targets = section.targets.clone();
+        section.list.connect_row_activated(move |_, row| {
+            let target = usize::try_from(row.index())
+                .ok()
+                .and_then(|index| targets.borrow().get(index).cloned());
+            if let (Some(ui), Some(target)) = (weak.upgrade(), target)
+                && valid(&s, &ui)
+            {
+                activate(&s, &ui, target);
             }
         });
     }
     let s = state.clone();
-    let weak = Rc::downgrade(&ui);
+    let weak = Rc::downgrade(ui);
     ui.window.connect_close_request(move |_| {
         if let Some(ui) = weak.upgrade() {
             ui.closed.set(true);
@@ -260,29 +526,29 @@ pub(super) fn open(state: &AppState) {
         }
         glib::Propagation::Proceed
     });
-    let weak = Rc::downgrade(&ui);
+    let weak = Rc::downgrade(ui);
     ui.entry.connect_stop_search(move |_| {
         if let Some(ui) = weak.upgrade() {
             ui.window.close();
         }
     });
-    // Enter opens the newest hit, as in the in-chat search.
-    let weak = Rc::downgrade(&ui);
+    // Enter opens the first result, so Ctrl+K, a few letters, Enter switches chats.
+    let weak = Rc::downgrade(ui);
     ui.entry.connect_activate(move |_| {
         if let Some(ui) = weak.upgrade()
-            && let Some(row) = first_hit(&ui)
+            && let Some(row) = first_result(&ui, true)
         {
             row.emit_activate();
         }
     });
     let entry_keys = gtk::EventControllerKey::new();
     entry_keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let weak = Rc::downgrade(&ui);
+    let weak = Rc::downgrade(ui);
     entry_keys.connect_key_pressed(move |_, key, _, modifiers| {
         if key == gdk::Key::Down
             && (modifiers & gtk::accelerator_get_default_mod_mask()).is_empty()
             && let Some(ui) = weak.upgrade()
-            && let Some(row) = first_row(&ui)
+            && let Some(row) = first_result(&ui, false)
             && row.grab_focus()
         {
             return glib::Propagation::Stop;
@@ -291,10 +557,11 @@ pub(super) fn open(state: &AppState) {
     });
     ui.entry.add_controller(entry_keys);
     shortcuts::close_on_escape(&ui.window);
+    // Pressing the opening shortcut again returns to the search box.
     let keys = gtk::EventControllerKey::new();
-    let weak = Rc::downgrade(&ui);
+    let weak = Rc::downgrade(ui);
     keys.connect_key_pressed(move |_, key, _, modifiers| {
-        if matches!(key, gdk::Key::f | gdk::Key::F)
+        if matches!(key, gdk::Key::f | gdk::Key::F | gdk::Key::k | gdk::Key::K)
             && (modifiers & gtk::accelerator_get_default_mod_mask())
                 .contains(gdk::ModifierType::CONTROL_MASK)
             && let Some(ui) = weak.upgrade()
@@ -306,50 +573,222 @@ pub(super) fn open(state: &AppState) {
         glib::Propagation::Proceed
     });
     ui.window.add_controller(keys);
-    ui.window.present();
-    if !query.is_empty() {
-        ui.entry.set_text(&query);
+}
+
+fn select_scope(ui: &GlobalSearchUi, scope: Scope) {
+    if let Some((_, button)) = ui.scope_buttons.iter().find(|(s, _)| *s == scope) {
+        button.set_active(true);
     }
-    ui.entry.grab_focus();
-    ui.entry.select_region(0, -1);
 }
 
-fn lists(ui: &GlobalSearchUi) -> impl Iterator<Item = gtk::ListBox> {
-    let mut child = ui.groups.first_child();
-    std::iter::from_fn(move || {
-        let current = child.take()?;
-        child = current.next_sibling();
-        Some(current)
-    })
-    .filter_map(|widget| widget.downcast::<gtk::ListBox>().ok())
+fn query(ui: &GlobalSearchUi) -> String {
+    ui.entry.text().trim().to_string()
 }
 
-fn first_row(ui: &GlobalSearchUi) -> Option<gtk::ListBoxRow> {
-    lists(ui).next()?.row_at_index(0)
+fn folded(text: &str) -> String {
+    glib::normalize(text, glib::NormalizeMode::AllCompose).to_lowercase()
 }
 
-/// The newest hit: the first message row under the first chat.
-fn first_hit(ui: &GlobalSearchUi) -> Option<gtk::ListBoxRow> {
-    lists(ui).next()?.row_at_index(1)
+/// Matching names, those starting with the query first, otherwise in the
+/// order given (the sidebar's, most recent first).
+fn matching<'a>(items: impl IntoIterator<Item = &'a ChatInfo>, needle: &str) -> Vec<&'a ChatInfo> {
+    let mut starts = Vec::new();
+    let mut contains = Vec::new();
+    for item in items {
+        let name = folded(item.name.trim());
+        if name.starts_with(needle) {
+            starts.push(item);
+        } else if name.contains(needle) {
+            contains.push(item);
+        }
+    }
+    starts.extend(contains);
+    starts
 }
 
-fn set_page(ui: &GlobalSearchUi, page: &str) {
-    ui.spinner.set_spinning(page == "loading");
-    ui.pages.set_visible_child_name(page);
-    ui.footer.set_visible(page == "results");
-    let announcement = match page {
-        "empty" => crate::i18n::t("message_search_no_results"),
-        "failed" => crate::i18n::t("message_search_failed"),
-        "results" => ui.count.text().to_string(),
-        _ => return,
+fn refresh_names(state: &AppState, ui: &GlobalSearchUi) {
+    let scope = ui.scope.get();
+    let query = query(ui);
+    let needle = folded(&query);
+    let limit = scope.names_limit();
+    let chats: Vec<ChatInfo> = state
+        .chats
+        .borrow()
+        .iter()
+        .filter(|chat| !hidden_chats::is_hidden(state, &chat.mid))
+        .cloned()
+        .collect();
+    let chat_hits = if needle.is_empty() {
+        Vec::new()
+    } else {
+        matching(&chats, &needle)
     };
-    ui.pages
-        .announce(&announcement, gtk::AccessibleAnnouncementPriority::Low);
+    let shown_chats: Vec<ChatInfo> = if scope.shows_chats() {
+        chat_hits.iter().take(limit).map(|c| (*c).clone()).collect()
+    } else {
+        Vec::new()
+    };
+    fill_section(state, &ui.chats, &shown_chats);
+    let friends: Vec<ChatInfo> = if scope.shows_friends() && !needle.is_empty() {
+        let list = ui.friend_list.borrow();
+        let list = list.as_deref().unwrap_or_default();
+        // A friend already listed as a chat is not repeated.
+        let listed: std::collections::HashSet<&str> = if scope.shows_chats() {
+            chat_hits.iter().map(|chat| chat.mid.as_str()).collect()
+        } else {
+            Default::default()
+        };
+        matching(
+            list.iter().filter(|friend| {
+                !listed.contains(friend.mid.as_str())
+                    && !hidden_chats::is_hidden(state, &friend.mid)
+            }),
+            &needle,
+        )
+        .into_iter()
+        .take(limit)
+        .map(|friend| {
+            // Prefer the chat row, which knows the latest name and avatar.
+            chats
+                .iter()
+                .find(|chat| chat.mid == friend.mid)
+                .cloned()
+                .unwrap_or_else(|| friend.clone())
+        })
+        .collect()
+    } else {
+        Vec::new()
+    };
+    fill_section(state, &ui.friends, &friends);
 }
 
-fn clear_results(ui: &GlobalSearchUi) {
-    while let Some(child) = ui.groups.first_child() {
-        ui.groups.remove(&child);
+fn fill_section(state: &AppState, section: &Section, items: &[ChatInfo]) {
+    clear_list(&section.list);
+    let mut targets = section.targets.borrow_mut();
+    targets.clear();
+    for item in items {
+        section.list.append(&name_row(state, item, None));
+        targets.push(Target::Chat(item.clone()));
+    }
+    section.root.set_visible(!items.is_empty());
+}
+
+fn name_row(state: &AppState, chat: &ChatInfo, summary: Option<&str>) -> gtk::ListBoxRow {
+    let avatar = libadwaita::Avatar::new(32, Some(chat.name.trim()), true);
+    if let Some(picture) = state.chat_avatars.borrow().get(&chat.mid) {
+        avatar.set_custom_image(picture.paintable().as_ref());
+    }
+    let name = gtk::Label::builder()
+        .label(chat.name.as_str())
+        .xalign(0.0)
+        .hexpand(true)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .build();
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(10)
+        .margin_top(8)
+        .margin_bottom(8)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    content.append(&avatar);
+    content.append(&name);
+    if let Some(summary) = summary {
+        name.add_css_class("heading");
+        content.append(
+            &gtk::Label::builder()
+                .label(summary)
+                .css_classes(["line-search-meta", "caption"])
+                .build(),
+        );
+    }
+    content.append(
+        &gtk::Image::builder()
+            .icon_name("go-next-symbolic")
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .css_classes(["dim-label"])
+            .build(),
+    );
+    let row = gtk::ListBoxRow::builder().child(&content).build();
+    let label = match summary {
+        Some(summary) => format!("{}, {summary}", chat.name),
+        None => chat.name.clone(),
+    };
+    row.update_property(&[gtk::accessible::Property::Label(&label)]);
+    row
+}
+
+fn message_lists(ui: &GlobalSearchUi) -> Vec<gtk::ListBox> {
+    let mut lists = Vec::new();
+    let mut child = ui.message_groups.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        if let Ok(list) = widget.downcast::<gtk::ListBox>() {
+            lists.push(list);
+        }
+    }
+    lists
+}
+
+/// The first result on screen: a chat, then a friend, then a message.
+/// For Enter, a message group starts at its newest hit rather than the chat.
+fn first_result(ui: &GlobalSearchUi, for_enter: bool) -> Option<gtk::ListBoxRow> {
+    for section in [&ui.chats, &ui.friends] {
+        if section.root.is_visible()
+            && let Some(row) = section.list.row_at_index(0)
+        {
+            return Some(row);
+        }
+    }
+    if ui.message_state.get() != MessageState::Found {
+        return None;
+    }
+    let list = message_lists(ui).into_iter().next()?;
+    list.row_at_index(if for_enter { 1 } else { 0 })
+}
+
+fn set_message_state(ui: &GlobalSearchUi, message_state: MessageState) {
+    ui.message_state.set(message_state);
+    ui.spinner
+        .set_spinning(message_state == MessageState::Loading);
+    ui.messages_root
+        .set_visible(message_state != MessageState::Off);
+    let page = match message_state {
+        MessageState::Off | MessageState::Loading => "loading",
+        MessageState::Found => "found",
+        MessageState::Nothing => "nothing",
+        MessageState::Failed => "failed",
+    };
+    ui.message_status.set_visible_child_name(page);
+    if message_state != MessageState::Found {
+        ui.message_count.set_text("");
+        ui.more.set_visible(false);
+        ui.footer.set_visible(false);
+    }
+}
+
+fn update_page(ui: &GlobalSearchUi) {
+    let page = if query(ui).is_empty() {
+        "idle"
+    } else if ui.chats.root.is_visible()
+        || ui.friends.root.is_visible()
+        || matches!(
+            ui.message_state.get(),
+            MessageState::Loading | MessageState::Found | MessageState::Failed
+        )
+    {
+        "results"
+    } else {
+        "empty"
+    };
+    let changed = ui.pages.visible_child_name().as_deref() != Some(page);
+    ui.pages.set_visible_child_name(page);
+    if changed && page == "empty" {
+        ui.pages.announce(
+            &crate::i18n::t("search_everything_no_results"),
+            gtk::AccessibleAnnouncementPriority::Low,
+        );
     }
 }
 
@@ -370,20 +809,68 @@ fn searchable_chats(state: &AppState) -> Vec<String> {
         .collect()
 }
 
-fn load(state: &AppState, ui: &Rc<GlobalSearchUi>, offset: u64) {
+/// Start reading saved histories now; the reply needs no handling.
+fn warm(state: &AppState) {
+    if let Ok(id) = state.sidecar.request(
+        "warm_message_search",
+        Some(serde_json::json!({ "chatMids": searchable_chats(state) })),
+    ) {
+        state
+            .pending
+            .borrow_mut()
+            .insert(id, Pending::GlobalSearchWarm);
+    }
+}
+
+fn request_friends(state: &AppState, ui: &Rc<GlobalSearchUi>) {
+    match state.sidecar.list_friends() {
+        Ok(id) => {
+            state.pending.borrow_mut().insert(
+                id,
+                Pending::GlobalSearchFriends {
+                    ui: Rc::downgrade(ui),
+                },
+            );
+        }
+        Err(_) => *ui.friend_list.borrow_mut() = Some(Vec::new()),
+    }
+}
+
+pub(super) fn friends_response(
+    state: &AppState,
+    ui: &Rc<GlobalSearchUi>,
+    ok: bool,
+    result: &serde_json::Value,
+) {
+    if !valid(state, ui) {
+        return;
+    }
+    // Without the friend list, chats and messages still work.
+    let friends = if ok {
+        serde_json::from_value::<Vec<ChatInfo>>(result["friends"].clone()).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    *ui.friend_list.borrow_mut() = Some(friends);
+    refresh_names(state, ui);
+    update_page(ui);
+}
+
+fn load_messages(state: &AppState, ui: &Rc<GlobalSearchUi>, offset: u64) {
     if !valid(state, ui) {
         return;
     }
     ui.generation.set(ui.generation.get().wrapping_add(1));
-    clear_results(ui);
-    let query = ui.entry.text();
-    let query = query.trim();
-    if query.is_empty() {
-        set_page(ui, "idle");
+    clear_box(&ui.message_groups);
+    let query = query(ui);
+    if !ui.scope.get().searches_messages(&query) {
+        set_message_state(ui, MessageState::Off);
+        update_page(ui);
         return;
     }
     ui.offset.set(offset);
-    set_page(ui, "loading");
+    set_message_state(ui, MessageState::Loading);
+    update_page(ui);
     match state.sidecar.request(
         "search_all_messages",
         Some(serde_json::json!({
@@ -399,7 +886,10 @@ fn load(state: &AppState, ui: &Rc<GlobalSearchUi>, offset: u64) {
                 },
             );
         }
-        Err(_) => set_page(ui, "failed"),
+        Err(_) => {
+            set_message_state(ui, MessageState::Failed);
+            update_page(ui);
+        }
     }
 }
 
@@ -421,23 +911,33 @@ pub(super) fn response(
     if !valid(state, ui) || generation != ui.generation.get() {
         return;
     }
-    if !ok {
-        set_page(ui, "failed");
-        return;
-    }
-    let Ok(groups) = serde_json::from_value::<Vec<Group>>(result["groups"].clone()) else {
-        set_page(ui, "failed");
+    let groups = if ok {
+        serde_json::from_value::<Vec<Group>>(result["groups"].clone()).ok()
+    } else {
+        None
+    };
+    let Some(groups) = groups else {
+        set_message_state(ui, MessageState::Failed);
+        update_page(ui);
         return;
     };
-    clear_results(ui);
+    clear_box(&ui.message_groups);
+    let scope = ui.scope.get();
     let offset = ui.offset.get();
     let total_chats = result["totalChats"].as_u64().unwrap_or(0);
     let total_messages = result["totalMessages"].as_u64().unwrap_or(0);
     let has_more = result["hasMore"].as_bool().unwrap_or(false);
-    let query =
-        glib::normalize(ui.entry.text().trim(), glib::NormalizeMode::AllCompose).to_lowercase();
+    let query = folded(&query(ui));
+    let limit = if scope == Scope::All {
+        MESSAGE_CHATS_IN_ALL
+    } else {
+        PAGE_SIZE as usize
+    };
     let mut shown = 0u64;
     for group in groups {
+        if shown as usize >= limit {
+            break;
+        }
         // The chat may have been hidden or left while the search ran.
         let chat = state
             .chats
@@ -464,8 +964,14 @@ pub(super) fn response(
         append_group(state, ui, &chat, group.total, &hits, &query);
         shown += 1;
     }
-    let paginated = offset > 0 || has_more;
-    let count = if paginated && shown > 0 {
+    if shown == 0 {
+        set_message_state(ui, MessageState::Nothing);
+        update_page(ui);
+        return;
+    }
+    set_message_state(ui, MessageState::Found);
+    let paginated = scope == Scope::Messages && (offset > 0 || has_more);
+    let count = if paginated {
         crate::i18n::tf(
             "message_search_all_range",
             &[
@@ -484,15 +990,19 @@ pub(super) fn response(
             ],
         )
     };
-    ui.count.set_text(&count);
+    ui.message_count.set_text(&count);
+    ui.more
+        .set_visible(scope == Scope::All && total_chats > shown);
+    ui.footer.set_visible(paginated);
     ui.previous.set_sensitive(offset > 0);
     ui.next.set_sensitive(has_more);
-    ui.previous.set_visible(paginated);
-    ui.next.set_visible(paginated);
-    set_page(ui, if shown == 0 { "empty" } else { "results" });
-    ui.footer.set_visible(shown > 0 || paginated);
-    let adjustment = ui.scroll.vadjustment();
-    adjustment.set_value(adjustment.lower());
+    update_page(ui);
+    if scope == Scope::Messages {
+        let adjustment = ui.scroll.vadjustment();
+        adjustment.set_value(adjustment.lower());
+    }
+    ui.message_status
+        .announce(&count, gtk::AccessibleAnnouncementPriority::Low);
 }
 
 fn append_group(
@@ -507,8 +1017,17 @@ fn append_group(
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
         .build();
-    let mut targets = vec![Target::Chat(chat.mid.clone())];
-    list.append(&chat_row(state, chat, total, hits.len() as u64));
+    let total_text = total.to_string();
+    let summary = crate::i18n::tf(
+        if total > hits.len() as u64 {
+            "message_search_chat_more"
+        } else {
+            "message_search_chat_hits"
+        },
+        &[("count", &total_text)],
+    );
+    let mut targets = vec![Target::ChatSearch(chat.mid.clone())];
+    list.append(&name_row(state, chat, Some(&summary)));
     for message in hits {
         list.append(&message_search::result_row(state, message, query));
         targets.push(Target::Message {
@@ -528,85 +1047,33 @@ fn append_group(
             activate(&s, &ui, target);
         }
     });
-    ui.groups.append(&list);
-}
-
-fn chat_row(state: &AppState, chat: &ChatInfo, total: u64, shown: u64) -> gtk::ListBoxRow {
-    let avatar = libadwaita::Avatar::new(32, Some(chat.name.trim()), true);
-    if let Some(picture) = state.chat_avatars.borrow().get(&chat.mid) {
-        avatar.set_custom_image(picture.paintable().as_ref());
-    }
-    let name = gtk::Label::builder()
-        .label(chat.name.as_str())
-        .xalign(0.0)
-        .hexpand(true)
-        .ellipsize(gtk::pango::EllipsizeMode::End)
-        .css_classes(["heading"])
-        .build();
-    let total_text = total.to_string();
-    let summary = crate::i18n::tf(
-        if total > shown {
-            "message_search_chat_more"
-        } else {
-            "message_search_chat_hits"
-        },
-        &[("count", &total_text)],
-    );
-    let count = gtk::Label::builder()
-        .label(summary.as_str())
-        .css_classes(["line-search-meta", "caption"])
-        .build();
-    let content = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(10)
-        .margin_top(8)
-        .margin_bottom(8)
-        .margin_start(12)
-        .margin_end(12)
-        .build();
-    content.append(&avatar);
-    content.append(&name);
-    content.append(&count);
-    content.append(
-        &gtk::Image::builder()
-            .icon_name("go-next-symbolic")
-            .accessible_role(gtk::AccessibleRole::Presentation)
-            .css_classes(["dim-label"])
-            .build(),
-    );
-    let row = gtk::ListBoxRow::builder().child(&content).build();
-    row.update_property(&[gtk::accessible::Property::Label(&format!(
-        "{}, {summary}",
-        chat.name
-    ))]);
-    row
+    ui.message_groups.append(&list);
 }
 
 fn activate(state: &AppState, ui: &GlobalSearchUi, target: Target) {
+    let query = query(ui);
+    ui.window.close();
     match target {
-        Target::Message { chat, id } => {
-            ui.window.close();
-            history::jump_to_search_message(state, &chat, &id);
-            state.window.present();
-        }
-        Target::Chat(mid) => {
-            let query = ui.entry.text().trim().to_string();
-            let index = state.chats.borrow().iter().position(|chat| chat.mid == mid);
-            let Some(index) = index else {
+        Target::Chat(chat) => open_chat(state, &chat),
+        Target::Message { chat, id } => history::jump_to_search_message(state, &chat, &id),
+        Target::ChatSearch(mid) => {
+            let chat = state
+                .chats
+                .borrow()
+                .iter()
+                .find(|chat| chat.mid == mid)
+                .cloned();
+            let Some(chat) = chat else {
                 toast(state, &crate::i18n::t("reply_original_unavailable"));
                 return;
             };
-            ui.window.close();
-            // Open through the sidebar row so it behaves exactly like a click.
-            if let Some(row) = state.chat_list.row_at_index(index as i32) {
-                state.chat_list.emit_by_name::<()>("row-activated", &[&row]);
-            }
-            state.window.present();
+            open_chat(state, &chat);
             if state.current_chat.borrow().as_deref() == Some(mid.as_str()) {
                 message_search::open_with_query(state, &query);
             }
         }
     }
+    state.window.present();
 }
 
 pub(super) fn close(state: &AppState) {
@@ -617,13 +1084,13 @@ pub(super) fn close(state: &AppState) {
     }
 }
 
-/// Refresh the page after a message was unsent, since it may have been shown.
+/// Refresh the messages after one was unsent, since it may have been shown.
 pub(super) fn unsent(state: &AppState) {
     let ui = state.global_search_ui.borrow().clone();
     if let Some(ui) = ui
-        && !ui.entry.text().trim().is_empty()
+        && ui.message_state.get() != MessageState::Off
     {
-        load(state, &ui, ui.offset.get());
+        load_messages(state, &ui, ui.offset.get());
     }
 }
 
@@ -631,6 +1098,10 @@ pub(super) fn unsent(state: &AppState) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn chat(mid: &str, name: &str) -> ChatInfo {
+        serde_json::from_value(json!({ "mid": mid, "name": name })).unwrap()
+    }
 
     #[test]
     fn groups_parse_from_the_sidecar_reply() {
@@ -642,5 +1113,32 @@ mod tests {
         assert_eq!(groups[0].chat_mid, "c-one");
         assert_eq!(groups[0].total, 4);
         assert_eq!(groups[0].messages[0].id, "12");
+    }
+
+    #[test]
+    fn names_starting_with_the_query_come_first() {
+        let chats = [
+            chat("c1", "Team Anna"),
+            chat("u2", "Bob"),
+            chat("u3", "Anna Lee"),
+            chat("u4", "ＡＮＮＥ"),
+        ];
+        let found: Vec<&str> = matching(&chats, &folded("ann"))
+            .into_iter()
+            .map(|chat| chat.mid.as_str())
+            .collect();
+        assert_eq!(found, ["u3", "u4", "c1"]);
+    }
+
+    #[test]
+    fn short_queries_only_search_messages_when_asked() {
+        assert!(!Scope::All.searches_messages("a"));
+        assert!(Scope::All.searches_messages("ab"));
+        assert!(Scope::All.searches_messages("日本"));
+        assert!(Scope::Messages.searches_messages("a"));
+        assert!(!Scope::Chats.searches_messages("abc"));
+        assert!(!Scope::Friends.searches_messages("abc"));
+        assert_eq!(Scope::All.names_limit(), NAMES_IN_ALL);
+        assert_eq!(Scope::Chats.names_limit(), NAMES_FILTERED);
     }
 }

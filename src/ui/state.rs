@@ -318,6 +318,10 @@ pub(super) enum Pending {
         ui: std::rc::Weak<super::global_search::GlobalSearchUi>,
         generation: u64,
     },
+    GlobalSearchFriends {
+        ui: std::rc::Weak<super::global_search::GlobalSearchUi>,
+    },
+    GlobalSearchWarm,
     SharedMedia {
         ui: std::rc::Weak<super::shared_media::SharedMediaUi>,
         generation: u64,

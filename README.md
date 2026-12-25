@@ -31,7 +31,7 @@ Everything checked below is implemented in the current Line-GTK feature set. The
 - [x] Unicode emoji input and inline display of received LINE emoji
 - [x] Native LINE text polls: view, vote, and create with multiple choice, anonymous votes, member-added options, and a closing date
 - [x] In-chat message search over saved history, 50 results per page, with jump to the message
-- [x] Search across all chats (saved history, grouped by chat, hidden chats left out)
+- [x] One search for chats, friends and messages in every chat (Ctrl+K; saved history, grouped by chat, hidden chats left out)
 - [x] Chat filters, name/preview search, pinning, hiding, blocking, muting, and per-account persistence
 - [x] Read-receipt pause globally or per contact, mark read up to now, and unread sync from other devices
 - [x] Drafts, attachment previews, paste and drag-and-drop, and messages queued while reconnecting
@@ -69,7 +69,7 @@ Everything checked below is implemented in the current Line-GTK feature set. The
 
 ### Keyboard shortcuts
 
-Press **F1** or choose **Keyboard Shortcuts** from the conversation menu to see the full list. Use **Ctrl+K** to search chats and **Enter** to open the first match. **Alt+Up/Down** switches between visible chats, **Ctrl+L** focuses the message composer, and **Alt+End** jumps to the latest messages.
+Press **F1** or choose **Keyboard Shortcuts** from the conversation menu to see the full list. Use **Ctrl+K** to search chats, friends and messages, and **Enter** to open the first match. **Alt+Up/Down** switches between visible chats, **Ctrl+L** focuses the message composer, and **Alt+End** jumps to the latest messages.
 
 Press **Esc** to dismiss the open poll, GIF browser, sticker picker, or other conversation panel and return to the chat.
 
@@ -130,7 +130,7 @@ Click the arrow beside a message or choose **Reply** from its context menu to qu
 
 Open a conversation and click the search icon or press **Ctrl+F** to search saved message text and file names. Results appear newest first, with 50 per page; select one to jump to it in the conversation. Search covers history saved on this computer, so load older messages first if they are missing. Press **Esc** to close search.
 
-To search every chat at once, click the search icon beside **Chats** or press **Ctrl+Shift+F**. Results are grouped by chat, with the chat that has the newest match first and its three newest matches under it. Select a match to jump to it, or select the chat to open it with its own search already filled in. Hidden chats are left out, and only history saved on this computer is searched.
+To search everything at once, press **Ctrl+K** or click the search icon beside **Chats**. Matching chats and friends appear as you type; messages from every chat follow, grouped by chat with the newest match first. Use **All**, **Chats**, **Friends** or **Messages** to narrow the results; **Ctrl+Shift+F** opens the search on **Messages**. Select a match to jump to it, or select a chat's heading to open it with its own search already filled in. Hidden chats are left out, and only history saved on this computer is searched. The sidebar's chat filter is still there to narrow the chat list.
 
 Right-click a contact chat and confirm **Block** to block that person on LINE. Unblock from the same menu or **Settings → Features → Blocked users**. History remains, the list shows a blocked mark, and the one-to-one composer and send requests are disabled. Their group messages still appear. The server block list refreshes at startup, on resume, and after changes from another device. A failed request retains the last confirmed state. Blocking does not change read-pause settings or send a read receipt. Group behavior follows [LINE's help](https://help2.line.me/line/smartphone?contentId=200002013&lang=ja).
 

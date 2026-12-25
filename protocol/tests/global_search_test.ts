@@ -218,3 +218,44 @@ Deno.test("chat pages are stable and report whether more remain", () => {
   assertEquals(second.hasMore, false);
   assertEquals(pageChatHits(hits, -4).offset, 0);
 });
+
+Deno.test("warming reads each chat once and searches reuse it", async () => {
+  const fixture = runtime({
+    c1: { accountMid: "u-me", messages: [message("1", "hello", 1)] },
+    c2: { accountMid: "u-other", messages: [message("2", "hello", 2)] },
+  });
+  const search = createGlobalSearch(fixture.runtime);
+  const [warmed, page] = await Promise.all([
+    search.warm(["c1", "c2"]),
+    search.search(["c1", "c2"], "hello"),
+  ]);
+  assertEquals(warmed, { chats: 2 });
+  assertEquals(page.groups.map((g) => g.chatMid), ["c1"]);
+  assertEquals(fixture.reads.sort(), ["c1", "c2"]);
+  await search.search(["c1", "c2"], "hell");
+  assertEquals(fixture.reads.length, 2);
+});
+
+Deno.test("a read that finishes after clear() is not kept", async () => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fixture = runtime({
+    c1: { accountMid: "u-me", messages: [message("1", "hello", 1)] },
+  });
+  const search = createGlobalSearch({
+    ...fixture.runtime,
+    disk: async (chat: string) => {
+      await gate;
+      return fixture.runtime.disk(chat);
+    },
+  });
+  const warming = search.warm(["c1"]);
+  await Promise.resolve();
+  search.clear();
+  release();
+  await warming;
+  await search.search(["c1"], "hello");
+  assertEquals(fixture.reads.length, 2);
+});

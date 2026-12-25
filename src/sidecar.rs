@@ -39,7 +39,10 @@ fn request_timeout(method: &str) -> Duration {
         Duration::from_secs(600)
     } else if matches!(
         method,
-        "preview_sticker_pack" | "prepare_sticker_image" | "search_all_messages"
+        "preview_sticker_pack"
+            | "prepare_sticker_image"
+            | "search_all_messages"
+            | "warm_message_search"
     ) {
         // Searching every chat decrypts each saved history the first time.
         Duration::from_secs(120)

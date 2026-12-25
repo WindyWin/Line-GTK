@@ -208,7 +208,7 @@ pub fn build_shell_page() -> ShellWidgets {
     let side_spinner = gtk::Spinner::new();
     let global_search_btn = gtk::Button::builder()
         .icon_name("system-search-symbolic")
-        .action_name("win.search-all-messages")
+        .action_name("win.search-everything")
         .valign(gtk::Align::Center)
         .css_classes(["flat", "circular"])
         .build();

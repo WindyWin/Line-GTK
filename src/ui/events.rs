@@ -1020,6 +1020,16 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
                 }
                 return;
             }
+            if let Some(Pending::GlobalSearchFriends { ui }) = pending {
+                if let Some(ui) = ui.upgrade() {
+                    global_search::friends_response(state, &ui, ok, &result);
+                }
+                return;
+            }
+            // Reading saved histories ahead of a search needs no reply.
+            if matches!(pending, Some(Pending::GlobalSearchWarm)) {
+                return;
+            }
             if let Some(context @ Pending::SharedMessageContext { .. }) = pending {
                 history::shared_context_response(state, context, ok, &result);
                 return;
@@ -1274,6 +1284,8 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
                     | Pending::PreviewDownload { .. }
                     | Pending::MessageSearch { .. }
                     | Pending::GlobalSearch { .. }
+                    | Pending::GlobalSearchFriends { .. }
+                    | Pending::GlobalSearchWarm
                     | Pending::SharedMessageContext { .. }
                     | Pending::Unsend { .. }
                     | Pending::Poll { .. }
