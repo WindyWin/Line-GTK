@@ -70,7 +70,7 @@ Everything checked below is implemented in the current Line-GTK feature set. The
 
 ### Keyboard shortcuts
 
-Press **F1** or choose **Keyboard Shortcuts** from the conversation menu to see the full list. Use **Ctrl+K** to search chats, friends and messages, and **Enter** to open the first match. **Alt+Up/Down** switches between visible chats, **Ctrl+L** focuses the message composer, and **Alt+End** jumps to the latest messages.
+Press **F1** or choose **Keyboard Shortcuts** from the conversation menu to see the full list. Use **Ctrl+K** to search chats, friends and messages, and **Enter** to open the first match. **Alt+Up/Down** switches between visible chats, **Alt+Shift+Up/Down** jumps to the previous or next chat with unread messages, **Ctrl+L** focuses the message composer, and **Alt+End** jumps to the latest messages.
 
 Press **Esc** to dismiss the open poll, GIF browser, sticker picker, or other conversation panel and return to the chat.
 

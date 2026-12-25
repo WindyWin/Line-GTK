@@ -9,6 +9,8 @@
   "search_chats": "Search chats",
   "previous_chat": "Previous chat",
   "next_chat": "Next chat",
+  "previous_unread_chat": "Previous chat with unread messages",
+  "next_unread_chat": "Next chat with unread messages",
   "focus_composer": "Focus the message composer",
   "insert_newline": "Insert a line break",
   "dismiss_panel": "Close the active panel",

@@ -9,6 +9,8 @@
   "search_chats": "トークを検索",
   "previous_chat": "前のトーク",
   "next_chat": "次のトーク",
+  "previous_unread_chat": "前の未読トーク",
+  "next_unread_chat": "次の未読トーク",
   "focus_composer": "メッセージ入力欄に移動",
   "insert_newline": "改行を挿入",
   "dismiss_panel": "開いているパネルを閉じる",
