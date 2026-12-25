@@ -5,9 +5,6 @@
 
 use super::*;
 
-/// Show at most this many chats; searching narrows the rest.
-const PICKER_LIMIT: usize = 200;
-
 #[derive(Default)]
 pub(super) struct Pending {
     paths: Vec<PathBuf>,
@@ -100,194 +97,33 @@ pub(super) fn offer(state: &AppState) -> bool {
 }
 
 fn open_picker(state: &AppState, paths: &[PathBuf]) {
-    let title =
-        libadwaita::WindowTitle::new(&crate::i18n::t("open_files_title"), &file_names(paths));
-    let header = libadwaita::HeaderBar::new();
-    header.set_title_widget(Some(&title));
-
-    let entry = gtk::SearchEntry::builder()
-        .placeholder_text(crate::i18n::t("search_chats"))
-        .hexpand(true)
-        .margin_start(12)
-        .margin_end(12)
-        .margin_bottom(6)
-        .build();
-    entry.update_property(&[gtk::accessible::Property::Label(&crate::i18n::t(
-        "search_chats",
-    ))]);
-
-    let list = gtk::ListBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .css_classes(["navigation-sidebar"])
-        .build();
-    let empty = gtk::Label::builder()
-        .label(crate::i18n::t("chat_filter_empty"))
-        .wrap(true)
-        .vexpand(true)
-        .css_classes(["dim-label"])
-        .build();
-    // Shown inside the picker, since a toast would sit behind the dialog.
-    let notice = gtk::Label::builder()
-        .wrap(true)
-        .visible(false)
-        .margin_start(12)
-        .margin_end(12)
-        .margin_bottom(6)
-        .css_classes(["caption", "warning"])
-        .build();
-    let stack = gtk::Stack::new();
-    stack.add_named(
-        &gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .vexpand(true)
-            .child(&list)
-            .build(),
-        Some("list"),
+    let s = state.clone();
+    let shown = chat_picker::open(
+        state,
+        &crate::i18n::t("open_files_title"),
+        &file_names(paths),
+        move |mid, dialog, notice| choose(&s, mid, dialog, notice),
     );
-    stack.add_named(&empty, Some("empty"));
-
-    let toolbar = libadwaita::ToolbarView::new();
-    toolbar.add_top_bar(&header);
-    toolbar.add_top_bar(&entry);
-    toolbar.add_top_bar(&notice);
-    toolbar.set_content(Some(&stack));
-
-    let dialog = libadwaita::Dialog::builder()
-        .title(crate::i18n::t("open_files_title"))
-        .content_width(420)
-        .content_height(560)
-        .child(&toolbar)
-        .build();
-    entry.set_key_capture_widget(Some(&dialog));
-
-    let mids: Rc<RefCell<Vec<String>>> = Rc::default();
-    let fill = {
-        let s = state.clone();
-        let list = list.clone();
-        let stack = stack.clone();
-        let mids = mids.clone();
-        move |query: &str| {
-            let query = query.trim().to_lowercase();
-            while let Some(child) = list.first_child() {
-                list.remove(&child);
-            }
-            let chats: Vec<ChatInfo> = s
-                .chats
-                .borrow()
-                .iter()
-                .filter(|chat| {
-                    !hidden_chats::is_hidden(&s, &chat.mid)
-                        && chat_filter::matches_search(chat, &query)
-                })
-                .take(PICKER_LIMIT)
-                .cloned()
-                .collect();
-            for chat in &chats {
-                list.append(&chat_row(&s, chat));
-            }
-            *mids.borrow_mut() = chats.into_iter().map(|chat| chat.mid).collect();
-            stack.set_visible_child_name(if mids.borrow().is_empty() {
-                "empty"
-            } else {
-                "list"
-            });
-        }
-    };
-    fill("");
-    let fill = Rc::new(fill);
-    {
-        let fill = fill.clone();
-        entry.connect_search_changed(move |entry| fill(&entry.text()));
-    }
-    {
-        let s = state.clone();
-        let mids = mids.clone();
-        let notice = notice.clone();
-        let weak = dialog.downgrade();
-        list.connect_row_activated(move |_, row| {
-            let mid = mids.borrow().get(row.index() as usize).cloned();
-            if let (Some(mid), Some(dialog)) = (mid, weak.upgrade()) {
-                choose(&s, &mid, &dialog, &notice);
-            }
-        });
-    }
-    {
-        let s = state.clone();
-        let mids = mids.clone();
-        let notice = notice.clone();
-        let weak = dialog.downgrade();
-        entry.connect_activate(move |_| {
-            let mid = mids.borrow().first().cloned();
-            if let (Some(mid), Some(dialog)) = (mid, weak.upgrade()) {
-                choose(&s, &mid, &dialog, &notice);
-            }
-        });
-    }
     {
         // Closing without a choice drops the files; nothing was attached.
         let pending = state.open_files.clone();
-        dialog.connect_closed(move |_| {
+        shown.dialog.connect_closed(move |_| {
             let mut pending = pending.borrow_mut();
             pending.paths.clear();
             pending.picker = None;
         });
     }
-
     state.open_files.borrow_mut().picker = Some(Picker {
-        dialog: dialog.downgrade(),
-        title: title.downgrade(),
+        dialog: shown.dialog.downgrade(),
+        title: shown.title.downgrade(),
     });
-    dialog.present(Some(&state.window));
-    entry.grab_focus();
-}
-
-fn chat_row(state: &AppState, chat: &ChatInfo) -> gtk::ListBoxRow {
-    let avatar = libadwaita::Avatar::new(32, Some(chat.name.trim()), true);
-    if let Some(picture) = state.chat_avatars.borrow().get(&chat.mid) {
-        avatar.set_custom_image(picture.paintable().as_ref());
-    }
-    let name = gtk::Label::builder()
-        .label(chat.name.as_str())
-        .xalign(0.0)
-        .hexpand(true)
-        .ellipsize(gtk::pango::EllipsizeMode::End)
-        .build();
-    let content = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(10)
-        .margin_top(4)
-        .margin_bottom(4)
-        .build();
-    content.append(&avatar);
-    content.append(&name);
-    let row = gtk::ListBoxRow::builder().child(&content).build();
-    row.update_property(&[gtk::accessible::Property::Label(&chat.name)]);
-    row
 }
 
 /// Open the chosen chat and put the waiting files in its attachment drafts.
 fn choose(state: &AppState, mid: &str, dialog: &libadwaita::Dialog, notice: &gtk::Label) {
-    // Mirrors the check in `open_chat`, whose own toast would be hidden here.
-    if !*state.session_ready.borrow() && !cache_boot::active(state) {
-        notice.set_text(&crate::i18n::t("still_restoring"));
-        notice.set_visible(true);
-        return;
-    }
-    let Some(index) = state.chats.borrow().iter().position(|chat| chat.mid == mid) else {
+    let Some(name) = chat_picker::open_chat(state, mid, notice) else {
         return;
     };
-    let name = state.chats.borrow()[index].name.clone();
-    // Go through the sidebar row so opening behaves exactly like a click.
-    if let Some(row) = state.chat_list.row_at_index(index as i32) {
-        state.chat_list.emit_by_name::<()>("row-activated", &[&row]);
-        if row.is_visible() {
-            state.chat_list.select_row(Some(&row));
-        }
-    }
-    // If opening was refused anyway, keep the picker so the user can retry.
-    if state.current_chat.borrow().as_deref() != Some(mid) {
-        return;
-    }
     let paths = std::mem::take(&mut state.open_files.borrow_mut().paths);
     let scope = composer_drafts::scope(state);
     for path in paths {

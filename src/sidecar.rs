@@ -37,7 +37,14 @@ fn request_timeout(method: &str) -> Duration {
             | "adopt_sticker_library"
     ) {
         Duration::from_secs(600)
-    } else if matches!(method, "preview_sticker_pack" | "prepare_sticker_image") {
+    } else if matches!(
+        method,
+        "preview_sticker_pack"
+            | "prepare_sticker_image"
+            | "search_all_messages"
+            | "warm_message_search"
+    ) {
+        // Searching every chat decrypts each saved history the first time.
         Duration::from_secs(120)
     } else if matches!(method, "prepare_my_avatar" | "set_my_avatar") {
         // Video conversion and a multi-megabyte upload.
@@ -1546,6 +1553,7 @@ mod authentication_tests {
         assert_eq!(request_timeout("ping"), Duration::from_secs(30));
         assert!(request_timeout("login_email") > Duration::from_secs(360));
         assert!(request_timeout("login_qr") > Duration::from_secs(360));
+        assert!(request_timeout("search_all_messages") > REQUEST_TIMEOUT);
     }
 
     #[test]

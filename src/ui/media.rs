@@ -168,8 +168,8 @@ pub(super) fn request_media_download(state: &AppState, msg: &MessageInfo, action
         media_gallery::open_chat(state, chat_mid, msg);
         return;
     }
-    // Save and clipboard exports both need the original attachment.
-    let needs_original = matches!(action, "copy_image" | "save_dialog");
+    // Save, clipboard and forwarding all need the original attachment.
+    let needs_original = matches!(action, "copy_image" | "save_dialog" | "forward");
     if let Some(path) = local_media_path(&msg, needs_original) {
         finish_media_action(
             state,
@@ -213,6 +213,7 @@ pub(super) fn finish_media_action(
     match action {
         "show_folder" => show_in_folder(path),
         "copy_image" => copy_image_to_clipboard(state, path),
+        "forward" => super::message_forward::media_ready(state, path, suggest_name, content_type),
         "save_dialog" => save_media_as(state, path, suggest_name, content_type),
         "play_audio" => {
             if let Err(e) = play_audio_file(path, &state.config.borrow().audio_output) {
@@ -1443,6 +1444,8 @@ pub(super) fn send_local_image_file(state: &AppState, path: &std::path::Path) ->
                     file_path: Some(path_str),
                     duration_ms: None,
                     flex: None,
+                    sticker_id: None,
+                    sticker_package_id: None,
                     call_history: None,
                     decryption_failed: false,
                     reply_to: None,

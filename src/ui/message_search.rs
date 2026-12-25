@@ -71,6 +71,15 @@ fn status_page(icon: &str, title: &str, description: Option<&str>) -> libadwaita
 }
 
 fn open(state: &AppState) {
+    open_with(state, None);
+}
+
+/// Open the in-chat search for the current chat with the query filled in.
+pub(super) fn open_with_query(state: &AppState, query: &str) {
+    open_with(state, Some(query));
+}
+
+fn open_with(state: &AppState, query: Option<&str>) {
     if !*state.session_ready.borrow() {
         toast(state, &crate::i18n::t("still_restoring"));
         return;
@@ -86,6 +95,9 @@ fn open(state: &AppState) {
     if let Some(ui) = existing {
         if !ui.closed.get() && ui.chat_mid == chat_mid && ui.account == account {
             ui.window.present();
+            if let Some(query) = query {
+                ui.entry.set_text(query);
+            }
             ui.entry.grab_focus();
             ui.entry.select_region(0, -1);
             return;
@@ -325,6 +337,9 @@ fn open(state: &AppState) {
     });
     ui.window.add_controller(keys);
     ui.window.present();
+    if let Some(query) = query {
+        ui.entry.set_text(query);
+    }
     ui.entry.grab_focus();
 }
 
@@ -471,7 +486,7 @@ pub(super) fn response(
     adjustment.set_value(adjustment.lower());
 }
 
-fn result_row(state: &AppState, message: &MessageInfo, query: &str) -> gtk::ListBoxRow {
+pub(super) fn result_row(state: &AppState, message: &MessageInfo, query: &str) -> gtk::ListBoxRow {
     let sender = if message.mine {
         state.self_display_name.borrow().clone()
     } else {

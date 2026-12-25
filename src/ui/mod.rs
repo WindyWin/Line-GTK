@@ -8,6 +8,7 @@ mod call_window;
 mod calls;
 mod chat_events;
 mod chat_filter;
+mod chat_picker;
 mod chat_snapshots;
 mod chats;
 mod composer;
@@ -23,6 +24,7 @@ mod emojis;
 mod events;
 mod friends;
 mod gif_picker;
+mod global_search;
 mod group_members;
 mod hidden_chats;
 mod history;
@@ -35,6 +37,7 @@ mod media;
 mod media_gallery;
 mod mentions;
 mod message_copy;
+mod message_forward;
 mod message_search;
 mod message_senders;
 mod messages;
@@ -382,6 +385,8 @@ fn build_ui(
         album_ui: Rc::new(RefCell::new(None)),
         message_search_btn: shell.message_search_btn,
         message_search_ui: Rc::new(RefCell::new(None)),
+        global_search_btn: shell.global_search_btn,
+        global_search_ui: Rc::new(RefCell::new(None)),
         group_member_count: Rc::new(std::cell::Cell::new(None)),
         poll_create_btn: shell.poll_create_btn,
         conversation_menu: shell.conversation_menu,
@@ -482,6 +487,7 @@ fn build_ui(
     replies::wire(&state);
     sticker_suggest::wire(&state);
     message_copy::wire(&state);
+    message_forward::wire(&state);
     mentions::wire(&state);
     unsend::wire(&state);
     reactions::wire(&state);
@@ -1274,6 +1280,8 @@ fn send_current(state: &AppState) {
                     file_path: None,
                     duration_ms: None,
                     flex: None,
+                    sticker_id: None,
+                    sticker_package_id: None,
                     call_history: None,
                     decryption_failed: false,
                     reply_to,
