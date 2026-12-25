@@ -1131,6 +1131,135 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
+    fn fixture_search_everything() {
+        use crate::ui::history::integration_tests::{
+            fixture_state, message_json, screenshot, settle,
+        };
+        let (state, _) = fixture_state("global-search");
+        *state.session_ready.borrow_mut() = true;
+        let chats: Vec<ChatInfo> = [
+            ("c-team", "Nhóm dự án Anh Đào", "group"),
+            ("u-anh", "Anh Tuấn", "dm"),
+            ("u-lan", "Lan Anh", "dm"),
+            ("c-family", "Gia đình", "group"),
+        ]
+        .into_iter()
+        .map(|(mid, name, kind)| {
+            serde_json::from_value(json!({
+                "mid": mid, "name": name, "kind": kind, "lastActivity": 1700000000000_i64,
+                "preview": "Hẹn gặp lúc 7 giờ",
+            }))
+            .unwrap()
+        })
+        .collect();
+        apply_chats(&state, chats, false);
+        state.stack.set_visible_child_name("shell");
+        state.window.present();
+        let pictures = std::env::var_os("LINE_GTK_SEARCH_SCREENSHOTS").map(PathBuf::from);
+        let capture = |widget: &gtk::Widget, name: &str| {
+            if let Some(directory) = &pictures {
+                std::fs::create_dir_all(directory).unwrap();
+                settle();
+                screenshot(widget, &directory.join(format!("{name}.png")));
+            }
+        };
+        let wait = |ms: u64| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+            while std::time::Instant::now() < deadline {
+                settle();
+            }
+        };
+
+        WidgetExt::activate_action(&state.window, &format!("win.{ACTION}"), None).unwrap();
+        settle();
+        let ui = state.global_search_ui.borrow().clone().unwrap();
+        assert_eq!(ui.pages.visible_child_name().as_deref(), Some("idle"));
+        capture(ui.window.upcast_ref(), "search-idle");
+        friends_response(
+            &state,
+            &ui,
+            true,
+            &json!({"friends": [
+                {"mid": "u-anh", "name": "Anh Tuấn"},
+                {"mid": "u-anhthu", "name": "Anh Thư"},
+                {"mid": "u-minh", "name": "Minh"},
+            ]}),
+        );
+
+        ui.entry.set_text("anh");
+        settle();
+        // Names appear at once; messages wait for the reply.
+        assert_eq!(ui.pages.visible_child_name().as_deref(), Some("results"));
+        assert!(ui.chats.list.row_at_index(2).is_some());
+        let chat_targets: Vec<String> = ui
+            .chats
+            .targets
+            .borrow()
+            .iter()
+            .map(|target| match target {
+                Target::Chat(chat) => chat.mid.clone(),
+                _ => String::new(),
+            })
+            .collect();
+        assert_eq!(chat_targets, ["u-anh", "c-team", "u-lan"]);
+        // Anh Tuấn is already listed as a chat, so only Anh Thư remains.
+        assert_eq!(ui.friends.targets.borrow().len(), 1);
+        assert_eq!(ui.message_state.get(), MessageState::Loading);
+        wait(400);
+        let mut first = message_json(41);
+        first["to"] = json!("c-team");
+        first["text"] = json!("Anh gửi lại bản thiết kế mới nhé, mình xem trước buổi họp");
+        let mut second = message_json(40);
+        second["to"] = json!("c-team");
+        second["text"] = json!("Bản này anh sửa phần đầu rồi");
+        let mut file = message_json(30);
+        file["to"] = json!("c-family");
+        file["text"] = json!("");
+        file["fileName"] = json!("Ảnh cưới anh chị.zip");
+        let reply = json!({
+            "groups": [
+                {"chatMid": "c-team", "total": 7, "messages": [first, second]},
+                {"chatMid": "c-family", "total": 1, "messages": [file]},
+            ],
+            "totalChats": 2, "totalMessages": 8, "offset": 0, "hasMore": false,
+        });
+        response(&state, &ui, ui.generation.get(), true, &reply);
+        assert_eq!(ui.message_state.get(), MessageState::Found);
+        assert_eq!(message_lists(&ui).len(), 2);
+        capture(ui.window.upcast_ref(), "search-all");
+        if pictures.is_some() {
+            let style = libadwaita::StyleManager::default();
+            style.set_color_scheme(libadwaita::ColorScheme::ForceDark);
+            capture(ui.window.upcast_ref(), "search-all-dark");
+            style.set_color_scheme(libadwaita::ColorScheme::Default);
+        }
+
+        select_scope(&ui, Scope::Messages);
+        settle();
+        assert!(!ui.chats.root.is_visible());
+        assert!(!ui.friends.root.is_visible());
+        assert_eq!(ui.message_state.get(), MessageState::Loading);
+        response(&state, &ui, ui.generation.get(), true, &reply);
+        capture(ui.window.upcast_ref(), "search-messages");
+
+        select_scope(&ui, Scope::Friends);
+        settle();
+        assert_eq!(ui.message_state.get(), MessageState::Off);
+        assert_eq!(ui.friends.targets.borrow().len(), 2);
+
+        // Enter opens the first result.
+        select_scope(&ui, Scope::All);
+        settle();
+        ui.entry.emit_by_name::<()>("activate", &[]);
+        settle();
+        assert!(state.global_search_ui.borrow().is_none());
+        assert_eq!(state.current_chat.borrow().as_deref(), Some("u-anh"));
+        state.window.destroy();
+        let _ = state.sidecar.request("fixture_exit", None);
+    }
+
+    #[test]
     fn short_queries_only_search_messages_when_asked() {
         assert!(!Scope::All.searches_messages("a"));
         assert!(Scope::All.searches_messages("ab"));
