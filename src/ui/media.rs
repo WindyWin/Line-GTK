@@ -1446,6 +1446,7 @@ pub(super) fn send_local_image_file(state: &AppState, path: &std::path::Path) ->
                     flex: None,
                     sticker_id: None,
                     sticker_package_id: None,
+                    image_group: None,
                     call_history: None,
                     decryption_failed: false,
                     reply_to: None,
@@ -2279,6 +2280,7 @@ pub(super) fn pump_media_queue(state: &AppState) {
                 child = next_w;
             }
             let pic = make_media_picture_placeholder(is_sticker);
+            image_groups::fit_picture(&bubble2, &pic);
             apply_frames_to_picture(&pic, frames, animate);
             let msg = state2.media_msgs.borrow().get(&message_id2).cloned();
             let is_video = msg
