@@ -519,4 +519,229 @@ mod tests {
         let ids: Vec<_> = members.values().map(|m| m.id.as_str()).collect();
         assert_eq!(ids, ["10", "20", "30"]);
     }
+
+    /// A made-up photo: a sky gradient, a hill and a sun, in a few palettes.
+    fn fixture_photo(path: &std::path::Path, palette: usize) {
+        let (width, height) = (480usize, 360usize);
+        let skies = [
+            ([255, 183, 120], [120, 170, 230]),
+            ([130, 200, 255], [30, 90, 170]),
+            ([255, 220, 160], [240, 120, 110]),
+            ([170, 230, 210], [40, 130, 140]),
+            ([210, 190, 255], [90, 70, 160]),
+            ([255, 240, 200], [150, 200, 120]),
+        ];
+        let hills = [
+            [70, 140, 80],
+            [40, 90, 60],
+            [120, 80, 60],
+            [60, 110, 130],
+            [90, 60, 120],
+            [110, 150, 70],
+        ];
+        let (top, bottom) = skies[palette % skies.len()];
+        let hill = hills[palette % hills.len()];
+        let sun = (
+            width as f64 * (0.25 + 0.1 * (palette % 5) as f64),
+            height as f64 * 0.3,
+        );
+        let mut data = Vec::with_capacity(width * height * 3);
+        for y in 0..height {
+            for x in 0..width {
+                let t = y as f64 / height as f64;
+                let ridge =
+                    height as f64 * (0.62 + 0.08 * ((x as f64 / 70.0 + palette as f64).sin()));
+                let in_sun =
+                    ((x as f64 - sun.0).powi(2) + (y as f64 - sun.1).powi(2)).sqrt() < 38.0;
+                let pixel = if y as f64 > ridge {
+                    hill
+                } else if in_sun {
+                    [255, 245, 200]
+                } else {
+                    [0, 1, 2].map(|i| (top[i] as f64 * (1.0 - t) + bottom[i] as f64 * t) as u8)
+                };
+                data.extend_from_slice(&pixel);
+            }
+        }
+        let pixbuf = Pixbuf::from_bytes(
+            &glib::Bytes::from_owned(data),
+            gdk_pixbuf::Colorspace::Rgb,
+            false,
+            8,
+            width as i32,
+            height as i32,
+            width as i32 * 3,
+        );
+        pixbuf.savev(path, "png", &[]).unwrap();
+    }
+
+    fn tiles(widget: &gtk::Widget) -> usize {
+        let mut count = usize::from(widget.has_css_class("line-image-tile"));
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            count += tiles(&current);
+            child = current.next_sibling();
+        }
+        count
+    }
+
+    #[test]
+    #[ignore = "requires a desktop display and isolated XDG directories; uses a fixture sidecar"]
+    fn fixture_photos_sent_together_share_one_grid() {
+        use crate::ui::history::integration_tests::{fixture_state, screenshot, settle};
+        let (state, root) = fixture_state("image-grid");
+        *state.session_ready.borrow_mut() = true;
+        let group: ChatInfo = serde_json::from_value(serde_json::json!({
+            "mid": "c-trip", "name": "Đà Lạt cuối tuần", "kind": "group",
+            "preview": "Ảnh đẹp quá!",
+        }))
+        .unwrap();
+        apply_chats(&state, vec![group.clone()], false);
+        state
+            .sender_names
+            .borrow_mut()
+            .insert("u-friend".into(), "Minh Anh".into());
+        open_chat(&state, &group);
+        let photos = root.join("photos");
+        std::fs::create_dir_all(&photos).unwrap();
+        let start = 1766732400000_i64; // 2025-12-26 14:00 in Asia/Ho_Chi_Minh
+        let text = |id: u64, from: &str, body: &str, at: i64| {
+            serde_json::json!({
+                "id": id.to_string(), "from": from, "to": group.mid, "text": body,
+                "createdTime": start + at * 1000, "mine": from == "u-fixture",
+                "contentType": "NONE",
+            })
+        };
+        let photo_message = |id: u64, from: &str, gid: &str, seq: u32, total: u32, at: i64| {
+            let path = photos.join(format!("{id}.png"));
+            fixture_photo(&path, id as usize);
+            serde_json::json!({
+                "id": id.to_string(), "from": from, "to": group.mid, "text": "[Image]",
+                "createdTime": start + at * 1000, "mine": from == "u-fixture",
+                "contentType": "IMAGE", "imagePath": path,
+                "imageGroup": {"id": gid, "seq": seq, "total": total},
+            })
+        };
+        let mut list = vec![text(1001, "u-friend", "Ảnh chuyến đi Đà Lạt nè 📷", 0)];
+        // Delivered out of order: the grid still follows the place in the set.
+        for seq in [1, 3, 2, 4, 5] {
+            list.push(photo_message(
+                1001 + u64::from(seq),
+                "u-friend",
+                "g-friend",
+                seq,
+                5,
+                10,
+            ));
+        }
+        list.push(text(1010, "u-fixture", "Đẹp quá! Mình cũng có mấy tấm", 60));
+        for seq in 1..=4 {
+            list.push(photo_message(
+                1010 + u64::from(seq),
+                "u-fixture",
+                "g-mine",
+                seq,
+                4,
+                70,
+            ));
+        }
+        let messages: Vec<MessageInfo> = list
+            .into_iter()
+            .map(|value| serde_json::from_value(value).unwrap())
+            .collect();
+        state.window.set_default_size(1240, 1000);
+        state.stack.set_visible_child_name("shell");
+        state.window.present();
+        apply_messages(&state, messages);
+        for _ in 0..8 {
+            settle();
+        }
+
+        let row = state.message_rows.borrow()["1002"].clone();
+        for id in ["1003", "1004", "1005", "1006"] {
+            assert_eq!(state.message_rows.borrow()[id], row);
+            assert_eq!(owner_of(&state, id).as_deref(), Some("1002"));
+        }
+        assert_eq!(tiles(row.upcast_ref()), 5);
+        let mine = state.message_rows.borrow()["1011"].clone();
+        assert_ne!(mine, row);
+        assert_eq!(tiles(mine.upcast_ref()), 4);
+        // One row per set, plus the two texts.
+        assert_eq!(state.message_list.message_count(), 4);
+        let order = with_members(&state, state.message_list.message_ids());
+        assert_eq!(
+            order,
+            [
+                "1001", "1002", "1003", "1004", "1005", "1006", "1010", "1011", "1012", "1013",
+                "1014"
+            ]
+        );
+        for id in &order[1..6] {
+            assert!(state.media_slots.borrow().contains_key(id));
+        }
+
+        let pictures =
+            std::env::var_os("LINE_GTK_IMAGE_GRID_SCREENSHOTS").map(std::path::PathBuf::from);
+        let capture = |name: &str| {
+            if let Some(directory) = &pictures {
+                std::fs::create_dir_all(directory).unwrap();
+                settle();
+                screenshot(&state.window, &directory.join(format!("{name}.png")));
+            }
+        };
+        state.message_list.scroll_to_end();
+        settle();
+        capture("image-grid");
+        if pictures.is_some() {
+            let style = libadwaita::StyleManager::default();
+            style.set_color_scheme(libadwaita::ColorScheme::ForceDark);
+            settle();
+            capture("image-grid-dark");
+            style.set_color_scheme(libadwaita::ColorScheme::Default);
+        }
+
+        // Unsending one photo takes it out; the set keeps its row.
+        unsend::apply(&state, "u-fixture", &group.mid, "1004", None);
+        settle();
+        assert_eq!(tiles(row.upcast_ref()), 4);
+        assert!(owner_of(&state, "1004").is_none());
+        assert_eq!(state.message_rows.borrow()["1002"], row);
+
+        // A large set shows nine tiles and counts the rest.
+        let mut big = Vec::new();
+        for seq in 1..=12 {
+            let value = photo_message(1100 + u64::from(seq), "u-friend", "g-big", seq, 12, 120);
+            big.push(serde_json::from_value::<MessageInfo>(value).unwrap());
+        }
+        for message in &big {
+            append_message(&state, message, true);
+            note_appended(&state, message);
+        }
+        for _ in 0..6 {
+            settle();
+        }
+        let big_row = state.message_rows.borrow()["1101"].clone();
+        assert_eq!(tiles(big_row.upcast_ref()), 9);
+        let mut more = false;
+        let mut stack = vec![big_row.clone().upcast::<gtk::Widget>()];
+        while let Some(widget) = stack.pop() {
+            if let Some(label) = widget.downcast_ref::<gtk::Label>()
+                && label.text() == "+3"
+            {
+                more = true;
+            }
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                child = current.next_sibling();
+                stack.push(current);
+            }
+        }
+        assert!(more);
+        state.message_list.scroll_to_end();
+        settle();
+        capture("image-grid-more");
+
+        state.window.destroy();
+        let _ = state.sidecar.request("fixture_exit", None);
+    }
 }
