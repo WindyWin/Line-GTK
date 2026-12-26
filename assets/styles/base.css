@@ -525,6 +525,27 @@ button.line-read-pause:active, button.line-read-pause:checked:active { backgroun
             border-radius: 12px;
             max-width: min(420px, 72%);
         }
+        .line-bubble.line-image-grid-bubble,
+        .line-wallpaper-active .line-bubble.line-image-grid-bubble {
+            background: transparent;
+            border: none;
+            box-shadow: none;
+            padding: 0;
+        }
+        .line-image-grid { border-radius: 14px; }
+        .line-image-tile {
+            border-radius: 12px;
+            background: alpha(@card_bg_color, 0.9);
+        }
+        .line-image-tile-slot .line-media-placeholder { margin: 6px; }
+        .line-image-tile-reactions { margin: 4px; }
+        .line-image-tile-more {
+            background: alpha(black, 0.45);
+            color: white;
+            font-size: 1.6em;
+            font-weight: 700;
+            border-radius: 12px;
+        }
         .line-bubble-sticker {
             background: transparent;
             background-color: transparent;
