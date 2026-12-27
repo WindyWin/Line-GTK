@@ -98,6 +98,12 @@ export type OutgoingMediaRuntime = {
   getCachedMessages: (chatMid: string) => Json[] | undefined;
   invalidateMessages: (chatMid: string) => void;
   invalidateChats: () => void;
+  /** A sticker library image was sent; counts it for Recent and set order. */
+  stickerSent?: (
+    accountMid: string,
+    stickerKey: string,
+    messageId: string,
+  ) => Promise<void>;
   sentMessagePayload: (
     sent:
       | { id?: unknown; createdTime?: unknown; contentType?: unknown }
@@ -498,6 +504,7 @@ export function createOutgoingMedia(runtime: OutgoingMediaRuntime) {
     oTypeRaw?: string,
     durationMs?: number,
     fileName?: string,
+    stickerKey?: string,
   ) {
     const client = runtime.getClient();
     if (!client) {
@@ -635,6 +642,13 @@ export function createOutgoingMedia(runtime: OutgoingMediaRuntime) {
       invalidateChats();
       const ct = mediaContentType(oType);
       const messageId = String(sent?.id ?? Date.now());
+      if (stickerKey) {
+        await runtime.stickerSent?.(
+          client.base.profile?.mid ?? "",
+          stickerKey,
+          messageId,
+        );
+      }
       report(0.96, "Caching…");
       const cached = await cacheOutgoingMedia(
         messageId,

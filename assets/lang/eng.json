@@ -1192,5 +1192,8 @@
   "sticker_library_recent": "Recent",
   "sticker_library_search_sets": "Search sticker sets",
   "sticker_library_add": "Add stickers",
-  "sticker_library_sets": "Sticker sets"
+  "sticker_library_sets": "Sticker sets",
+  "sticker_library_from_gif": "Add from GIF search",
+  "sticker_library_save_to_set": "Save to sticker set",
+  "sticker_library_gif_copy": "The picture is copied into your library and sent as an image or GIF, not as a LINE sticker. Up to 10 MiB, 240 frames and 30 seconds."
 }

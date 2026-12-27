@@ -19,7 +19,7 @@ fn send_prepared(
                 sticker_library::send_optimized(state, source, Some(path));
                 true
             } else {
-                try_send_local_media_path(state, path)
+                try_send_sticker_image(state, path, &source.key)
             }
         }
         Err(error) => {
@@ -67,7 +67,7 @@ pub(super) fn send_last(state: &AppState, source: &Source) {
         if source.optimized {
             sticker_library::send_optimized(state, source, None);
         } else {
-            try_send_local_media_path(state, path.clone());
+            try_send_sticker_image(state, path.clone(), &source.key);
         }
         return;
     }

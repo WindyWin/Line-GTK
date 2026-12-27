@@ -451,6 +451,8 @@ const outgoingMedia = createOutgoingMedia({
   refetchMessageData,
   uiMediaPath,
   isPreviewOrThumbImage,
+  stickerSent: (accountMid, key, messageId) =>
+    stickers.recordLibrarySend(accountMid, key, messageId),
   getBoxCursor: (chatMid) => boxCursor.get(chatMid),
   isMineFrom,
   normType,
@@ -3293,6 +3295,7 @@ async function handle(req: Json) {
           typeof params.oType === "string" ? params.oType : "auto",
           params.durationMs != null ? Number(params.durationMs) : undefined,
           typeof params.fileName === "string" ? params.fileName : undefined,
+          typeof params.stickerKey === "string" ? params.stickerKey : undefined,
         );
         break;
       case "download_media":

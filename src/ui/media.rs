@@ -1417,7 +1417,7 @@ pub(super) fn send_local_image_file(state: &AppState, path: &std::path::Path) ->
         .to_string();
     match state
         .sidecar
-        .send_media(&chat_mid, &path_str, "image", None, Some(&file_name))
+        .send_media(&chat_mid, &path_str, "image", None, Some(&file_name), None)
     {
         Ok(id) => {
             begin_optimistic_send(

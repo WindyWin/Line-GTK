@@ -168,9 +168,15 @@ pub(super) fn review(
     paths: Vec<String>,
     packs: Rc<Vec<StickerPack>>,
     target: Option<String>,
+    from_gif: bool,
 ) {
-    let (dialog, content) = dialog(state, &t("sticker_library_png"));
-    content.append(&label(&t("sticker_library_copies")));
+    let (title, hint) = if from_gif {
+        ("sticker_library_save_to_set", "sticker_library_gif_copy")
+    } else {
+        ("sticker_library_png", "sticker_library_copies")
+    };
+    let (dialog, content) = dialog(state, &t(title));
+    content.append(&label(&t(hint)));
     let local: Vec<_> = packs
         .iter()
         .filter(|pack| pack.source == "local_png")

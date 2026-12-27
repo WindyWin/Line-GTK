@@ -478,3 +478,54 @@ Deno.test("retrying a store pack does not restore intentionally removed images",
     const retried = await f.library.importStore("2", "2");
     assertEquals(retried.packs[0].stickers.map((i) => i.stickerId), ["11"]);
   }));
+
+async function encode(path: string, args: string[]) {
+  const made = await new Deno.Command("ffmpeg", {
+    args: ["-loglevel", "error", "-f", "lavfi", ...args, path],
+  }).output();
+  assert(made.success);
+}
+
+Deno.test("GIF and JPEG downloads are reviewed and stored as sticker PNGs", () =>
+  fixture(async (f) => {
+    const gif = join(f.root, "moving.gif");
+    const jpeg = join(f.root, "still.jpg");
+    await encode(gif, ["-i", "testsrc=size=640x480:rate=5:duration=1"]);
+    await encode(jpeg, [
+      "-i",
+      "color=red:size=64x48",
+      "-frames:v",
+      "1",
+    ]);
+    const review = await f.library.inspectPngs([gif, jpeg]);
+    assertEquals(review.files.map((i) => i.valid), [true, true]);
+    assertEquals(review.files.map((i) => i.animated), [true, false]);
+
+    const imported = await f.library.importPngs(
+      "1",
+      [gif, jpeg],
+      "Downloads",
+      undefined,
+      review.files.map((i) => i.digest!),
+    );
+    assertEquals(imported.errors, []);
+    assertEquals(imported.added, 2);
+    const stored = validateStickerPng(
+      await Deno.readFile(imported.packs[0].stickers[0].imagePath!),
+      true,
+    );
+    assertEquals([stored.width, stored.frames], [370, 5]);
+  }));
+
+Deno.test("a GIF over the frame limit or damaged is rejected", () =>
+  fixture(async (f) => {
+    const long = join(f.root, "long.gif");
+    const broken = join(f.root, "broken.gif");
+    await encode(long, ["-i", "testsrc=size=32x32:rate=30:duration=9"]);
+    await Deno.writeTextFile(broken, "GIF89a not really");
+    const review = await f.library.inspectPngs([long, broken]);
+    assertEquals(
+      review.files.map((i) => i.error),
+      ["sticker_animation_limits", "sticker_optimize_failed"],
+    );
+  }));

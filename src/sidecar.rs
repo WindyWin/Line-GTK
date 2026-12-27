@@ -493,12 +493,17 @@ impl Sidecar {
         o_type: &str,
         duration_ms: Option<u64>,
         file_name: Option<&str>,
+        sticker_key: Option<&str>,
     ) -> Result<u64> {
         let mut params = json!({
             "chatMid": chat_mid,
             "filePath": file_path,
             "oType": o_type,
         });
+        // A sticker library image: counted for Recent and set order once sent.
+        if let Some(key) = sticker_key {
+            params["stickerKey"] = json!(key);
+        }
         if let Some(ms) = duration_ms {
             params["durationMs"] = json!(ms);
         }

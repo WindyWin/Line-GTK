@@ -1,4 +1,5 @@
 import type { Client } from "@evex/linejs";
+import { createHash } from "node:crypto";
 import { join } from "@std/path";
 import { atomicWriteTextFile } from "./storage.ts";
 import type { CachePolicy } from "./cache_policy.ts";
@@ -359,6 +360,27 @@ export function createStickerService(runtime: StickerRuntime) {
     return changed ? saveStickerIndex() : Promise.resolve();
   }
 
+  /**
+   * A library image sent as media. `optionKey` is the library's
+   * `accountHash/packId/itemId`; another account's key is ignored.
+   */
+  function recordLibrarySend(
+    accountMid: string,
+    optionKey: string,
+    messageId: string,
+  ): Promise<void> {
+    const [owner, packageId, stickerId] = optionKey.split("/");
+    if (owner !== createHash("sha256").update(accountMid).digest("hex")) {
+      return Promise.resolve();
+    }
+    return commitUse(accountMid, {
+      messageId,
+      stickerId,
+      packageId,
+      at: clock(),
+    });
+  }
+
   function forgetSticker(
     accountMid: string,
     stickerId: string,
@@ -624,10 +646,21 @@ export function createStickerService(runtime: StickerRuntime) {
       scoring,
     ).map(Number);
 
-    // Recent is ordered purely by time; it only lists owned packs.
+    // Recent is ordered purely by time; it lists owned packs and the images
+    // still in the library.
+    const libraryItems = new Map(
+      (library.packs as unknown as Json[]).flatMap((pack) =>
+        ((pack.stickers as Json[]) ?? []).map((
+          item,
+        ) => [`${item.packageId}:${item.stickerId}`, item] as const)
+      ),
+    );
     const recentEntries: StickerEntry[] = [];
     for (const s of state.recent) {
-      if (!ownedPkgIds.has(s.packageId)) continue;
+      if (
+        !ownedPkgIds.has(s.packageId) &&
+        !libraryItems.get(`${s.packageId}:${s.stickerId}`)?.imagePath
+      ) continue;
       recentEntries.push({
         ...s,
         version: s.version || versionByPkg.get(s.packageId),
@@ -639,6 +672,11 @@ export function createStickerService(runtime: StickerRuntime) {
     if (recentEntries.length) {
       const stickers: Json[] = [];
       for (const s of recentEntries) {
+        const item = libraryItems.get(`${s.packageId}:${s.stickerId}`);
+        if (item) {
+          stickers.push(item);
+          continue;
+        }
         stickers.push({
           stickerId: s.stickerId,
           packageId: s.packageId,
@@ -853,6 +891,7 @@ export function createStickerService(runtime: StickerRuntime) {
         ]),
       ),
     observeMessages,
+    recordLibrarySend,
     resetOwnedCache: () => {
       ownedPackagesCache = null;
     },

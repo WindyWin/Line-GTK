@@ -412,8 +412,26 @@ fn picker_controls(
         s.sticker_popover.popdown();
         choose_pngs(&s, choices.clone(), None);
     });
+    let gif = gtk::Button::with_label(&crate::i18n::t("sticker_library_from_gif"));
+    let s = state.clone();
+    let (choices, selection) = (packs.clone(), browse.clone());
+    gif.connect_clicked(move |_| {
+        s.sticker_popover.popdown();
+        // Offer the open set first when it is one of the person's own.
+        let target = selection.selected.borrow().clone().filter(|id| {
+            choices
+                .iter()
+                .any(|pack| &pack.id == id && pack.source == "local_png")
+        });
+        let state = s.clone();
+        gif_picker::pick(
+            &s,
+            Rc::new(move |path| save_to_set(&state, path, target.clone())),
+        );
+    });
     add_menu.append(&store);
     add_menu.append(&png);
+    add_menu.append(&gif);
     let add_popover = gtk::Popover::new();
     add_popover.set_child(Some(&add_menu));
     add.set_popover(Some(&add_popover));
@@ -1236,7 +1254,7 @@ fn detach_closed_popover(popover: &impl IsA<gtk::Popover>) {
     });
 }
 
-fn wire_context_menu(widget: &impl IsA<gtk::Widget>, menu: gio::Menu) {
+pub(super) fn wire_context_menu(widget: &impl IsA<gtk::Widget>, menu: gio::Menu) {
     let widget = widget.as_ref();
     let popup = Rc::new(move |widget: &gtk::Widget, x: f64, y: f64| {
         let popover = gtk::PopoverMenu::from_model(Some(&menu));
@@ -1335,7 +1353,8 @@ fn sticker_grid(state: &AppState, pack: &StickerPack, page: usize) -> gtk::FlowB
         );
         let s = state.clone();
         let scope = composer_drafts::scope(state);
-        let image_only = pack.image_only;
+        // Recent mixes LINE stickers with library images, which have a key.
+        let image_only = pack.image_only || !item.option_key.is_empty();
         let item_c = item.clone();
         button.connect_clicked(move |_| {
             if composer_drafts::scope(&s) != scope {
@@ -1471,6 +1490,7 @@ pub(super) fn send_optimized(
     let cancel = gtk::Button::with_label(&crate::i18n::t("unsend_cancel"));
     content.append(&cancel);
     let weak = dialog.downgrade();
+    let key = source.key.clone();
     let id = request(
         state,
         "prepare_sticker_image",
@@ -1481,7 +1501,7 @@ pub(super) fn send_optimized(
                 if let Some(d) = weak.upgrade() {
                     d.close();
                 }
-                try_send_local_media_path(s, PathBuf::from(path));
+                try_send_sticker_image(s, PathBuf::from(path), &key);
             }
         },
     );
@@ -1749,6 +1769,7 @@ pub(super) fn optimize_dialog(state: &AppState, source: sticker_image_editor::So
             return;
         };
         let weak = weak.clone();
+        let sent_key = key.clone();
         let id = request(
             &s,
             "set_sticker_optimization",
@@ -1759,7 +1780,7 @@ pub(super) fn optimize_dialog(state: &AppState, source: sticker_image_editor::So
                     d.close();
                 }
                 if let Some(path) = r.get("path").and_then(Value::as_str) {
-                    try_send_local_media_path(s, PathBuf::from(path));
+                    try_send_sticker_image(s, PathBuf::from(path), &sent_key);
                 }
             },
         );
@@ -1927,6 +1948,38 @@ fn download_dialog(state: &AppState, link: &str, browse: Rc<PickerBrowse>) {
     dialog.present(Some(&state.window));
 }
 
+/// Review a downloaded GIF or picture, then add it to a new or existing set.
+pub(super) fn save_to_set(state: &AppState, path: PathBuf, target: Option<String>) {
+    let Some(path) = path.to_str().map(String::from) else {
+        return;
+    };
+    // The reply is dropped if this label is, so both callbacks hold it.
+    let status = label("");
+    let held = status.clone();
+    let failed = status.clone();
+    let s = state.clone();
+    request_with_failure(
+        state,
+        "list_sticker_library",
+        json!({}),
+        &status,
+        move |state, result| {
+            let _held = &held;
+            let packs: Vec<StickerPack> =
+                serde_json::from_value(result.get("packs").cloned().unwrap_or(json!([])))
+                    .unwrap_or_default();
+            png_review(
+                state,
+                vec![path.clone()],
+                Rc::new(packs),
+                target.clone(),
+                true,
+            );
+        },
+        Some(Box::new(move || toast(&s, &failed.text()))),
+    );
+}
+
 fn choose_pngs(state: &AppState, packs: Rc<Vec<StickerPack>>, target: Option<String>) {
     let filter = gtk::FileFilter::new();
     filter.set_name(Some("PNG"));
@@ -1968,7 +2021,7 @@ fn choose_pngs(state: &AppState, packs: Rc<Vec<StickerPack>>, target: Option<Str
             if paths.is_empty() {
                 return;
             }
-            png_review(&s, paths, packs.clone(), target.clone());
+            png_review(&s, paths, packs.clone(), target.clone(), false);
         },
     );
 }

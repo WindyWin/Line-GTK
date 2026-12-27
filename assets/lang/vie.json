@@ -1192,5 +1192,8 @@
   "sticker_library_recent": "Gần đây",
   "sticker_library_search_sets": "Tìm bộ nhãn dán",
   "sticker_library_add": "Thêm nhãn dán",
-  "sticker_library_sets": "Bộ nhãn dán"
+  "sticker_library_sets": "Bộ nhãn dán",
+  "sticker_library_from_gif": "Thêm từ tìm GIF",
+  "sticker_library_save_to_set": "Lưu vào bộ nhãn dán",
+  "sticker_library_gif_copy": "Ảnh được chép vào thư viện của bạn và gửi dưới dạng ảnh hoặc GIF, không phải nhãn dán LINE. Tối đa 10 MiB, 240 khung hình và 30 giây."
 }

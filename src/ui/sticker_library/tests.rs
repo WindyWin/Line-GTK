@@ -560,6 +560,7 @@ for line in sys.stdin:
         ],
         Rc::new(serde_json::from_value(packs.clone()).unwrap()),
         None,
+        false,
     );
     settle();
     let d = state

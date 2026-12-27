@@ -295,3 +295,70 @@ export async function optimizeStickerImage(
     release();
   }
 }
+
+/** Longest side of a sticker made from a GIF or JPEG, LINE's own sticker width. */
+const IMPORT_DIMENSION = 370;
+
+/** GIF and JPEG downloads become the APNG/PNG the library stores. */
+export function importKind(bytes: Uint8Array): "gif" | "jpeg" | null {
+  if (new TextDecoder().decode(bytes.subarray(0, 4)) === "GIF8") return "gif";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "jpeg";
+  }
+  return null;
+}
+
+export async function convertToStickerPng(
+  bytes: Uint8Array,
+  kind: "gif" | "jpeg",
+  workDir: string,
+  cancellation: AbortSignal,
+): Promise<Uint8Array> {
+  const signal = AbortSignal.any([cancellation, AbortSignal.timeout(45_000)]);
+  const release = await acquire(signal);
+  let temporary: string | undefined;
+  try {
+    await ensurePrivateDir(workDir);
+    temporary = await Deno.makeTempDir({
+      dir: workDir,
+      prefix: ".sticker-import-",
+    });
+    const source = join(temporary, "source");
+    const target = join(temporary, "target.png");
+    await Deno.writeFile(source, bytes, { mode: 0o600 });
+    const scale =
+      `scale=w='min(iw,${IMPORT_DIMENSION})':h='min(ih,${IMPORT_DIMENSION})':force_original_aspect_ratio=decrease:flags=lanczos`;
+    // The demuxer is forced, so ffmpeg never probes a download for a format.
+    await ffmpeg(new Uint8Array(), [
+      ...(kind === "gif"
+        ? ["-f", "gif", "-ignore_loop", "1"]
+        : ["-f", "jpeg_pipe"]),
+      "-i",
+      source,
+      "-vf",
+      scale,
+      // One frame over the library limit is enough to reject a longer GIF.
+      ...(kind === "gif"
+        ? ["-frames:v", "241", "-plays", "0", "-f", "apng"]
+        : ["-frames:v", "1", "-c:v", "png", "-f", "image2"]),
+      target,
+    ], signal);
+    if ((await Deno.stat(target)).size > MAX_PNG_BYTES) {
+      throw new Error("sticker_optimize_too_large");
+    }
+    return await Deno.readFile(target);
+  } catch (e) {
+    if (cancellation.aborted) throw new Error("sticker_import_cancelled");
+    if (signal.aborted) throw new Error("sticker_optimize_timeout");
+    // Drop ffmpeg's diagnostics: the UI translates the bare code.
+    const code = e instanceof Error ? e.message.split(":")[0] : "";
+    throw new Error(
+      code.startsWith("sticker_") ? code : "sticker_optimize_failed",
+    );
+  } finally {
+    if (temporary) {
+      await Deno.remove(temporary, { recursive: true }).catch(() => {});
+    }
+    release();
+  }
+}

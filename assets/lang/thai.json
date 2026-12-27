@@ -1119,5 +1119,8 @@
   "sticker_library_recent": "ล่าสุด",
   "sticker_library_search_sets": "ค้นหาชุดสติกเกอร์",
   "sticker_library_add": "เพิ่มสติกเกอร์",
-  "sticker_library_sets": "ชุดสติกเกอร์"
+  "sticker_library_sets": "ชุดสติกเกอร์",
+  "sticker_library_from_gif": "เพิ่มจากการค้นหา GIF",
+  "sticker_library_save_to_set": "บันทึกลงชุดสติกเกอร์",
+  "sticker_library_gif_copy": "รูปภาพจะถูกคัดลอกไปยังคลังของคุณ และส่งเป็นรูปภาพหรือ GIF ไม่ใช่สติกเกอร์ LINE สูงสุด 10 MiB, 240 เฟรม และ 30 วินาที"
 }

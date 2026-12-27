@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "@std/path";
 import { atomicWriteTextFile, ensurePrivateDir } from "./storage.ts";
 import {
+  convertToStickerPng,
+  importKind,
   optimizationOptions,
   optimizeStickerImage,
   type StickerOptimization,
@@ -9,6 +11,7 @@ import {
 import { stickerPackageId } from "./sticker_import.ts";
 import {
   MAX_PNG_BYTES,
+  readStickerFile,
   readStickerPng,
   validateStickerPng,
 } from "./sticker_png.ts";
@@ -584,8 +587,11 @@ export function createStickerLibrary(runtime: StickerLibraryRuntime) {
         for (let index = 0; index < paths.length; index++) {
           check(s, signal);
           try {
-            const bytes = await readStickerPng(paths[index], true);
-            if (expectedDigests && hash(bytes) !== expectedDigests[index]) {
+            const { bytes, sourceDigest } = await readSource(
+              paths[index],
+              signal,
+            );
+            if (expectedDigests && sourceDigest !== expectedDigests[index]) {
               throw new Error("sticker_png_changed");
             }
             const digest = await store(s, bytes, signal);
@@ -623,6 +629,19 @@ export function createStickerLibrary(runtime: StickerLibraryRuntime) {
       return await response(s, m, { errors, added });
     });
   }
+  /**
+   * One picked file as sticker PNG bytes. `sourceDigest` identifies the file
+   * that was reviewed, whether or not it had to be converted.
+   */
+  async function readSource(path: string, signal: AbortSignal) {
+    const source = await readStickerFile(path);
+    const kind = importKind(source);
+    const bytes = kind
+      ? await convertToStickerPng(source, kind, runtime.stickerDir, signal)
+      : source;
+    validateStickerPng(bytes, true);
+    return { bytes, sourceDigest: hash(source) };
+  }
   async function inspectPngs(paths: string[], signal: AbortSignal) {
     const s = session();
     if (!paths.length || paths.length > 100) {
@@ -631,8 +650,10 @@ export function createStickerLibrary(runtime: StickerLibraryRuntime) {
     const files = [];
     for (let index = 0; index < paths.length; index++) {
       try {
-        const bytes = await readStickerPng(paths[index], true);
-        const digest = hash(bytes);
+        const { bytes, sourceDigest: digest } = await readSource(
+          paths[index],
+          signal,
+        );
         const previewPath = await cachePreview(s, bytes, signal);
         files.push({
           index,

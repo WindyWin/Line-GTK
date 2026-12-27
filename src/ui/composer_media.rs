@@ -519,6 +519,15 @@ pub(super) fn send_local_media_path(state: &AppState, path: PathBuf) {
 }
 
 pub(super) fn try_send_local_media_path(state: &AppState, path: PathBuf) -> bool {
+    send_local_media(state, path, None)
+}
+
+/// A sticker library image, sent as media; `key` is its library option key.
+pub(super) fn try_send_sticker_image(state: &AppState, path: PathBuf, key: &str) -> bool {
+    send_local_media(state, path, Some(key))
+}
+
+fn send_local_media(state: &AppState, path: PathBuf, sticker_key: Option<&str>) -> bool {
     let Some(chat_mid) = state.current_chat.borrow().clone() else {
         toast(state, &crate::i18n::t("select_chat_first"));
         return false;
@@ -556,10 +565,14 @@ pub(super) fn try_send_local_media_path(state: &AppState, path: PathBuf) -> bool
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "file".to_string());
-    match state
-        .sidecar
-        .send_media(&chat_mid, &path_str, o_type, duration_ms, Some(&file_name))
-    {
+    match state.sidecar.send_media(
+        &chat_mid,
+        &path_str,
+        o_type,
+        duration_ms,
+        Some(&file_name),
+        sticker_key,
+    ) {
         Ok(id) => {
             // A packed folder has been copied for sending; drop the original.
             crate::folder_archive::discard_sent(&folder_archive_dir(state), &path);

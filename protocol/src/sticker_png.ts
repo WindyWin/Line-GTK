@@ -204,10 +204,7 @@ export function validateStickerPng(
 }
 
 /** Read from one opened handle, including growth checks, rather than stat/read races. */
-export async function readStickerPng(
-  path: string,
-  allowAnimation = false,
-): Promise<Uint8Array> {
+export async function readStickerFile(path: string): Promise<Uint8Array> {
   const file = await Deno.open(path, { read: true });
   try {
     const stat = await file.stat();
@@ -221,10 +218,17 @@ export async function readStickerPng(
       length += n;
     }
     if (length !== stat.size) throw new Error("sticker_png_changed");
-    const result = bytes.subarray(0, length);
-    validateStickerPng(result, allowAnimation);
-    return result;
+    return bytes.subarray(0, length);
   } finally {
     file.close();
   }
+}
+
+export async function readStickerPng(
+  path: string,
+  allowAnimation = false,
+): Promise<Uint8Array> {
+  const result = await readStickerFile(path);
+  validateStickerPng(result, allowAnimation);
+  return result;
 }

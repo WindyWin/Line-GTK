@@ -9,6 +9,7 @@ import {
   type StickerScoringParams,
 } from "../src/stickers.ts";
 import { libraryFixture } from "./fixtures/sticker_library.ts";
+import { createHash } from "node:crypto";
 
 const DAY = 24 * 60 * 60 * 1000;
 const T0 = 1_700_000_000_000;
@@ -98,6 +99,8 @@ async function fixture() {
       observe: (messages: Record<string, unknown>[]) =>
         stickers.observeMessages(currentMid(), messages),
       usage: () => Object.fromEntries(stickers.getPackUsage(currentMid())),
+      sendImage: (key: string, id: string) =>
+        stickers.recordLibrarySend(currentMid(), key, id),
       list: async () => {
         await stickers.list(null);
         return {
@@ -360,4 +363,36 @@ Deno.test("never-used sets keep their listing order", () => {
     ),
     ["c", "a", "b"],
   );
+});
+
+Deno.test("sent library images count for their set and appear in Recent", async () => {
+  const f = await fixture();
+  try {
+    const imported = await f.library.importPngs(
+      "1",
+      [await f.source("mine.png")],
+      "Mine",
+    );
+    const item = imported.packs[0].stickers[0];
+    const stickers = f.service();
+    await stickers.load();
+    await stickers.sendImage(item.optionKey, "m-image");
+    await stickers.sendImage(item.optionKey, "m-image");
+    const foreign = createHash("sha256").update("u-two").digest("hex");
+    await stickers.sendImage(
+      `${foreign}/${item.packageId}/${item.stickerId}`,
+      "m-foreign",
+    );
+
+    assertEquals(stickers.usage(), { [item.packageId]: 1 });
+    const listed = await stickers.list();
+    assertEquals(listed.recent, [item.stickerId]);
+    assertEquals(listed.owned[0], item.packageId);
+
+    // A removed image leaves Recent.
+    await f.library.update(item.packageId, "remove_pack", "");
+    assertEquals((await stickers.list()).recent, undefined);
+  } finally {
+    await Deno.remove(f.root, { recursive: true });
+  }
 });

@@ -390,7 +390,13 @@ fn save_media(directory: &std::path::Path, url: &str) -> Result<PathBuf, Error> 
     Ok(path)
 }
 
-fn choose(picker: &Rc<Picker>, url: String, status: &gtk::Label) {
+/// Downloads `url` and hands it to `chosen`, or to the picker's own target.
+fn choose(
+    picker: &Rc<Picker>,
+    url: String,
+    status: &gtk::Label,
+    chosen: Option<Rc<dyn Fn(PathBuf)>>,
+) {
     if picker.downloading.replace(true) {
         return;
     }
@@ -411,7 +417,7 @@ fn choose(picker: &Rc<Picker>, url: String, status: &gtk::Label) {
                 return;
             };
             match saved {
-                Ok(path) => match &picker.chosen {
+                Ok(path) => match chosen.as_ref().or(picker.chosen.as_ref()) {
                     Some(chosen) => {
                         dialog.close();
                         chosen(path);

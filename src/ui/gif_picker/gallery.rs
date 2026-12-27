@@ -98,6 +98,34 @@ pub(super) struct Gallery {
     update_pending: Cell<bool>,
 }
 
+/// Right-click (or the Menu key) on a result offers to keep it in a sticker set.
+fn wire_save_menu(
+    button: &gtk::Button,
+    picker: &Rc<Picker>,
+    media: String,
+    status: glib::WeakRef<gtk::Label>,
+) {
+    let action = gio::SimpleAction::new("save", None);
+    let picker = picker.clone();
+    action.connect_activate(move |_, _| {
+        if let Some(status) = status.upgrade() {
+            let state = picker.state.clone();
+            let save: Rc<dyn Fn(PathBuf)> =
+                Rc::new(move |path| sticker_library::save_to_set(&state, path, None));
+            choose(&picker, media.clone(), &status, Some(save));
+        }
+    });
+    let actions = gio::SimpleActionGroup::new();
+    actions.add_action(&action);
+    button.insert_action_group("gif-result", Some(&actions));
+    let menu = gio::Menu::new();
+    menu.append(
+        Some(&t("sticker_library_save_to_set")),
+        Some("gif-result.save"),
+    );
+    sticker_library::wire_context_menu(button, menu);
+}
+
 fn empty_picture() -> gtk::Picture {
     let picture = gtk::Picture::builder()
         .content_fit(gtk::ContentFit::Contain)
@@ -275,11 +303,16 @@ impl Gallery {
             {
                 let picker = self.picker.clone();
                 let status = status.downgrade();
+                let url = media.clone();
                 button.connect_clicked(move |_| {
                     if let Some(status) = status.upgrade() {
-                        choose(&picker, media.clone(), &status);
+                        choose(&picker, url.clone(), &status, None);
                     }
                 });
+            }
+            // A picker that already feeds another target has nothing to add.
+            if self.picker.chosen.is_none() {
+                wire_save_menu(&button, &self.picker, media, status.downgrade());
             }
             grid.insert(&button, -1);
             listing.tiles.borrow_mut().push(Rc::new(Tile {

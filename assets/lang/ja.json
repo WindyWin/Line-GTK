@@ -1192,5 +1192,8 @@
   "sticker_library_recent": "最近",
   "sticker_library_search_sets": "スタンプセットを検索",
   "sticker_library_add": "スタンプを追加",
-  "sticker_library_sets": "スタンプセット"
+  "sticker_library_sets": "スタンプセット",
+  "sticker_library_from_gif": "GIF検索から追加",
+  "sticker_library_save_to_set": "スタンプセットに保存",
+  "sticker_library_gif_copy": "画像はライブラリにコピーされ、LINEスタンプではなく画像またはGIFとして送信されます。最大10 MiB、240フレーム、30秒。"
 }
