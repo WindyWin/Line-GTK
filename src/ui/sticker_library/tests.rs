@@ -113,6 +113,20 @@ fn context_menu(widget: &impl IsA<gtk::Widget>) -> gtk::PopoverMenu {
         })
 }
 
+fn has_tooltip(widget: &impl IsA<gtk::Widget>, text: &str) -> bool {
+    descendants(widget)
+        .into_iter()
+        .any(|w| w.tooltip_text().is_some_and(|tip| tip.contains(text)))
+}
+
+fn menu_button_by_tooltip(widget: &impl IsA<gtk::Widget>, text: &str) -> gtk::MenuButton {
+    descendants(widget)
+        .into_iter()
+        .filter_map(|w| w.downcast::<gtk::MenuButton>().ok())
+        .find(|button| button.tooltip_text().as_deref() == Some(text))
+        .unwrap_or_else(|| panic!("missing menu button: {text}"))
+}
+
 fn has_label(widget: &impl IsA<gtk::Widget>, text: &str) -> bool {
     descendants(widget)
         .into_iter()
@@ -326,7 +340,7 @@ for line in sys.stdin:
         n
     };
     assert_eq!(count(&grid), 60);
-    assert!(has_label(
+    assert!(has_tooltip(
         &state.sticker_popover,
         &crate::i18n::t("sticker_library_send_hint")
     ));
@@ -380,6 +394,12 @@ for line in sys.stdin:
             "Owned creator pack",
         ]
     );
+    let search_button = menu_button_by_tooltip(
+        &state.sticker_popover,
+        &crate::i18n::t("sticker_library_search_sets"),
+    );
+    search_button.popup();
+    settle();
     selector.emit_activate();
     settle();
     let search = descendants(&selector)
@@ -400,6 +420,10 @@ for line in sys.stdin:
     choices.emit_by_name::<()>("activate", &[&0u32]);
     settle();
     assert_eq!(selector.selected(), 1);
+    assert!(
+        !search_button.popover().unwrap().is_mapped(),
+        "picking a set left the search list open"
+    );
     assert!(has_label(&state.sticker_popover, "1 of 2 images available"));
     assert!(button(&state.sticker_popover, "Retry missing images").is_sensitive());
     selector.set_selected(0);
@@ -407,10 +431,10 @@ for line in sys.stdin:
     assert!(has_label(&state.sticker_popover, "2 / 2"));
     selector.set_selected(1);
     settle();
-    let pack_menu = descendants(&state.sticker_popover)
-        .into_iter()
-        .find_map(|w| w.downcast::<gtk::MenuButton>().ok())
-        .unwrap();
+    let pack_menu = menu_button_by_tooltip(
+        &state.sticker_popover,
+        &crate::i18n::t("sticker_library_pack_actions"),
+    );
     assert!(pack_menu.is_mapped());
     pack_menu.popup();
     settle();
@@ -478,16 +502,12 @@ for line in sys.stdin:
     selector.set_selected(3);
     settle();
     assert!(!pack_menu.is_mapped());
-    let visible_labels: Vec<String> = descendants(&state.sticker_popover)
-        .into_iter()
-        .filter_map(|w| w.downcast::<gtk::Label>().ok())
-        .map(|l| l.text().to_string())
-        .collect();
     assert!(
-        visible_labels
-            .iter()
-            .any(|text| text == "Sends as LINE stickers"),
-        "native picker labels: {visible_labels:?}; selected={}",
+        has_tooltip(
+            &state.sticker_popover,
+            &crate::i18n::t("sticker_library_native")
+        ),
+        "native set type missing from the panel tooltip; selected={}",
         selector.selected()
     );
     let native = descendants(&state.sticker_popover)

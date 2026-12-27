@@ -1188,5 +1188,9 @@
   "sets_import_newer": "Giao diện này cần phiên bản LINE GTK mới hơn.",
   "sets_export_failed": "Không xuất được. Có thể thiếu tệp của bộ này hoặc không ghi được vào nơi lưu.",
   "location": "Vị trí",
-  "location_open_map": "Mở trong Google Maps"
+  "location_open_map": "Mở trong Google Maps",
+  "sticker_library_recent": "Gần đây",
+  "sticker_library_search_sets": "Tìm bộ nhãn dán",
+  "sticker_library_add": "Thêm nhãn dán",
+  "sticker_library_sets": "Bộ nhãn dán"
 }

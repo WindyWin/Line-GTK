@@ -31,7 +31,73 @@ export type StickerRuntime = {
   touchChatPreviewFromMessage: (message: Json) => void;
   ok: (id: number | string | null, result?: unknown) => void;
   fail: (id: number | string | null, error: string) => void;
+  /** Injectable clock, for tests. */
+  now?: () => number;
+  scoring?: StickerScoringParams;
 };
+
+/** Recent keeps this many stickers per account. */
+export const RECENT_LIMIT = 200;
+const COUNTED_LIMIT = 5000;
+const RECENT_VIEW_LIMIT = 24;
+
+/** Weights and half-life for ordering sticker sets; injected so tests can vary them. */
+export type StickerScoringParams = {
+  usageWeight: number;
+  recencyWeight: number;
+  recencyHalfLifeMs: number;
+};
+
+export const DEFAULT_STICKER_SCORING: StickerScoringParams = {
+  usageWeight: 0.5,
+  recencyWeight: 0.5,
+  recencyHalfLifeMs: 14 * 24 * 60 * 60 * 1000,
+};
+
+export type StickerSetStat = { id: string; count: number; lastUsedAt: number };
+
+/**
+ * Score of one set. Zero when never used. Otherwise: usage is the log-scaled
+ * count relative to the busiest set, and recency halves every half-life.
+ */
+export function stickerSetScore(
+  stat: { count: number; lastUsedAt: number },
+  maxCount: number,
+  now: number,
+  params: StickerScoringParams = DEFAULT_STICKER_SCORING,
+): number {
+  if (stat.count <= 0 || maxCount <= 0) return 0;
+  const usage = Math.log1p(stat.count) / Math.log1p(maxCount);
+  const halfLife = Math.max(1, params.recencyHalfLifeMs);
+  const recency = stat.lastUsedAt > 0
+    ? Math.pow(0.5, Math.max(0, now - stat.lastUsedAt) / halfLife)
+    : 0;
+  return params.usageWeight * usage + params.recencyWeight * recency;
+}
+
+/**
+ * Set ids, highest score first. Ties go to the more recent use, then to the
+ * input order, so never-used sets keep their listing order.
+ */
+export function orderStickerSets(
+  stats: StickerSetStat[],
+  now: number,
+  params: StickerScoringParams = DEFAULT_STICKER_SCORING,
+): string[] {
+  const maxCount = Math.max(0, ...stats.map((s) => s.count));
+  return stats
+    .map((stat, index) => ({
+      id: stat.id,
+      index,
+      score: stickerSetScore(stat, maxCount, now, params),
+      // Never-used sets keep their listing order, whatever a legacy list says.
+      lastUsedAt: stat.count > 0 ? stat.lastUsedAt : 0,
+    }))
+    .sort((a, b) =>
+      b.score - a.score || b.lastUsedAt - a.lastUsedAt || a.index - b.index
+    )
+    .map((x) => x.id);
+}
 
 export function createStickerService(runtime: StickerRuntime) {
   const {
@@ -72,48 +138,100 @@ export function createStickerService(runtime: StickerRuntime) {
     version?: string;
     at: number;
   };
-  type PackUse = { packageId: string; count: number };
+  type PackUse = { packageId: string; count: number; lastAt: number };
+  type AccountState = {
+    /** Newest first by the message's own time. */
+    recent: StickerEntry[];
+    usage: PackUse[];
+    /** Message ids already counted, so a message seen again is not counted twice. */
+    counted: Set<string>;
+  };
 
   const stickerIndexPath = join(dataDir, "stickers-index.json");
-  let stickerIndex: StickerEntry[] = [];
-  const packUsage = new Map<string, PackUse[]>();
+  const accounts = new Map<string, AccountState>();
+  /** Recent list from before lists were kept per account; the first account to use it adopts it. */
+  let legacyRecent: StickerEntry[] | null = null;
+  let legacyClaimed = false;
   let indexWrite = Promise.resolve();
+  const clock = () => runtime.now?.() ?? Date.now();
+  const scoring = runtime.scoring ?? DEFAULT_STICKER_SCORING;
+
+  function parseEntries(value: unknown): StickerEntry[] {
+    if (!Array.isArray(value)) return [];
+    return value
+      .filter((x) => x && x.stickerId && x.packageId)
+      .slice(0, RECENT_LIMIT)
+      .map((x) => ({
+        stickerId: String(x.stickerId),
+        packageId: String(x.packageId),
+        version: x.version ? String(x.version) : undefined,
+        at: Number(x.at ?? 0) || 0,
+      }))
+      .sort((a, b) => b.at - a.at);
+  }
+
+  function parseUsage(value: unknown): PackUse[] {
+    if (!Array.isArray(value)) return [];
+    return value
+      .filter((pack) =>
+        typeof pack?.packageId === "string" &&
+        Number.isSafeInteger(pack.count) && pack.count > 0
+      )
+      .map((pack) => ({
+        packageId: String(pack.packageId),
+        count: Number(pack.count),
+        lastAt: Number(pack.lastAt ?? 0) || 0,
+      }));
+  }
 
   async function loadStickerIndex() {
-    packUsage.clear();
-    stickerIndex = [];
+    accounts.clear();
+    legacyRecent = null;
     try {
       const raw = JSON.parse(await Deno.readTextFile(stickerIndexPath));
-      // Older indexes only stored the distinct stickers shown in Recent.
-      const recent = Array.isArray(raw) ? raw : raw?.recent;
-      if (Array.isArray(recent)) {
-        stickerIndex = recent
-          .filter((x) => x && x.stickerId && x.packageId)
-          .slice(0, 200)
-          .map((x) => ({
-            stickerId: String(x.stickerId),
-            packageId: String(x.packageId),
-            version: x.version ? String(x.version) : undefined,
-            at: Number(x.at ?? 0),
-          }));
-      }
-      for (const [account, packs] of Object.entries(raw?.packUsage ?? {})) {
-        if (!account || !Array.isArray(packs)) continue;
-        packUsage.set(
-          account,
-          packs.filter((pack) =>
-            typeof pack?.packageId === "string" &&
-            Number.isSafeInteger(pack.count) && pack.count > 0
-          ),
-        );
+      if (raw?.version === 2) {
+        for (const [mid, state] of Object.entries(raw.accounts ?? {})) {
+          if (!mid || !state || typeof state !== "object") continue;
+          const s = state as Json;
+          accounts.set(mid, {
+            recent: parseEntries(s.recent),
+            usage: parseUsage(s.usage),
+            counted: new Set(
+              Array.isArray(s.counted)
+                ? s.counted.map(String).slice(-COUNTED_LIMIT)
+                : [],
+            ),
+          });
+        }
+        const pending = parseEntries(raw.legacyRecent);
+        legacyRecent = pending.length ? pending : null;
+      } else {
+        // Version 1: one global Recent list (older still: a bare array) and
+        // per-account send counts with no timestamps.
+        const recent = parseEntries(Array.isArray(raw) ? raw : raw?.recent);
+        legacyRecent = recent.length ? recent : null;
+        for (const [mid, packs] of Object.entries(raw?.packUsage ?? {})) {
+          if (!mid || !Array.isArray(packs)) continue;
+          accounts.set(mid, {
+            recent: [],
+            usage: parseUsage(packs),
+            counted: new Set(),
+          });
+        }
       }
     } catch { /* missing or unreadable index */ }
   }
 
-  function saveStickerIndex() {
+  function saveStickerIndex(): Promise<void> {
     const snapshot = JSON.stringify({
-      recent: stickerIndex,
-      packUsage: Object.fromEntries(packUsage),
+      version: 2,
+      accounts: Object.fromEntries(
+        [...accounts].map(([mid, s]) => [
+          mid,
+          { recent: s.recent, usage: s.usage, counted: [...s.counted] },
+        ]),
+      ),
+      legacyRecent: legacyRecent ?? [],
     });
     // Concurrent sends must commit their snapshots in order.
     indexWrite = indexWrite.then(async () => {
@@ -126,39 +244,144 @@ export function createStickerService(runtime: StickerRuntime) {
     return indexWrite;
   }
 
-  function rememberSticker(
+  function emptyAccount(): AccountState {
+    return { recent: [], usage: [], counted: new Set() };
+  }
+
+  function account(mid: string): AccountState {
+    if (!mid) return emptyAccount();
+    let state = accounts.get(mid);
+    if (!state) {
+      state = emptyAccount();
+      accounts.set(mid, state);
+    }
+    if (legacyRecent) {
+      for (const entry of [...legacyRecent].reverse()) {
+        state.recent = insertRecent(state.recent, entry);
+      }
+      legacyRecent = null;
+      legacyClaimed = true;
+    }
+    return state;
+  }
+
+  /** Put one use into a Recent list: one row per sticker, placed by its time. */
+  function insertRecent(
+    recent: StickerEntry[],
+    entry: StickerEntry,
+  ): StickerEntry[] {
+    const key = `${entry.packageId}:${entry.stickerId}`;
+    const prev = recent.find((e) => `${e.packageId}:${e.stickerId}` === key);
+    const at = Math.max(entry.at, prev?.at ?? 0);
+    const rest = recent.filter((e) => e !== prev);
+    let index = rest.findIndex((e) => e.at <= at);
+    if (index < 0) index = rest.length;
+    rest.splice(index, 0, {
+      stickerId: entry.stickerId,
+      packageId: entry.packageId,
+      version: entry.version || prev?.version || undefined,
+      at,
+    });
+    if (rest.length > RECENT_LIMIT) rest.length = RECENT_LIMIT;
+    return rest;
+  }
+
+  /**
+   * Count one sticker message sent by this account. Keyed by the LINE message
+   * id, so an echo of our own send, a history reload, or a second device all
+   * count once. `at` is the message's own time.
+   */
+  function recordUse(
+    accountMid: string,
+    use: {
+      messageId?: string;
+      stickerId: string;
+      packageId: string;
+      version?: string;
+      at: number;
+    },
+  ): boolean {
+    if (!accountMid || !use.stickerId || !use.packageId) return false;
+    const state = account(accountMid);
+    if (use.messageId) {
+      if (state.counted.has(use.messageId)) return false;
+      state.counted.add(use.messageId);
+      if (state.counted.size > COUNTED_LIMIT) {
+        state.counted.delete(state.counted.values().next().value!);
+      }
+    }
+    state.recent = insertRecent(state.recent, {
+      stickerId: use.stickerId,
+      packageId: use.packageId,
+      version: use.version,
+      at: use.at,
+    });
+    const usage = state.usage.find((p) => p.packageId === use.packageId);
+    if (usage) {
+      usage.count += 1;
+      usage.lastAt = Math.max(usage.lastAt, use.at);
+    } else {
+      state.usage.push({ packageId: use.packageId, count: 1, lastAt: use.at });
+    }
+    return true;
+  }
+
+  function commitUse(
+    accountMid: string,
+    use: Parameters<typeof recordUse>[1],
+  ): Promise<void> {
+    return recordUse(accountMid, use) ? saveStickerIndex() : Promise.resolve();
+  }
+
+  /**
+   * Live and loaded messages: this account's own STICKER messages, whichever
+   * device sent them. Other people's messages are ignored.
+   */
+  function observeMessages(
+    accountMid: string,
+    messages: Json[],
+  ): Promise<void> {
+    if (!accountMid) return Promise.resolve();
+    let changed = false;
+    for (const m of messages) {
+      if (String(m?.contentType ?? "").toUpperCase() !== "STICKER") continue;
+      if (String(m.from ?? "") !== accountMid) continue;
+      const id = String(m.id ?? "");
+      const at = Number(m.createdTime);
+      if (!id || !Number.isFinite(at) || at <= 0) continue;
+      changed = recordUse(accountMid, {
+        messageId: id,
+        stickerId: String(m.stickerId ?? ""),
+        packageId: String(m.stickerPackageId ?? ""),
+        at,
+      }) || changed;
+    }
+    return changed ? saveStickerIndex() : Promise.resolve();
+  }
+
+  function forgetSticker(
     accountMid: string,
     stickerId: string,
-    packageId: string,
-    version?: string,
+    packageId?: string,
   ) {
-    if (!stickerId || !packageId) return;
-    stickerIndex = stickerIndex.filter((s) => s.stickerId !== stickerId);
-    stickerIndex.unshift({
-      stickerId,
-      packageId,
-      version: version || undefined,
-      at: Date.now(),
-    });
-    if (stickerIndex.length > 200) stickerIndex.length = 200;
-    if (accountMid) {
-      const packs = packUsage.get(accountMid) ?? [];
-      const index = packs.findIndex((pack) => pack.packageId === packageId);
-      const count = index === -1 ? 0 : packs.splice(index, 1)[0].count;
-      packs.unshift({ packageId, count: count + 1 });
-      packUsage.set(accountMid, packs);
-    }
+    const state = account(accountMid);
+    state.recent = state.recent.filter((s) =>
+      !(s.stickerId === stickerId && (!packageId || s.packageId === packageId))
+    );
     return saveStickerIndex();
   }
 
-  function forgetSticker(stickerId: string, packageId?: string) {
-    stickerIndex = stickerIndex.filter((s) => {
-      if (packageId) {
-        return !(s.stickerId === stickerId && s.packageId === packageId);
-      }
-      return s.stickerId !== stickerId;
-    });
-    return saveStickerIndex();
+  function usageCount(state: AccountState, packageId: string): number {
+    return state.usage.find((p) => p.packageId === packageId)?.count ?? 0;
+  }
+
+  /** Last use of a set: the usage record, or else its newest Recent entry. */
+  function lastUsedAt(state: AccountState, packageId: string): number {
+    let last = state.usage.find((p) => p.packageId === packageId)?.lastAt ?? 0;
+    for (const e of state.recent) {
+      if (e.packageId === packageId && e.at > last) last = e.at;
+    }
+    return last;
   }
 
   type OwnedPackage = OwnedStickerPackage;
@@ -377,36 +600,42 @@ export function createStickerService(runtime: StickerRuntime) {
       ? await runtime.library.importStore(String(id), importPack)
       : await runtime.library.list();
     const ownedPkgs = [...await fetchOwnedPackages()];
-    // Stable sorting breaks ties by last send and preserves LINE's order for
-    // packs that have never been sent from this account.
-    const ranks = new Map(
-      [...(packUsage.get(library.accountMid) ?? [])]
-        .sort((a, b) => b.count - a.count)
-        .map((pack, index) => [pack.packageId, index]),
-    );
-    ownedPkgs.sort((a, b) =>
-      (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size)
-    );
     const ownedPkgIds = new Set(ownedPkgs.map((p) => p.id));
     const versionByPkg = new Map(ownedPkgs.map((p) => [p.id, p.version]));
+    const state = account(String(library.accountMid ?? ""));
 
-    // Recents tab (owned only).
+    // Personal and owned sets share one list ordered by usage. Sets that have
+    // never been used keep this listing order.
+    type SetSource = { id: string; pack?: Json; owned?: OwnedPackage };
+    const sets: SetSource[] = [
+      ...(library.packs as unknown as Json[]).map((pack) => ({
+        id: String(pack.id),
+        pack,
+      })),
+      ...ownedPkgs.map((owned) => ({ id: owned.id, owned })),
+    ];
+    const orderedIndexes = orderStickerSets(
+      sets.map((set, index) => ({
+        id: String(index),
+        count: usageCount(state, set.id),
+        lastUsedAt: lastUsedAt(state, set.id),
+      })),
+      clock(),
+      scoring,
+    ).map(Number);
+
+    // Recent is ordered purely by time; it only lists owned packs.
     const recentEntries: StickerEntry[] = [];
-    const recentSeen = new Set<string>();
-    for (const s of stickerIndex) {
+    for (const s of state.recent) {
       if (!ownedPkgIds.has(s.packageId)) continue;
-      const key = `${s.packageId}:${s.stickerId}`;
-      if (recentSeen.has(key)) continue;
-      recentSeen.add(key);
       recentEntries.push({
         ...s,
         version: s.version || versionByPkg.get(s.packageId),
       });
-      if (recentEntries.length >= 24) break;
+      if (recentEntries.length >= RECENT_VIEW_LIMIT) break;
     }
 
-    const packs: Json[] = [...library.packs];
-
+    const packs: Json[] = [];
     if (recentEntries.length) {
       const stickers: Json[] = [];
       for (const s of recentEntries) {
@@ -427,24 +656,35 @@ export function createStickerService(runtime: StickerRuntime) {
       });
     }
 
-    // Enumerate every owned collection; fetch its grid only when selected.
-    const ownedIcons = await Promise.all(
-      ownedPkgs.map((pkg) => ensurePackIcon(pkg.id).catch(() => null)),
+    // Owned collections only list; each grid is fetched when selected.
+    const ownedAt = orderedIndexes.filter((i) => sets[i].owned);
+    const icons = await Promise.all(
+      ownedAt.map((i) => ensurePackIcon(sets[i].owned!.id).catch(() => null)),
     );
-    ownedPkgs.forEach((pkg, index) => {
-      packs.push({
-        id: pkg.id,
-        name: pkg.name || pkg.id,
-        version: pkg.version,
-        iconPath: ownedIcons[index],
-        lazy: true,
-        stickers: [],
-      });
-    });
+    const iconAt = new Map(ownedAt.map((setIndex, n) => [setIndex, icons[n]]));
+    for (const index of orderedIndexes) {
+      const set = sets[index];
+      if (set.pack) {
+        packs.push(set.pack);
+      } else if (set.owned) {
+        packs.push({
+          id: set.owned.id,
+          name: set.owned.name || set.owned.id,
+          version: set.owned.version,
+          iconPath: iconAt.get(index) ?? null,
+          lazy: true,
+          stickers: [],
+        });
+      }
+    }
     if (runtime.getClient() !== client) {
       throw new Error("sticker_library_session_changed");
     }
 
+    if (legacyClaimed) {
+      legacyClaimed = false;
+      await saveStickerIndex();
+    }
     check();
     ok(id, {
       ...library,
@@ -557,7 +797,7 @@ export function createStickerService(runtime: StickerRuntime) {
           raw.includes("USER_NOT_STICKER_OWNER") || raw.includes("not owned")
         ) {
           ownedPackagesCache = null;
-          await forgetSticker(stickerId, packageId);
+          await forgetSticker(accountMid, stickerId, packageId);
           fail(id, "sticker_not_owned");
           return;
         }
@@ -566,7 +806,18 @@ export function createStickerService(runtime: StickerRuntime) {
       }
     }
 
-    await rememberSticker(accountMid, stickerId, packageId, stkVer);
+    const sentMessage = sent as {
+      id?: unknown;
+      createdTime?: unknown;
+    } | null;
+    const sentAt = Number(sentMessage?.createdTime);
+    await commitUse(accountMid, {
+      messageId: sentMessage?.id != null ? String(sentMessage.id) : undefined,
+      stickerId,
+      packageId,
+      version: stkVer,
+      at: Number.isFinite(sentAt) && sentAt > 0 ? sentAt : clock(),
+    });
     const imagePath = await ensureStickerImage(stickerId);
     invalidateMessages(chatMid);
     invalidateChats();
@@ -596,11 +847,12 @@ export function createStickerService(runtime: StickerRuntime) {
     /** Successful sends per owned pack for one account, keyed by package id. */
     getPackUsage: (accountMid: string): ReadonlyMap<string, number> =>
       new Map(
-        (packUsage.get(accountMid) ?? []).map((pack) => [
+        (accounts.get(accountMid)?.usage ?? []).map((pack) => [
           pack.packageId,
           pack.count,
         ]),
       ),
+    observeMessages,
     resetOwnedCache: () => {
       ownedPackagesCache = null;
     },

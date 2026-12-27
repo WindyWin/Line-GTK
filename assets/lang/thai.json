@@ -1115,5 +1115,9 @@
   "sets_import_newer": "ธีมนี้ต้องใช้ LINE GTK เวอร์ชันใหม่กว่า",
   "sets_export_failed": "ส่งออกไม่สำเร็จ ไฟล์ของชุดนี้อาจหายไป หรือเขียนไปยังปลายทางไม่ได้",
   "location": "ตำแหน่ง",
-  "location_open_map": "เปิดใน Google Maps"
+  "location_open_map": "เปิดใน Google Maps",
+  "sticker_library_recent": "ล่าสุด",
+  "sticker_library_search_sets": "ค้นหาชุดสติกเกอร์",
+  "sticker_library_add": "เพิ่มสติกเกอร์",
+  "sticker_library_sets": "ชุดสติกเกอร์"
 }

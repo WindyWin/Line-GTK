@@ -1076,6 +1076,7 @@ const listener = createListener({
   shouldIgnoreMessage: contactBlocks.ignoreMessage,
   getClient: () => client,
   observeMessage: (message) => {
+    stickers.observeMessages(client?.base.profile?.mid ?? "", [message]);
     retainedUnsent.observe(undefined, [message]);
     unreadSync.observeMessage(message);
     messageSenders.observe([message]);
@@ -1619,6 +1620,8 @@ async function saveDiskMessages(
 ) {
   const session = sharedSession();
   if (!session) return;
+  // Sticker usage counts this account's own sends from loaded history too.
+  stickers.observeMessages(session.accountMid, messages);
   try {
     let stored: Json[] = [];
     try {

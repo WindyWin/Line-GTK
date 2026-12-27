@@ -176,6 +176,8 @@ pub(super) fn open(state: &AppState) {
 struct PickerBrowse {
     selected: RefCell<Option<String>>,
     pages: RefCell<HashMap<String, usize>>,
+    /// Set order of the first full list; later refreshes keep it, so sets do not jump.
+    order: RefCell<Option<Vec<String>>>,
 }
 
 fn open_picker(state: &AppState, browse: Rc<PickerBrowse>) {
@@ -209,28 +211,25 @@ fn fill(state: &AppState, result: &Value) {
 }
 
 fn fill_picker(state: &AppState, result: &Value, browse: Rc<PickerBrowse>) {
-    let packs: Rc<Vec<StickerPack>> = Rc::new(
+    let full = result.get("ownedPackages").is_some();
+    let mut loaded: Vec<StickerPack> =
         serde_json::from_value(result.get("packs").cloned().unwrap_or(json!([])))
-            .unwrap_or_default(),
-    );
+            .unwrap_or_default();
+    let order = browse.order.borrow().clone();
+    match order {
+        Some(order) => loaded.sort_by_key(|pack| {
+            order
+                .iter()
+                .position(|id| *id == pack.id)
+                .unwrap_or(usize::MAX)
+        }),
+        None if full => {
+            *browse.order.borrow_mut() = Some(loaded.iter().map(|pack| pack.id.clone()).collect());
+        }
+        None => {}
+    }
+    let packs: Rc<Vec<StickerPack>> = Rc::new(loaded);
     let root = body();
-    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let store = gtk::Button::with_label(&crate::i18n::t("sticker_library_store"));
-    let png = gtk::Button::with_label(&crate::i18n::t("sticker_library_png"));
-    let s = state.clone();
-    store.connect_clicked(move |_| {
-        s.sticker_popover.popdown();
-        store_dialog(&s);
-    });
-    let s = state.clone();
-    let choices = packs.clone();
-    png.connect_clicked(move |_| {
-        s.sticker_popover.popdown();
-        choose_pngs(&s, choices.clone(), None);
-    });
-    actions.append(&store);
-    actions.append(&png);
-    root.append(&actions);
     if result.get("legacyAvailable").and_then(Value::as_bool) == Some(true) {
         let adopt = gtk::Button::with_label(&crate::i18n::t("sticker_library_adopt"));
         adopt.set_tooltip_text(Some(&crate::i18n::t("sticker_library_adopt_hint")));
@@ -247,48 +246,7 @@ fn fill_picker(state: &AppState, result: &Value, browse: Rc<PickerBrowse>) {
     if packs.is_empty() {
         root.append(&label(&crate::i18n::t("stickers_empty")));
     } else {
-        let selector = pack_selector(&packs);
-        let pack_actions = gtk::MenuButton::builder()
-            .icon_name("view-more-symbolic")
-            .css_classes(["flat"])
-            .build();
-        let actions_label = crate::i18n::t("sticker_library_pack_actions");
-        pack_actions.set_tooltip_text(Some(&actions_label));
-        pack_actions.update_property(&[gtk::accessible::Property::Label(&actions_label)]);
-        let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        controls.append(&selector);
-        controls.append(&pack_actions);
-        let panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        root.append(&controls);
-        root.append(&panel);
-
-        let index = browse
-            .selected
-            .borrow()
-            .as_ref()
-            .and_then(|id| packs.iter().position(|pack| &pack.id == id))
-            .unwrap_or(0);
-        selector.set_selected(index as u32);
-        let s = state.clone();
-        let choices = packs.clone();
-        let selection = browse.clone();
-        let display_pack = move |selector: &gtk::DropDown| {
-            if let Some(pack) = choices.get(selector.selected() as usize) {
-                *selection.selected.borrow_mut() = Some(pack.id.clone());
-                selector.set_tooltip_text(Some(&pack.name));
-                pack_actions.set_visible(pack.image_only);
-                if pack.image_only {
-                    wire_pack_menu(&s, &pack_actions, pack, choices.clone(), &selection);
-                } else {
-                    pack_actions.set_menu_model(None::<&gio::Menu>);
-                    pack_actions
-                        .insert_action_group("sticker-library", None::<&gio::SimpleActionGroup>);
-                }
-                show_pack(&s, &panel, pack, &selection);
-            }
-        };
-        display_pack(&selector);
-        selector.connect_selected_notify(display_pack);
+        root.append(&picker_controls(state, &packs, &browse, full));
     }
     let native_status = label("");
     root.append(&native_status);
@@ -311,7 +269,7 @@ fn fill_picker(state: &AppState, result: &Value, browse: Rc<PickerBrowse>) {
         root.append(&retry);
     }
     state.sticker_popover.set_child(Some(&root));
-    if result.get("ownedPackages").is_none() {
+    if !full {
         request(
             state,
             "list_stickers",
@@ -320,6 +278,306 @@ fn fill_picker(state: &AppState, result: &Value, browse: Rc<PickerBrowse>) {
             move |s, r| fill_picker(s, r, browse.clone()),
         );
     }
+}
+
+const PANEL_HEIGHT: i32 = 340;
+const ICON_SIZE: i32 = 28;
+const WHEEL_STEP: f64 = 48.0;
+
+/// The set strip and everything around it. Recent and search stay on the left,
+/// per-set actions and the add menu on the right; only the set icons scroll.
+/// The grid panel has a fixed height so the strip never moves with the grid.
+/// `persist` is false for the first, partial list, so it does not decide the
+/// default set.
+fn picker_controls(
+    state: &AppState,
+    packs: &Rc<Vec<StickerPack>>,
+    browse: &Rc<PickerBrowse>,
+    persist: bool,
+) -> gtk::Box {
+    let column = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    panel.set_height_request(PANEL_HEIGHT);
+    column.append(&panel);
+
+    let recent_index = packs.iter().position(|pack| pack.id == "__recent__");
+    let recent = gtk::ToggleButton::builder()
+        .css_classes(["flat", "sticker-set-button"])
+        .build();
+    recent.set_child(Some(&gtk::Image::from_icon_name(
+        "document-open-recent-symbolic",
+    )));
+    let recent_label = crate::i18n::t("sticker_library_recent");
+    recent.set_tooltip_text(Some(&recent_label));
+    recent.update_property(&[gtk::accessible::Property::Label(&recent_label)]);
+    recent.set_sensitive(recent_index.is_some());
+
+    let search = gtk::MenuButton::builder()
+        .icon_name("system-search-symbolic")
+        .direction(gtk::ArrowType::Up)
+        .css_classes(["flat"])
+        .build();
+    let search_label = crate::i18n::t("sticker_library_search_sets");
+    search.set_tooltip_text(Some(&search_label));
+    search.update_property(&[gtk::accessible::Property::Label(&search_label)]);
+    let selector = pack_selector(packs);
+    selector.set_width_request(260);
+    let search_popover = gtk::Popover::new();
+    search_popover.set_child(Some(&selector));
+    search.set_popover(Some(&search_popover));
+
+    let strip_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let strip = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .overlay_scrolling(false)
+        .propagate_natural_width(false)
+        .propagate_natural_height(true)
+        .min_content_width(120)
+        .min_content_height(ICON_SIZE + 20)
+        .hexpand(true)
+        .child(&strip_box)
+        .build();
+    let strip_label = crate::i18n::t("sticker_library_sets");
+    strip.update_property(&[gtk::accessible::Property::Label(&strip_label)]);
+
+    let mut toggles: Vec<(usize, gtk::ToggleButton)> = Vec::new();
+    recent.set_valign(gtk::Align::Center);
+    search.set_valign(gtk::Align::Center);
+    if let Some(index) = recent_index {
+        toggles.push((index, recent.clone()));
+    }
+    for (index, pack) in packs.iter().enumerate() {
+        if Some(index) == recent_index {
+            continue;
+        }
+        let button = gtk::ToggleButton::builder()
+            .css_classes(["flat", "sticker-set-button"])
+            .build();
+        button.set_child(Some(&set_icon(pack.icon_path.as_deref())));
+        button.set_tooltip_text(Some(&pack.name));
+        button.update_property(&[gtk::accessible::Property::Label(&pack.name)]);
+        button.set_group(Some(&recent));
+        strip_box.append(&button);
+        toggles.push((index, button));
+    }
+
+    let pack_actions = gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .css_classes(["flat"])
+        .build();
+    pack_actions.set_valign(gtk::Align::Center);
+    let actions_label = crate::i18n::t("sticker_library_pack_actions");
+    pack_actions.set_tooltip_text(Some(&actions_label));
+    pack_actions.update_property(&[gtk::accessible::Property::Label(&actions_label)]);
+
+    let add = gtk::MenuButton::builder()
+        .icon_name("list-add-symbolic")
+        .css_classes(["flat"])
+        .build();
+    add.set_valign(gtk::Align::Center);
+    let add_label = crate::i18n::t("sticker_library_add");
+    add.set_tooltip_text(Some(&add_label));
+    add.update_property(&[gtk::accessible::Property::Label(&add_label)]);
+    let add_menu = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let store = gtk::Button::with_label(&crate::i18n::t("sticker_library_store"));
+    let png = gtk::Button::with_label(&crate::i18n::t("sticker_library_png"));
+    let s = state.clone();
+    store.connect_clicked(move |_| {
+        s.sticker_popover.popdown();
+        store_dialog(&s);
+    });
+    let s = state.clone();
+    let choices = packs.clone();
+    png.connect_clicked(move |_| {
+        s.sticker_popover.popdown();
+        choose_pngs(&s, choices.clone(), None);
+    });
+    add_menu.append(&store);
+    add_menu.append(&png);
+    let add_popover = gtk::Popover::new();
+    add_popover.set_child(Some(&add_menu));
+    add.set_popover(Some(&add_popover));
+
+    let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
+    wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let adjustment = strip.hadjustment();
+    wheel.connect_scroll(move |_, dx, dy| {
+        // Sideways motion (touchpads) keeps the default scrolling. A vertical
+        // wheel step moves the strip sideways, with or without Shift.
+        if dx != 0.0 || dy == 0.0 {
+            return glib::Propagation::Proceed;
+        }
+        let top = (adjustment.upper() - adjustment.page_size()).max(adjustment.lower());
+        adjustment.set_value((adjustment.value() + dy * WHEEL_STEP).clamp(adjustment.lower(), top));
+        glib::Propagation::Stop
+    });
+    strip.add_controller(wheel);
+
+    let bottom = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    bottom.append(&recent);
+    bottom.append(&search);
+    bottom.append(&strip);
+    bottom.append(&pack_actions);
+    bottom.append(&add);
+    column.append(&bottom);
+
+    let mut nav: Vec<gtk::Widget> = vec![recent.clone().upcast(), search.clone().upcast()];
+    nav.extend(
+        toggles
+            .iter()
+            .filter(|(index, _)| Some(*index) != recent_index)
+            .map(|(_, button)| button.clone().upcast::<gtk::Widget>()),
+    );
+    nav.push(add.clone().upcast());
+    let nav = Rc::new(nav);
+    let keys = gtk::EventControllerKey::new();
+    let (nav_k, strip_k, strip_box_k) = (nav.clone(), strip.clone(), strip_box.clone());
+    keys.connect_key_pressed(move |_, key, _, _| {
+        let step: isize = match key {
+            gtk::gdk::Key::Left => -1,
+            gtk::gdk::Key::Right => 1,
+            _ => return glib::Propagation::Proceed,
+        };
+        let Some(current) = nav_k.iter().position(|w| w.has_focus()) else {
+            return glib::Propagation::Proceed;
+        };
+        let next = (current as isize + step).clamp(0, nav_k.len() as isize - 1) as usize;
+        nav_k[next].grab_focus();
+        reveal(&strip_k, &strip_box_k, &nav_k[next]);
+        glib::Propagation::Stop
+    });
+    bottom.add_controller(keys);
+
+    let shown: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    let syncing = Rc::new(std::cell::Cell::new(false));
+    let toggles = Rc::new(toggles);
+    let show: Rc<dyn Fn(usize)> = {
+        let (state, panel, packs, browse, pack_actions, shown) = (
+            state.clone(),
+            panel.clone(),
+            packs.clone(),
+            browse.clone(),
+            pack_actions.clone(),
+            shown.clone(),
+        );
+        Rc::new(move |index: usize| {
+            let Some(pack) = packs.get(index) else {
+                return;
+            };
+            if shown.borrow().as_deref() == Some(pack.id.as_str()) {
+                return;
+            }
+            *shown.borrow_mut() = Some(pack.id.clone());
+            if persist {
+                *browse.selected.borrow_mut() = Some(pack.id.clone());
+            }
+            if pack.image_only {
+                pack_actions.set_visible(true);
+                wire_pack_menu(&state, &pack_actions, pack, packs.clone(), &browse);
+            } else {
+                pack_actions.set_visible(false);
+                pack_actions.set_menu_model(None::<&gio::Menu>);
+                pack_actions
+                    .insert_action_group("sticker-library", None::<&gio::SimpleActionGroup>);
+            }
+            show_pack(&state, &panel, pack, &browse);
+        })
+    };
+
+    let initial = browse
+        .selected
+        .borrow()
+        .as_ref()
+        .and_then(|id| packs.iter().position(|pack| &pack.id == id))
+        .or(recent_index)
+        .unwrap_or(0);
+    // Set the starting state before any handler exists, so nothing reacts to it.
+    if let Some((_, toggle)) = toggles.iter().find(|(index, _)| *index == initial) {
+        toggle.set_active(true);
+    }
+    selector.set_selected(initial as u32);
+
+    for (index, toggle) in toggles.iter() {
+        let (index, show, selector, syncing) =
+            (*index, show.clone(), selector.clone(), syncing.clone());
+        toggle.connect_toggled(move |button| {
+            if !button.is_active() {
+                return;
+            }
+            show(index);
+            syncing.set(true);
+            selector.set_selected(index as u32);
+            syncing.set(false);
+        });
+    }
+    {
+        let (toggles, show, search, strip, strip_box, syncing) = (
+            toggles.clone(),
+            show.clone(),
+            search.clone(),
+            strip.clone(),
+            strip_box.clone(),
+            syncing.clone(),
+        );
+        selector.connect_selected_notify(move |selector| {
+            if syncing.get() {
+                return;
+            }
+            let index = selector.selected() as usize;
+            let Some((_, toggle)) = toggles.iter().find(|(i, _)| *i == index) else {
+                return;
+            };
+            toggle.set_active(true);
+            show(index);
+            // Only a pick from the search list brings the strip to the set.
+            reveal(&strip, &strip_box, toggle.upcast_ref());
+            search.popdown();
+        });
+    }
+    show(initial);
+    column
+}
+
+/// Scroll the strip just enough to show `child`. Never called on load or on
+/// a click, so the strip stays put when the user switches sets.
+fn reveal(strip: &gtk::ScrolledWindow, strip_box: &gtk::Box, child: &gtk::Widget) {
+    if !child.is_ancestor(strip_box) {
+        return;
+    }
+    let Some(bounds) = child.compute_bounds(strip_box) else {
+        return;
+    };
+    let adjustment = strip.hadjustment();
+    let (left, right) = (
+        f64::from(bounds.x()),
+        f64::from(bounds.x() + bounds.width()),
+    );
+    let page = adjustment.page_size();
+    if left < adjustment.value() {
+        adjustment.set_value(left);
+    } else if right > adjustment.value() + page {
+        adjustment.set_value(right - page);
+    }
+}
+
+fn set_icon(path: Option<&str>) -> gtk::Widget {
+    if let Some(path) = path {
+        let picture = gtk::Picture::builder()
+            .content_fit(gtk::ContentFit::Contain)
+            .can_shrink(true)
+            .width_request(ICON_SIZE)
+            .height_request(ICON_SIZE)
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .build();
+        attach_texture_async_anim(picture.clone(), path.to_string(), ICON_SIZE * 2, false);
+        return picture.upcast();
+    }
+    gtk::Image::builder()
+        .icon_name("image-x-generic-symbolic")
+        .pixel_size(ICON_SIZE)
+        .build()
+        .upcast()
 }
 
 struct PackChoice {
@@ -396,16 +654,16 @@ fn clear(container: &gtk::Box) {
 
 fn show_pack(state: &AppState, panel: &gtk::Box, pack: &StickerPack, browse: &Rc<PickerBrowse>) {
     clear(panel);
-    panel.append(&label(&crate::i18n::t(if pack.image_only {
+    // The set type and send hint sit in the tooltip, out of the way of the grid.
+    let kind = crate::i18n::t(if pack.image_only {
         "sticker_library_photos"
     } else {
         "sticker_library_native"
-    })));
-    let hint = label(&crate::i18n::t("sticker_library_send_hint"));
-    hint.set_max_width_chars(40);
-    hint.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-    hint.add_css_class("line-secondary-text");
-    panel.append(&hint);
+    });
+    panel.set_tooltip_text(Some(&format!(
+        "{kind}\n{}",
+        crate::i18n::t("sticker_library_send_hint")
+    )));
     if pack.incomplete && pack.source == "line_store" {
         let ready = pack
             .stickers
@@ -435,6 +693,7 @@ fn show_pack(state: &AppState, panel: &gtk::Box, pack: &StickerPack, browse: &Rc
         }
     }
     let gallery = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    gallery.set_vexpand(true);
     if pack.lazy {
         let status = gtk::Label::builder()
             .xalign(0.0)
