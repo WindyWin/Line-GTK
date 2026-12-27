@@ -5,7 +5,6 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 authors = ["MidnightTale", "WindyWin"]
 repository = "https://github.com/WindyWin/Line-GTK"
-homepage = "https://github.com/WindyWin/Line-GTK"
 description = "Unofficial native LINE client for Linux (GTK4 / Libadwaita)"
 
 [dependencies]
