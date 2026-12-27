@@ -1,16 +1,32 @@
 # Line-GTK
 
-Unofficial native LINE client for Linux, with a GTK4/Libadwaita interface and a Deno protocol sidecar powered by [linejs](https://github.com/evex-dev/linejs).
+Line-GTK is a community-maintained fork of [MidnightTale/Line-GTK](https://github.com/MidnightTale/Line-GTK), the original unofficial native LINE client for Linux. It uses GTK4/Libadwaita and a Deno protocol sidecar powered by [linejs](https://github.com/evex-dev/linejs).
 
-**README:** English · [Tiếng Việt](README.vi.md) · [日本語](README.ja.md)
+Thanks to the upstream contributors and to [shirafukayayoi/Line-GTK](https://github.com/shirafukayayoi/Line-GTK) and [yuki-kanemaru/Line-GTK](https://github.com/yuki-kanemaru/Line-GTK) for the work incorporated here. See the [integration notes](docs/fork-shirafukayayoi.md) and [porting roadmap](docs/yuki-fork-port-roadmap.md).
 
-> The `personal/features` branch is for personal feature development and is separate from `main`, which is used for upstream pull requests. It integrates Japanese UI and font support, message decryption, group information, and email login changes.
+English · [Tiếng Việt](README.vi.md) · [日本語](README.ja.md)
 
-![Line-GTK main window](assets/761546283_1013837091419784_4898538377611644175_n.jpg)
+## Preview
+
+These screenshots use fictional chats and media.
+
+![Chat list and group conversation with read receipts paused](docs/screenshots/readme/conversation.png)
+
+![Grouped images in a dark-mode conversation](docs/screenshots/readme/photo-grid.png)
+
+![Global search results for chats, friends, and messages](docs/screenshots/readme/global-search.png)
+
+### Themes
+
+Choose a preset or customize your own look under **Settings → Appearance**. [Theme sets guide](docs/theme-sets.md)
+
+![Main window with the Catppuccin Latte preset](docs/screenshots/readme/theme-catppuccin-latte.png)
+
+![Chat with an illustrated twilight wallpaper, panel blur, custom bubble colors, and a star-shaped Send icon](docs/screenshots/readme/theme-wallpaper-blur.png)
+
+![Theme sets gallery with light and dark previews of the saved Blue Hour set](docs/screenshots/readme/theme-sets.png)
 
 ## Features
-
-Everything checked below is implemented in the current Line-GTK feature set. The sections after this list describe behavior and limits in detail.
 
 **Sign-in and account**
 
@@ -19,23 +35,26 @@ Everything checked below is implemented in the current Line-GTK feature set. The
 - [x] Session restore, launch at login, optional start hidden in the tray, and logout
 - [x] Letter Sealing decryption, encryption-key import from the phone, group-key recovery, and key re-request from a failed message
 - [x] Message cache encryption when a keyring key is available, plus per-chat limits and cleanup warnings
+- [x] Edit your own display name, status message, profile picture (including video), and cover image
 
 **Chats and messages**
 
 - [x] 1:1, group, and multi-person chats, official accounts, friends list, add friend by LINE ID, and user profiles
-- [x] Text, photos, videos, voice messages, files, stickers, Flex cards, and link preview cards
+- [x] Text, photos, videos, voice messages, files, and stickers. Received Flex messages and supported links display as cards.
 - [x] Photos sent together appear as one grid, as in LINE; right-click a photo to reply to, react to, forward, or save it
 - [x] Quoted replies, jump to the original message, jump to the last read message, and older-history paging by scrolling
 - [x] Copy a whole message or select part of it; unsend your own messages and apply unsends from other devices
-- [x] Six standard LINE reactions and LINE emoji reactions, with a who-reacted list
+- [x] Six standard LINE reactions and a list of who reacted. Custom LINE emoji reactions are unreliable. [Known issue](#working-on)
 - [x] Group mentions with an @ picker, @all, mention notifications, and mentioned-member profiles
-- [x] Unicode emoji input and inline display of received LINE emoji
+- [x] Unicode emoji input and sending owned LINE emoji inline, with still-image display for received LINE emoji
 - [x] Native LINE text polls: view, vote, and create with multiple choice, anonymous votes, member-added options, and a closing date
 - [x] In-chat message search over saved history, 50 results per page, with jump to the message
 - [x] One search for chats, friends and messages in every chat (Ctrl+K; saved history, grouped by chat, hidden chats left out)
 - [x] Chat filters, name/preview search, pinning, hiding, blocking, muting, and per-account persistence
-- [x] Read-receipt pause globally or per contact, mark read up to now, and unread sync from other devices
-- [x] Drafts, attachment previews, paste and drag-and-drop, and messages queued while reconnecting
+- [x] Read indicators and group reader lists, global or per-contact read-receipt pauses, mark read up to now, and unread sync from other devices
+- [x] Drafts, photo and video attachment previews, paste and drag-and-drop, and messages queued while reconnecting
+- [x] Choose Enter or Ctrl+Enter to send from the main composer and optionally review picked or dropped attachments before sending
+- [x] Optionally keep received text and already downloaded photos when the sender unsends them
 - [x] Picking several files at once, and attaching a folder as one .zip (right-click the attach button or press Ctrl+Shift+O)
 - [x] "Open With LINE GTK" from a file manager: pick a chat, and the files wait as attachments until you press Send
 - [x] Forward a text, sticker, photo, video, or file from its right-click menu: pick a chat, and text or attachments wait in the composer until you press Send (a sticker is sent as soon as you pick)
@@ -46,7 +65,7 @@ Everything checked below is implemented in the current Line-GTK feature set. The
 - [x] Sticker picker with account-owned packs, creators' packs from LINE STORE, and personal PNG/APNG packs
 - [x] Sticker import with per-file validation, progress, cancellation, retry, rename, remove, and restore of older packs
 - [x] Size and background editing, GIF conversion, optimization (resolution, frame rate, palette), and animated hover previews
-- [x] Received LINE emoji as inline images; owned LINE emoji available for reactions
+- [x] Suggestions from owned sticker packs while typing and GIF/meme search via KLIPY or GIPHY with your own API key
 
 **Groups, media, and files**
 
@@ -56,7 +75,7 @@ Everything checked below is implemented in the current Line-GTK feature set. The
 - [x] Conversation albums and original photo saving; shared media browser for photos, videos, links, and files
 - [x] Image viewer with zoom and drawing, video player, PDF/text/Markdown previews, and open/show-in-folder actions
 - [x] Download folders, ask-every-time saving, file-name collision handling, and download progress
-- [x] Call-history cards for incoming, outgoing, missed, and unanswered calls
+- [x] Call-history cards for incoming, outgoing, missed, and unanswered calls, with separate group-call labels
 
 **Desktop, recovery, and appearance**
 
@@ -65,9 +84,10 @@ Everything checked below is implemented in the current Line-GTK feature set. The
 - [x] System tray with recent chats, unread badge, mute timers, close-to-tray, and autostart
 - [x] Unread count on the dock/taskbar icon (KDE Plasma, Ubuntu Dock, Dash to Dock, Plank), which asks for attention on an unread mention
 - [x] Resume after sleep and network recovery, reconnect retries, stalled-receiver detection, and cached chats at startup
-- [x] Discord Rich Presence, themes, font and UI scaling, animations, and Vietnamese (default), Thai, English, and Japanese UI
+- [x] Discord Rich Presence, adjustable text and UI sizes, animations, and Vietnamese (default), Thai, English, and Japanese UI
+- [x] Custom colors, chat wallpapers with panel blur, interface icons, installed fonts, Catppuccin presets, and [theme sets](docs/theme-sets.md) you can save, import, and export
 - [x] Cache retention, per-chat message limits, granular cache clearing, diagnostics, and protocol-engine restart
-- [x] Experimental 1:1 voice calls behind an opt-in setting; they require QR login and may be unstable
+- [x] Experimental 1:1 voice calls with an opt-in setting and QR login
 
 ### Keyboard shortcuts
 
@@ -75,48 +95,11 @@ Press **F1** or choose **Keyboard Shortcuts** from the conversation menu to see 
 
 Press **Esc** to dismiss the open poll, GIF browser, sticker picker, or other conversation panel and return to the chat.
 
-### Not yet available
+### Current limits
 
-These are native LINE features this client does not provide. The experimental voice-call option above is not a substitute for stable calling.
-
-**Calls and account**
-
-- [ ] Stable voice calls, video calls, group calls, and screen sharing
-- [ ] Call backgrounds, effects, and other calling features from the official client
-- [ ] Account switcher and multiple signed-in accounts
-- [ ] Linked-device management, account backup/restore, and migration
-- [ ] Editing your own profile (name, status message, avatar, cover) and privacy/security settings
-- [ ] Friend requests (accept/reject), favorites, delete/hide friends, and QR-code/ID discovery beyond adding a LINE ID
-- [ ] Chat backup and restore
-
-**Groups and chat**
-
-- [ ] Creating groups, leaving or deleting groups, removing members, renaming, changing group pictures, and invitation-link controls
-- [ ] Group Notes/posts and group album management
-- [ ] Sharing messages to other apps, forwarding several messages at once, multi-select actions, and pinning individual messages
-- [ ] Per-chat backgrounds/themes, message translation, typing replies directly inside notifications, and message effects
-- [ ] Keep, Keep Memo, and saving messages to Keep
-- [ ] Official-account rich menus, buttons, and quick replies
-
-**Media and message types**
-
-- [ ] Creating, renaming, and deleting albums; adding or removing album photos; album video
-- [ ] Sending multiple photos at once, video messages, and other attachment types
-- [ ] Location and live-location sharing, contact cards, and other rich message types
-- [ ] In-app image editing beyond drawing
-
-**Stickers and emoji**
-
-- [ ] Buying and managing stickers and LINE emoji sets inside the app
-- [ ] Sending purchased LINE emoji as message content and animated LINE emoji playback
-- [ ] Publishing personal sticker packs to LINE (personal packs here are local photo collections)
-- [ ] Sticker effects, sounds, and popup animations
-
-**Other LINE services**
-
-- [ ] OpenChat discovery, joining, and management
-- [ ] Timeline/VOOM, LINE Today, LINE Pay, Shopping, Games, and premium subscription features
-- [ ] AI/prototype features in the official client: chat summary/search/translation, OCR translation, natural-language sticker search, AI agent, and call backgrounds
+- Stable voice calls, video calls, group calls, and screen sharing are unavailable.
+- The app supports one signed-in account at a time. Chat backups and account migration are unavailable.
+- Albums are read-only. Album video and animated LINE emoji playback are unavailable.
 
 ### Read receipts and unread state
 
@@ -128,7 +111,7 @@ Use **Mark read up to here** at the top of a chat or in its context menu to mark
 
 ### Messages and chat controls
 
-Click the arrow beside a message or choose **Reply** from its context menu to quote it. Cancel with × or Esc; switching chats clears the quote. Use the smile button or **React** menu to pick one of six standard reactions, a recent LINE emoji, or an emoji from an owned set. Click a reaction under a bubble to toggle yours; right-click or long-press it to see who reacted. Reactions from other devices are stored per account. The six standard reactions use LINE icons in `assets/reactions`. LINE may reject sending an emoji reaction, depending on conditions such as ownership; the official desktop client only displays received LINE emoji reactions.
+Click the arrow beside a message or choose **Reply** from its context menu to quote it. Cancel with × or Esc; switching chats clears the quote. Use the smile button or **React** menu to pick one of six standard reactions. Click a reaction chip to toggle yours. Right-click or long-press it to see who reacted. The picker also offers custom LINE emoji reactions, which can fail to appear here or on other devices.
 
 Open a conversation and click the search icon or press **Ctrl+F** to search saved message text and file names. Results appear newest first, with 50 per page; select one to jump to it in the conversation. Search covers history saved on this computer, so load older messages first if they are missing. Press **Esc** to close search.
 
@@ -140,7 +123,7 @@ Right-click a friend chat to pin or unpin it. Pinned chats appear first; each gr
 
 Use **Unsend** on one of your messages and confirm to request removal on LINE. The app replaces its content only after LINE confirms success; a failure leaves the original. LINE decides eligibility and time limits and shows its standard notice to recipients. Unsend events from other devices are stored per account, so reloading history or restarting does not restore removed content. Already downloaded photos and files are not deleted.
 
-Under **Settings → Features → Keep messages the sender unsent** (off by default), the app can keep the text and photos of messages others send you and then unsend, on this computer only and per account. Only messages received after the switch is turned on are kept; earlier ones cannot be recovered. A kept message stays in its chat with an **Unsent by sender** label and cannot be replied to or reacted to. Chat previews and notifications still show the normal unsent text. A photo is kept only if it finished downloading before the unsend; the kept copy is encrypted like the message cache, with a temporary readable copy while it is shown. Videos, voice messages, files, and stickers are not kept. Clearing the message cache deletes kept copies, and clearing the media cache deletes kept photos. When a message is not kept, the log records why, without its content. Turning the switch off stops keeping at once and asks whether to delete the copies already kept; deleting is the default.
+Under **Settings → Features → Keep messages the sender unsent** (off by default), the app can keep the text and photos of messages others send you and then unsend, on this computer only and per account. Only messages received after the switch is turned on are kept; earlier ones cannot be recovered. A kept message stays blurred in its chat with an **Unsent by sender** label until you reveal it. Replying and reacting are disabled for kept messages. Chat previews and notifications still show the normal unsent text. A photo is kept only if it finished downloading before the unsend; the kept copy is encrypted like the message cache, with a temporary readable copy while it is shown. Videos, voice messages, files, and stickers are not kept. Clearing the message cache deletes kept copies, and clearing the media cache deletes kept photos. When a message is not kept, the log records why, without its content. Turning the switch off stops keeping at once and asks whether to delete the copies already kept; deleting is the default.
 
 The sticker picker supports account-owned LINE packs, creators’ packs downloaded from LINE STORE, and personal PNG collections. Choose **From LINE STORE**, browse creators’ packs in your browser or paste a pack link/ID, then choose **Preview pack → Download**. Downloads show progress, can be cancelled, and retain completed images; **Retry missing images** fetches unavailable items again. Owned packs use native LINE stickers; downloaded artwork is labelled **Sends as photos**. Owned collections load their grids when selected, including packs beyond the former 12-pack limit.
 
@@ -154,13 +137,11 @@ Animated creators’ packs download their APNG artwork, with static fallback whe
 
 Saved image packs and originals persist outside the clearable sticker cache. Thumbnails, review previews, and send derivatives remain cache data. **Restore previous image packs** explicitly adopts the older shared library into the current account and migrates saved image settings. See [the implementation plan and validation notes](docs/custom-sticker-library-plan.md).
 
-The composer emoji button inserts Unicode emoji as text at the cursor, using the system emoji font (`noto-fonts-emoji` on Arch). Received LINE emoji display as still images inline, with up to four background downloads into the media cache. If an image is unavailable, its alternative text remains; quotes and chat previews also show alternative text. Sending owned LINE emoji and animated LINE emoji playback are not supported.
+The composer emoji picker inserts Unicode emoji using the system emoji font (`noto-fonts-emoji` on Arch). It also inserts emoji from your owned LINE packs into the message for sending inline. Received LINE emoji display as still images, with alternative text when an image is unavailable. Quotes and chat previews use alternative text as well.
 
 ### GIF and meme search
 
-The **GIF** button beside the sticker button searches KLIPY (GIFs and memes) or GIPHY (GIFs and stickers) with your own API key. More results load as you scroll. A provider cannot be used until you save a key; **Get a key** opens its key page ([KLIPY](https://partner.klipy.com/api-keys), [GIPHY](https://developers.giphy.com/dashboard/?create=true)). Keys are kept in the Secret Service, never in a settings file. Choosing a result adds it to the message as an attachment; nothing is sent until you press Send.
-
-Search words and your IP address go to the provider you search. New keys are usually limited to about 100 requests per hour. Both providers' terms forbid keeping copies of their media without permission, while sending it through LINE requires downloading and uploading the file, so a provider may revoke your key. **Google Images** only opens your browser: copy an image there and paste it into the message box.
+The **GIF** button beside the sticker button searches KLIPY (GIFs and memes) or GIPHY (GIFs and stickers) with your own API key, which the app stores in Secret Service. Search terms and your IP address go to the provider. Selecting a result stages it as an attachment until you press Send. **Google Images** opens your browser so you can copy an image and paste it into the composer.
 
 ### Groups, notifications, and recovery
 
@@ -196,38 +177,35 @@ Automatic sign-in runs once at startup. It prefers a saved session and tries ema
 
 Wayland and X11 both work. Testing has mainly been on Arch-based desktops.
 
-## Install
+## Install from source
 
-### Arch / AUR
+This fork has no AUR account, publishes no AUR package, and has no GitHub releases yet. The AUR package `line-gtk` is a third-party build of the upstream project. Build this fork from source using the requirements above.
 
-```bash
-# Development snapshot
-yay -S line-gtk-git
-
-# Tagged release
-yay -S line-gtk
-```
-
-### Flatpak bundle
+Vietnamese and English use `Noto Sans` by default, including as fallback for custom chat and composer fonts. Install `noto-fonts` on Arch Linux. Existing Vietnamese settings using the old `Noto Sans Thai` default migrate automatically. Selecting Japanese uses `Noto Sans CJK JP` with the default font. Install `noto-fonts-cjk` on Arch Linux for Japanese.
 
 ```bash
-flatpak install --user ./line-gtk-0.1.2-x86_64.flatpak
-flatpak run dev.linegtk.LineGtk
-```
-
-## Build and run
-
-Vietnamese and English use `Noto Sans` by default, including as fallback for custom chat and composer fonts. Install `noto-fonts` on Arch Linux. Existing Vietnamese settings using the old `Noto Sans Thai` default migrate automatically; custom fonts and an empty system-font setting are preserved. Selecting Japanese uses `Noto Sans CJK JP` with the default font; custom fonts are retained. Install `noto-fonts-cjk` on Arch Linux for Japanese.
-
-```bash
-git clone https://github.com/MidnightTale/Line-GTK.git
+git clone https://github.com/WindyWin/Line-GTK.git
 cd Line-GTK
 cargo build --release
 ./scripts/build-sidecar.sh
 LINE_GTK_ROOT="$PWD" ./target/release/line-gtk
 ```
 
-Builds automatically download checksum-pinned libraries, including linejs, from GitHub into the ignored `protocol/vendor/deps` directory. Builds do not contact JSR. Version pins, the source manifest, and `protocol/deno.lock` remain committed. The first build needs GitHub, the npm registry, and the Deno compiler runtime. Once cached, use `DENO_OFFLINE=1 ./scripts/build-sidecar.sh` to prevent dependency downloads. See the [dependency and connection recovery notes](docs/protocol-reliability.md).
+The first sidecar build needs GitHub, npm, and the Deno compiler runtime. It prepares checksum-pinned sources in `protocol/vendor/deps`. After caching dependencies, you can build with `DENO_OFFLINE=1 ./scripts/build-sidecar.sh`. See the [protocol dependency notes](docs/protocol-reliability.md).
+
+On x86-64, you can build your own Flatpak with `./packaging/make-flatpak.sh` after installing Flatpak and Flatpak Builder. See the [local packaging instructions](packaging/README.md#flatpak-bundle).
+
+## Connection security
+
+Since 2026-11-18, Line-GTK defaults to plain LEGY over HTTPS. The app connects directly to LINE at `legy.line-apps.com` using TLS, which protects the connection in transit. This drops the additional LEGY encryption layer because LINE’s encrypted gateway began returning HTTP 404. Letter Sealing is a separate end-to-end encryption layer for supported messages and is unaffected by this setting. See [the transport setting](protocol/src/connection.ts) and [the gateway report](https://github.com/evex-dev/linejs/issues/280).
+
+With plain LEGY, anyone who can inspect the contents of the TLS connection can read the authentication token and request details. This includes a corporate or school proxy that inspects HTTPS using its own trusted root certificate, or malware on your machine that can inspect the connection.
+
+To restore linejs’s automatic mode, quit Line-GTK and start it with the compiled sidecar as follows. Use `true` to force encrypted LEGY for supported requests. If the encrypted gateway still fails, unset the variable or set it to `false` to return to the default.
+
+```bash
+LINE_GTK_LEGY_ENCRYPTED=auto LINE_GTK_ROOT="$PWD" ./target/release/line-gtk
+```
 
 ## Development checks
 
@@ -238,16 +216,16 @@ cargo test --all-targets --all-features
 deno task --config protocol/deno.json check
 ```
 
-## Fork integration
+## Working on
 
-See the [upstream change list](docs/upstream-changes.md) for added features,
-protocol and packaging impacts, validation results, and remaining limitations.
-
-This branch integrates documented changes from [shirafukayayoi/Line-GTK](https://github.com/shirafukayayoi/Line-GTK) through `personal/features` commit `0907007`, while keeping Vietnamese as the app's default language. See the [Vietnamese integration notes](docs/fork-shirafukayayoi.md) for features and limits.
+- Scheduled text messages are planned. The code for call-event handling, keeping unsent messages, and suggestions from owned sticker packs has landed. Live LINE checks for all three are still listed in the roadmap. [Porting progress](docs/yuki-fork-port-roadmap.md#progress)
+- Custom LINE emoji reactions can fail to display here or on other devices after sending. The cause is still unconfirmed.
+- A local `food-polls` branch adds scheduled dish polls. This work has yet to be published or integrated.
+- An original app icon is under review. [PR #7](https://github.com/WindyWin/Line-GTK/pull/7)
 
 ## Message decryption and group information
 
-Line-GTK uses linejs 3.5.0 to address message bodies appearing as `(none)`. If an earlier login saved the wrong encryption key, use the key refresh button under **Settings → Account** or on a decryption-failed bubble to reauthorize with a phone QR scan. Existing private keys are kept, and the correct key generation is retrieved from the phone. Group information loads in batches; names and images are stored for later launches.
+If an earlier login saved the wrong encryption key, use the key refresh button under **Settings → Account** or on a decryption-failed bubble to reauthorize with a phone QR scan. Existing private keys are kept, and the correct key generation is retrieved from the phone. Group information loads in batches; names and images are stored for later launches.
 
 ## Warning
 

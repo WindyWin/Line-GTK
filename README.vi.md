@@ -1,16 +1,32 @@
 # Line-GTK
 
-Ứng dụng LINE không chính thức dành cho Linux, với giao diện GTK4/Libadwaita và tiến trình giao thức Deno sử dụng [linejs](https://github.com/evex-dev/linejs).
+Line-GTK là bản fork do cộng đồng duy trì của [MidnightTale/Line-GTK](https://github.com/MidnightTale/Line-GTK), ứng dụng LINE không chính thức dành cho Linux. Ứng dụng dùng GTK4/Libadwaita cho giao diện và [linejs](https://github.com/evex-dev/linejs) trong tiến trình giao thức Deno.
 
-**README:** [English](README.md) · Tiếng Việt · [日本語](README.ja.md)
+Cảm ơn những người đóng góp cho dự án gốc và hai bản fork [shirafukayayoi/Line-GTK](https://github.com/shirafukayayoi/Line-GTK) và [yuki-kanemaru/Line-GTK](https://github.com/yuki-kanemaru/Line-GTK) đã cung cấp các tính năng được tích hợp ở đây. Xem [ghi chú tích hợp](docs/fork-shirafukayayoi.md) và [lộ trình chuyển tính năng](docs/yuki-fork-port-roadmap.md).
 
-> Nhánh `personal/features` dành cho phát triển tính năng cá nhân, tách khỏi `main` dùng để gửi pull request lên dự án gốc. Nhánh này tích hợp giao diện và phông chữ tiếng Nhật, giải mã tin nhắn, thông tin nhóm và đăng nhập bằng email.
+[English](README.md) · Tiếng Việt · [日本語](README.ja.md)
 
-![Cửa sổ chính Line-GTK](assets/761546283_1013837091419784_4898538377611644175_n.jpg)
+## Xem trước
+
+Ảnh chụp dùng cuộc trò chuyện và hình ảnh hư cấu.
+
+![Danh sách trò chuyện và nhóm chat đang tạm dừng gửi trạng thái đã đọc](docs/screenshots/readme/conversation.png)
+
+![Ảnh gửi cùng lượt hiển thị theo lưới trong cuộc trò chuyện ở chế độ tối](docs/screenshots/readme/photo-grid.png)
+
+![Kết quả tìm kiếm chung gồm cuộc trò chuyện, bạn bè và tin nhắn](docs/screenshots/readme/global-search.png)
+
+### Giao diện
+
+Chọn giao diện có sẵn hoặc tự tùy chỉnh trong **Cài đặt → Giao diện**. [Hướng dẫn dùng bộ giao diện](docs/theme-sets.md)
+
+![Cửa sổ chính với giao diện Catppuccin Latte](docs/screenshots/readme/theme-catppuccin-latte.png)
+
+![Cuộc trò chuyện với hình nền chạng vạng, hiệu ứng làm mờ các vùng giao diện, màu bong bóng tùy chỉnh và biểu tượng Gửi hình ngôi sao](docs/screenshots/readme/theme-wallpaper-blur.png)
+
+![Danh sách bộ giao diện với bản xem trước sáng và tối của bộ Blue Hour đã lưu](docs/screenshots/readme/theme-sets.png)
 
 ## Tính năng
-
-Mọi mục được đánh dấu [x] bên dưới đã có trong bản Line-GTK hiện tại. Các phần sau mô tả chi tiết hành vi và giới hạn.
 
 **Đăng nhập và tài khoản**
 
@@ -19,23 +35,26 @@ Mọi mục được đánh dấu [x] bên dưới đã có trong bản Line-GTK
 - [x] Khôi phục phiên, chạy khi đăng nhập, tùy chọn khởi động ẩn trong khay, và đăng xuất
 - [x] Giải mã Letter Sealing, nhập khóa mã hóa từ điện thoại, khôi phục khóa nhóm và yêu cầu lại khóa từ tin lỗi
 - [x] Mã hóa bộ nhớ đệm tin nhắn khi có khóa trong kho khóa hệ điều hành, giới hạn theo cuộc trò chuyện và cảnh báo dọn bớt
+- [x] Sửa tên hiển thị, trạng thái, ảnh đại diện (hỗ trợ video) và ảnh bìa của mình
 
 **Trò chuyện và tin nhắn**
 
 - [x] Trò chuyện 1:1, nhóm, nhiều người, tài khoản chính thức; danh sách bạn bè, thêm bạn bằng LINE ID và hồ sơ người dùng
-- [x] Văn bản, ảnh, video, tin nhắn thoại, tệp, sticker, thẻ Flex và thẻ xem trước liên kết
+- [x] Văn bản, ảnh, video, tin nhắn thoại, tệp và sticker. Tin nhắn Flex nhận được và liên kết có hỗ trợ xem trước hiển thị dưới dạng thẻ.
 - [x] Nhiều ảnh gửi cùng lúc hiện thành một lưới như trên LINE; nhấp chuột phải vào một ảnh để trả lời, thả cảm xúc, chuyển tiếp hoặc lưu ảnh đó
 - [x] Trả lời trích dẫn, mở tin gốc, nhảy đến tin đã đọc cuối và tải lịch sử cũ khi cuộn
 - [x] Sao chép toàn bộ hoặc một phần tin nhắn; thu hồi tin đã gửi và áp dụng thu hồi từ thiết bị khác
-- [x] Sáu biểu cảm LINE chuẩn và biểu cảm emoji LINE, kèm danh sách người đã biểu cảm
+- [x] Sáu biểu cảm LINE chuẩn và danh sách người đã biểu cảm. Biểu cảm bằng emoji LINE chưa hoạt động ổn định. [Lỗi đã biết](#đang-thực-hiện)
 - [x] Nhắc tên thành viên nhóm bằng @, @all, thông báo khi được nhắc và mở hồ sơ người được nhắc
-- [x] Chèn emoji Unicode và hiển thị emoji LINE nhận được trong nội dung
+- [x] Chèn emoji Unicode, gửi emoji LINE đã sở hữu trong nội dung tin nhắn và hiển thị emoji LINE nhận được dưới dạng ảnh tĩnh
 - [x] Poll LINE gốc: xem, bình chọn và tạo poll văn bản với nhiều lựa chọn, ẩn danh, cho thành viên thêm lựa chọn và hạn chót
 - [x] Tìm tin nhắn trong cuộc trò chuyện trên lịch sử đã lưu, 50 kết quả mỗi trang, nhảy đến tin
 - [x] Một ô tìm chung cho chat, bạn bè và tin nhắn trong mọi cuộc trò chuyện (Ctrl+K; lịch sử đã lưu, gom theo cuộc trò chuyện, bỏ qua cuộc trò chuyện đã ẩn)
 - [x] Lọc cuộc trò chuyện, tìm theo tên/bản xem trước, ghim, ẩn, chặn, tắt tiếng và lưu theo tài khoản
-- [x] Tạm dừng đã đọc toàn cục hoặc theo liên hệ, đánh dấu đã đọc đến hiện tại và đồng bộ chưa đọc từ thiết bị khác
-- [x] Bản nháp, xem trước tệp đính kèm, dán và kéo thả, và xếp tin nhắn chờ khi mất kết nối
+- [x] Hiển thị trạng thái đã đọc và danh sách người đã đọc trong nhóm, tạm dừng đã đọc toàn cục hoặc theo liên hệ, đánh dấu đã đọc đến hiện tại và đồng bộ chưa đọc từ thiết bị khác
+- [x] Bản nháp, xem trước ảnh và video đính kèm, dán, kéo thả và xếp tin nhắn chờ khi mất kết nối
+- [x] Chọn Enter hoặc Ctrl+Enter để gửi từ ô soạn chính, có tùy chọn xem lại tệp đã chọn hoặc kéo thả trước khi gửi
+- [x] Tùy chọn giữ văn bản và ảnh đã tải của tin nhắn người gửi thu hồi
 - [x] Chọn nhiều tệp một lần, và đính kèm thư mục dưới dạng một tệp .zip (bấm chuột phải vào nút đính kèm hoặc nhấn Ctrl+Shift+O)
 - [x] "Mở bằng LINE GTK" từ trình quản lý tệp: chọn cuộc trò chuyện, tệp nằm chờ trong phần đính kèm đến khi bạn bấm Gửi
 - [x] Chuyển tiếp chữ, nhãn dán, ảnh, video hay tệp từ menu chuột phải: chọn cuộc trò chuyện, chữ hoặc tệp nằm chờ trong ô soạn tin đến khi bạn bấm Gửi (nhãn dán được gửi ngay khi chọn)
@@ -46,7 +65,7 @@ Mọi mục được đánh dấu [x] bên dưới đã có trong bản Line-GTK
 - [x] Bộ chọn sticker với bộ đã sở hữu, bộ của nhà sáng tạo từ LINE STORE và bộ PNG/APNG cá nhân
 - [x] Nhập sticker với kiểm tra từng tệp, tiến trình, hủy, thử lại, đổi tên, xóa và khôi phục bộ cũ
 - [x] Chỉnh kích thước và nền, chuyển GIF, tối ưu (độ phân giải, khung hình, bảng màu) và xem trước động khi rê chuột
-- [x] Emoji LINE nhận được hiển thị trong nội dung; emoji LINE đã sở hữu dùng được cho biểu cảm
+- [x] Gợi ý sticker đã sở hữu khi gõ và tìm GIF/meme qua KLIPY hoặc GIPHY bằng khóa API của bạn
 
 **Nhóm, media và tệp**
 
@@ -56,7 +75,7 @@ Mọi mục được đánh dấu [x] bên dưới đã có trong bản Line-GTK
 - [x] Album cuộc trò chuyện và lưu ảnh gốc; trình duyệt media chung cho ảnh, video, liên kết và tệp
 - [x] Trình xem ảnh có thu phóng và vẽ, trình phát video, xem trước PDF/văn bản/Markdown, mở tệp và mở thư mục
 - [x] Thư mục tải xuống, hỏi mỗi lần lưu, xử lý trùng tên và tiến trình tải
-- [x] Thẻ lịch sử cuộc gọi đến, đi, nhỡ và không trả lời
+- [x] Thẻ lịch sử cuộc gọi đến, đi, nhỡ và không trả lời, có nhãn riêng cho cuộc gọi nhóm
 
 **Desktop, khôi phục và giao diện**
 
@@ -65,52 +84,20 @@ Mọi mục được đánh dấu [x] bên dưới đã có trong bản Line-GTK
 - [x] Khay hệ thống với cuộc trò chuyện gần đây, huy hiệu chưa đọc, hẹn giờ tắt tiếng, thu nhỏ vào khay và tự chạy khi đăng nhập
 - [x] Số tin chưa đọc trên biểu tượng dock/thanh tác vụ (KDE Plasma, Ubuntu Dock, Dash to Dock, Plank), biểu tượng báo hiệu khi có tin nhắc tên chưa đọc
 - [x] Khôi phục sau ngủ/mất mạng, thử lại kết nối, phát hiện luồng nhận bị treo và khôi phục cuộc trò chuyện đã lưu khi khởi động
-- [x] Discord Rich Presence, giao diện, tỷ lệ phông/chữ, hiệu ứng và tiếng Việt (mặc định), Thái, Anh, Nhật
+- [x] Discord Rich Presence, chỉnh cỡ chữ và giao diện, hiệu ứng động, hỗ trợ tiếng Việt (mặc định), Thái, Anh và Nhật
+- [x] Tùy chỉnh màu sắc, hình nền trò chuyện với hiệu ứng làm mờ các vùng giao diện, biểu tượng và phông chữ đã cài. Có sẵn các chủ đề Catppuccin và hỗ trợ lưu, nhập, xuất [bộ giao diện](docs/theme-sets.md).
 - [x] Giữ bộ nhớ đệm, giới hạn tin nhắn mỗi cuộc trò chuyện, xóa cache theo phần, chẩn đoán và khởi động lại tiến trình giao thức
 - [x] Gọi thoại 1:1 thử nghiệm sau khi bật tùy chọn; cần đăng nhập QR và có thể không ổn định
 
-### Chưa hỗ trợ
+### Phím tắt
 
-Đây là các tính năng LINE gốc mà ứng dụng chưa có. Tùy chọn gọi thoại thử nghiệm ở trên không thay thế gọi thoại ổn định.
+Nhấn **F1** hoặc chọn **Phím tắt** trong menu cuộc trò chuyện để xem danh sách đầy đủ. **Ctrl+K** mở tìm kiếm, **Enter** mở kết quả đầu tiên. **Alt+↑/↓** chuyển giữa các cuộc trò chuyện đang hiển thị và **Alt+Shift+↑/↓** chuyển đến cuộc trò chuyện chưa đọc trước hoặc sau. **Ctrl+L** đưa con trỏ vào ô soạn tin, **Alt+End** nhảy đến tin mới nhất và **Esc** đóng bảng đang mở để trở về cuộc trò chuyện.
 
-**Cuộc gọi và tài khoản**
+### Giới hạn hiện tại
 
-- [ ] Gọi thoại ổn định, gọi video, gọi nhóm và chia sẻ màn hình
-- [ ] Nền, hiệu ứng và các tính năng gọi khác như ứng dụng chính thức
-- [ ] Chuyển đổi tài khoản và đăng nhập nhiều tài khoản
-- [ ] Quản lý thiết bị liên kết, sao lưu/khôi phục tài khoản và chuyển dữ liệu
-- [ ] Sửa hồ sơ cá nhân (tên, trạng thái, ảnh đại diện, ảnh bìa) và thiết lập quyền riêng tư/bảo mật
-- [ ] Chấp nhận/từ chối lời mời kết bạn, bạn thân, xóa/ẩn bạn và tìm bằng mã QR/ID ngoài thêm LINE ID
-- [ ] Sao lưu và khôi phục lịch sử trò chuyện
-
-**Nhóm và trò chuyện**
-
-- [ ] Tạo nhóm, rời/xóa nhóm, xóa thành viên, đổi tên, đổi ảnh nhóm và quản lý liên kết mời
-- [ ] Note/bài đăng nhóm và quản lý album nhóm
-- [ ] Chia sẻ tin nhắn sang ứng dụng khác, chuyển tiếp nhiều tin cùng lúc, thao tác nhiều tin và ghim từng tin nhắn
-- [ ] Nền/giao diện riêng cho cuộc trò chuyện, dịch tin nhắn, nhập trả lời trực tiếp trong thông báo và hiệu ứng tin nhắn
-- [ ] Keep, Keep Memo và lưu tin nhắn vào Keep
-- [ ] Menu phong phú của tài khoản chính thức, nút và trả lời nhanh
-
-**Media và loại tin nhắn**
-
-- [ ] Tạo, đổi tên, xóa album; thêm/xóa ảnh album; video trong album
-- [ ] Gửi nhiều ảnh cùng lúc, tin nhắn video và các loại tệp đính kèm khác
-- [ ] Chia sẻ vị trí/vị trí trực tiếp, danh thiếp và các loại tin nhắn phong phú khác
-- [ ] Chỉnh sửa ảnh trong ứng dụng ngoài vẽ
-
-**Sticker và emoji**
-
-- [ ] Mua và quản lý sticker, bộ emoji LINE trong ứng dụng
-- [ ] Gửi emoji LINE đã mua dưới dạng nội dung tin nhắn và phát emoji LINE động
-- [ ] Đăng bộ sticker cá nhân lên LINE (bộ cá nhân ở đây chỉ là bộ ảnh cục bộ)
-- [ ] Hiệu ứng, âm thanh và hoạt ảnh popup của sticker
-
-**Dịch vụ LINE khác**
-
-- [ ] Khám phá, tham gia và quản lý OpenChat
-- [ ] Timeline/VOOM, LINE Today, LINE Pay, Shopping, Games và tính năng gói Premium
-- [ ] Tính năng AI/prototype của ứng dụng chính thức: tóm tắt/tìm kiếm/dịch tin nhắn, dịch OCR, tìm sticker bằng ngôn ngữ tự nhiên, AI agent và nền cuộc gọi
+- Chưa có gọi thoại ổn định, gọi video, gọi nhóm và chia sẻ màn hình.
+- Ứng dụng hỗ trợ một tài khoản đăng nhập tại một thời điểm. Chưa có sao lưu trò chuyện và chuyển tài khoản sang thiết bị khác.
+- Album chỉ để xem. Chưa hỗ trợ video trong album và phát emoji LINE động.
 
 ### Thông báo đã đọc và trạng thái chưa đọc
 
@@ -122,7 +109,9 @@ Dùng **Đánh dấu đã đọc đến đây** ở đầu cuộc trò chuyện 
 
 ### Tin nhắn và quản lý cuộc trò chuyện
 
-Nhấn mũi tên cạnh tin nhắn hoặc chọn **Trả lời** trong menu chuột phải để trích dẫn. Hủy bằng × hoặc Esc; chuyển sang cuộc trò chuyện khác cũng xóa trích dẫn. Nút mặt cười hoặc mục **Biểu cảm** cho phép chọn sáu biểu cảm chuẩn, emoji LINE dùng gần đây hoặc emoji thuộc bộ đã sở hữu. Nhấn biểu cảm dưới bong bóng để thêm hoặc gỡ; nhấp chuột phải hoặc nhấn giữ để xem ai đã dùng. Biểu cảm từ người khác và thiết bị khác được lưu theo tài khoản. Sáu biểu cảm chuẩn dùng biểu tượng LINE trong `assets/reactions`. LINE có thể từ chối gửi biểu cảm emoji tùy điều kiện như quyền sở hữu; ứng dụng PC chính thức cũng chỉ hiển thị biểu cảm emoji LINE đã nhận.
+Nhấn mũi tên cạnh tin nhắn hoặc chọn **Trả lời** trong menu chuột phải để trích dẫn. Hủy bằng × hoặc Esc; chuyển sang cuộc trò chuyện khác cũng xóa trích dẫn. Nút mặt cười hoặc mục **Biểu cảm** cho phép chọn sáu biểu cảm chuẩn. Nhấn biểu cảm cạnh tin nhắn để thêm hoặc gỡ. Nhấp chuột phải hoặc nhấn giữ để xem ai đã dùng. Bộ chọn có cả biểu cảm bằng emoji LINE, nhưng chúng có thể không hiện trong ứng dụng này hoặc trên thiết bị khác.
+
+Trong cuộc trò chuyện, nhấn **Ctrl+F** hoặc chọn biểu tượng tìm kiếm để tìm nội dung và tên tệp đã lưu trên máy. Kết quả xếp từ mới đến cũ, mỗi trang 50 mục. Chọn kết quả để nhảy đến tin nhắn.
 
 Để tìm mọi thứ cùng lúc, nhấn **Ctrl+K** hoặc biểu tượng tìm kiếm cạnh **Trò chuyện**. Chat và bạn bè khớp hiện ngay khi gõ; tin nhắn từ mọi cuộc trò chuyện hiện sau, gom theo cuộc trò chuyện, cuộc có tin khớp mới nhất đứng đầu. Dùng **Tất cả**, **Chat**, **Bạn bè** hoặc **Tin nhắn** để thu hẹp kết quả; **Ctrl+Shift+F** mở thẳng phần **Tin nhắn**. Chọn một tin để nhảy đến tin đó, hoặc chọn tên cuộc trò chuyện trong phần tin nhắn để mở nó với ô tìm kiếm đã điền sẵn. Cuộc trò chuyện đã ẩn không được tìm, và chỉ tìm trong lịch sử đã lưu trên máy này.
 
@@ -132,13 +121,19 @@ Nhấp chuột phải để ghim hoặc bỏ ghim cuộc trò chuyện với b�
 
 Chọn **Thu hồi** trên tin đã gửi và xác nhận để yêu cầu LINE thu hồi. Nội dung chỉ được thay bằng thông báo thu hồi sau khi LINE xác nhận thành công; nếu thất bại, tin gốc được giữ. LINE quyết định giới hạn thời gian và điều kiện, và hiển thị thông báo chuẩn cho người nhận. Sự kiện thu hồi từ thiết bị khác cũng được áp dụng và lưu ID theo tài khoản để tải lại lịch sử hoặc khởi động lại không khôi phục nội dung. Ảnh và tệp đã tải về máy không bị xóa.
 
-Bộ chọn sticker hiển thị bản xem trước 160 px khi rê chuột, có thể phát ảnh động đã lưu trong bộ nhớ đệm. Nút emoji trong ô nhập chèn emoji Unicode tại vị trí con trỏ dưới dạng văn bản, dùng phông emoji hệ thống (`noto-fonts-emoji` trên Arch). Emoji LINE nhận được hiển thị dưới dạng ảnh tĩnh trong nội dung; tối đa bốn ảnh được tải nền đồng thời vào bộ nhớ đệm. Nếu ảnh không tải được, văn bản thay thế vẫn hiện; phần trích dẫn và bản xem trước cũng dùng văn bản thay thế. Chưa hỗ trợ gửi bộ emoji LINE đã mua hoặc phát emoji động.
+Bạn có thể giữ nội dung người gửi đã thu hồi bằng **Cài đặt → Tính năng → Giữ tin nhắn người khác đã thu hồi** (mặc định tắt). Tùy chọn chỉ áp dụng cho văn bản nhận được và ảnh đã tải xong sau khi bật. Nội dung đã giữ được làm mờ trong cuộc trò chuyện cho đến khi bạn chọn xem.
+
+Bộ chọn sticker có bản xem trước khi rê chuột, với kích thước có thể chỉnh trong cài đặt và hỗ trợ phát ảnh động đã lưu trong bộ nhớ đệm. Bộ chọn emoji trong ô soạn tin chèn emoji Unicode bằng phông hệ thống (`noto-fonts-emoji` trên Arch) hoặc emoji từ bộ LINE bạn sở hữu để gửi trong nội dung tin nhắn. Emoji LINE nhận được hiển thị dưới dạng ảnh tĩnh. Khi không tải được ảnh, ứng dụng hiển thị văn bản thay thế. Phần trích dẫn và bản xem trước cũng dùng văn bản thay thế.
 
 Trong bộ chọn sticker, dùng **Từ LINE STORE** để xem trước và tải bộ của nhà sáng tạo qua liên kết hoặc ID. **Nhập tệp PNG** cho phép xem trước, chọn ảnh và lưu vào bộ mới hoặc bộ cá nhân hiện có (tối đa 100 tệp mỗi lần, 10 MiB và 2048 × 2048 pixel mỗi ảnh; PNG và APNG). Ứng dụng lưu bản sao riêng theo tài khoản, nên di chuyển tệp gốc hoặc xóa bộ nhớ đệm không làm mất bộ ảnh. Có thể đổi tên, thêm ảnh, chỉnh kích thước/nền và xóa ảnh hoặc bộ. Bộ LINE đã sở hữu gửi sticker gốc; ảnh nhập gửi dưới dạng ảnh thông thường. Ảnh cá nhân mặc định giữ nguyên kích thước và nền.
 
 Ảnh APNG động được giữ nguyên bản gốc và chuyển sang GIF khi gửi. Chọn **Tối ưu ảnh** để xem dung lượng trước/sau, tùy chọn giảm kích thước, tốc độ khung hình và số màu GIF. Ảnh tĩnh dùng nén PNG không mất dữ liệu; thiết lập được lưu cho từng ảnh. GIF có thể lớn hơn bản APNG và không giữ được mức trong suốt trung gian.
 
 Sticker động chưa lưu thiết lập mặc định dùng **128 px, 10 fps, 64 màu** để giảm dung lượng bên nhận. Với ảnh đã có thiết lập cũ, chọn **GIF nhẹ** để xem trước cấu hình này rồi lưu hoặc gửi. Có thể giảm tiếp xuống 96 px, 5–8 fps hoặc 32 màu; ảnh tĩnh vẫn giữ kích thước gốc theo mặc định.
+
+### Tìm GIF và meme
+
+Nút **GIF** cạnh nút sticker tìm GIF và meme trên KLIPY hoặc GIF và sticker trên GIPHY bằng khóa API của bạn. Ứng dụng lưu khóa trong Secret Service. Từ khóa tìm kiếm và địa chỉ IP của bạn được gửi đến nhà cung cấp. Kết quả bạn chọn nằm trong phần đính kèm cho đến khi bấm Gửi. **Google Hình ảnh** mở trình duyệt để bạn sao chép ảnh và dán vào ô soạn tin.
 
 ### Nhóm, thông báo và khôi phục kết nối
 
@@ -172,38 +167,35 @@ Tự động đăng nhập chỉ chạy một lần khi khởi động. Ứng d�
 
 Ứng dụng chạy trên Wayland và X11; chủ yếu được thử trên các desktop dựa trên Arch.
 
-## Cài đặt
+## Cài đặt từ mã nguồn
 
-### Arch / AUR
+Bản fork này không có tài khoản AUR, không phát hành gói AUR và chưa có bản phát hành trên GitHub. Gói `line-gtk` trên AUR do bên thứ ba đóng gói từ dự án gốc. Hãy biên dịch bản fork này từ mã nguồn bằng các công cụ ở trên.
 
-```bash
-# Bản phát triển
-yay -S line-gtk-git
-
-# Bản phát hành gắn thẻ
-yay -S line-gtk
-```
-
-### Gói Flatpak
+Tiếng Việt và tiếng Anh mặc định dùng `Noto Sans`, kể cả phông dự phòng khi chọn phông tùy chỉnh cho cuộc trò chuyện và ô soạn tin. Trên Arch, cài `noto-fonts`. Thiết lập tiếng Việt cũ dùng `Noto Sans Thai` được chuyển tự động. Khi chọn tiếng Nhật với phông mặc định, ứng dụng dùng `Noto Sans CJK JP`. Trên Arch, cài `noto-fonts-cjk` cho tiếng Nhật.
 
 ```bash
-flatpak install --user ./line-gtk-0.1.2-x86_64.flatpak
-flatpak run dev.linegtk.LineGtk
-```
-
-## Build và chạy
-
-Tiếng Việt và tiếng Anh dùng `Noto Sans` theo mặc định, kể cả phông dự phòng cho giao diện trò chuyện và ô nhập khi chọn phông tùy chỉnh. Trên Arch, cài `noto-fonts`. Thiết lập tiếng Việt cũ dùng `Noto Sans Thai` được chuyển tự động; phông tùy chỉnh và thiết lập dùng phông hệ thống được giữ. Khi chọn tiếng Nhật với phông mặc định, ứng dụng dùng `Noto Sans CJK JP`; phông tùy chỉnh không đổi. Trên Arch, cài `noto-fonts-cjk` cho tiếng Nhật.
-
-```bash
-git clone https://github.com/MidnightTale/Line-GTK.git
+git clone https://github.com/WindyWin/Line-GTK.git
 cd Line-GTK
 cargo build --release
 ./scripts/build-sidecar.sh
 LINE_GTK_ROOT="$PWD" ./target/release/line-gtk
 ```
 
-Quá trình build tự tải thư viện đã ghim phiên bản và checksum, gồm linejs, từ GitHub vào `protocol/vendor/deps` (không lưu mã thư viện trong Git). Manifest và `protocol/deno.lock` vẫn được lưu trong Git; không liên hệ JSR. Lần build đầu cần GitHub, npm registry và runtime biên dịch Deno. Sau khi lưu cache, dùng `DENO_OFFLINE=1 ./scripts/build-sidecar.sh` để chặn tải phụ thuộc. Xem [ghi chú về phụ thuộc và khôi phục kết nối](docs/protocol-reliability.md).
+Lần đầu biên dịch tiến trình giao thức cần GitHub, npm và bộ chạy cho trình biên dịch Deno. Mã nguồn của các thư viện được ghim phiên bản và kiểm tra bằng checksum trước khi đưa vào `protocol/vendor/deps`. Khi đã lưu phụ thuộc vào bộ nhớ đệm, có thể dùng `DENO_OFFLINE=1 ./scripts/build-sidecar.sh`. Xem [ghi chú về thư viện giao thức](docs/protocol-reliability.md).
+
+Trên x86-64, có thể tự tạo gói Flatpak bằng `./packaging/make-flatpak.sh` sau khi cài Flatpak và Flatpak Builder. Xem [hướng dẫn đóng gói cục bộ](packaging/README.md#flatpak-bundle).
+
+## Bảo mật kết nối
+
+Từ 2026-11-18, Line-GTK mặc định dùng LEGY không bọc mã hóa riêng, qua HTTPS. Ứng dụng kết nối trực tiếp đến LINE tại `legy.line-apps.com`, và TLS bảo vệ dữ liệu trên đường truyền. Lớp mã hóa bổ sung của LEGY được tắt vì cổng mã hóa của LINE bắt đầu trả lỗi HTTP 404. Letter Sealing là lớp mã hóa đầu cuối riêng cho các tin nhắn có hỗ trợ và không bị ảnh hưởng. Xem [thiết lập kết nối](protocol/src/connection.ts) và [báo cáo lỗi cổng kết nối](https://github.com/evex-dev/linejs/issues/280).
+
+Khi dùng LEGY không bọc mã hóa riêng, bất kỳ ai xem được nội dung bên trong kết nối TLS đều có thể đọc mã thông báo xác thực và chi tiết yêu cầu. Ví dụ, proxy của công ty hoặc trường học có thể kiểm tra lưu lượng HTTPS bằng chứng chỉ gốc riêng mà máy bạn tin cậy. Phần mềm độc hại trên máy cũng có thể đọc được dữ liệu này nếu xem được nội dung kết nối.
+
+Để dùng lại chế độ tự động của linejs, thoát Line-GTK rồi chạy lệnh dưới đây với tiến trình giao thức đã biên dịch. Dùng `true` để buộc mã hóa LEGY cho các yêu cầu có hỗ trợ. Nếu cổng mã hóa vẫn lỗi, bỏ biến này hoặc đặt thành `false` để trở về mặc định.
+
+```bash
+LINE_GTK_LEGY_ENCRYPTED=auto LINE_GTK_ROOT="$PWD" ./target/release/line-gtk
+```
 
 ## Kiểm tra khi phát triển
 
@@ -214,13 +206,16 @@ cargo test --all-targets --all-features
 deno task --config protocol/deno.json check
 ```
 
-## Tích hợp bản fork
+## Đang thực hiện
 
-Nhánh này tích hợp các thay đổi đã ghi từ [shirafukayayoi/Line-GTK](https://github.com/shirafukayayoi/Line-GTK) đến commit `0907007` của `personal/features`, và giữ tiếng Việt là ngôn ngữ mặc định của ứng dụng. Xem [ghi chú tích hợp](docs/fork-shirafukayayoi.md) để biết tính năng và giới hạn.
+- Gửi tin nhắn văn bản theo lịch nằm trong kế hoạch. Mã xử lý sự kiện cuộc gọi, giữ tin nhắn đã thu hồi và gợi ý sticker đã sở hữu đã được tích hợp. Cả ba phần vẫn cần thử trên LINE thật theo lộ trình. [Tiến độ chuyển tính năng](docs/yuki-fork-port-roadmap.md#progress)
+- Biểu cảm bằng emoji LINE có thể không hiện trong ứng dụng này hoặc trên thiết bị khác sau khi gửi. Chưa xác định nguyên nhân.
+- Nhánh cục bộ `food-polls` bổ sung tính năng lên lịch bình chọn món ăn. Phần này chưa được công bố hoặc tích hợp.
+- Biểu tượng ứng dụng mới đang được xem xét. [PR #7](https://github.com/WindyWin/Line-GTK/pull/7)
 
 ## Giải mã tin nhắn và thông tin nhóm
 
-Line-GTK dùng linejs 3.5.0 để xử lý nội dung tin nhắn hiện `(none)`. Nếu lần đăng nhập trước lưu sai khóa mã hóa, dùng nút làm mới khóa tại **Cài đặt → Tài khoản** hoặc trên bong bóng báo lỗi giải mã để xác thực lại bằng QR trên điện thoại. Khóa riêng đã lưu được giữ và thế hệ khóa đúng được lấy từ điện thoại. Thông tin nhóm được tải theo từng đợt; tên và ảnh được lưu để hiển thị sau khi khởi động lại.
+Nếu lần đăng nhập trước lưu sai khóa mã hóa, dùng nút làm mới khóa tại **Cài đặt → Tài khoản** hoặc trên bong bóng báo lỗi giải mã để xác thực lại bằng QR trên điện thoại. Khóa riêng đã lưu được giữ và thế hệ khóa đúng được lấy từ điện thoại. Thông tin nhóm được tải theo từng đợt; tên và ảnh được lưu để hiển thị sau khi khởi động lại.
 
 ## Cảnh báo
 
