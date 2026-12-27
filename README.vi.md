@@ -8,7 +8,9 @@ Cảm ơn những người đóng góp cho dự án gốc và hai bản fork [sh
 
 ## Xem trước
 
-Ảnh chụp dùng cuộc trò chuyện và hình ảnh hư cấu.
+Ảnh đầu tiên dùng thiết lập giao diện của người duy trì dự án. Nội dung trò chuyện và tệp đính kèm trong các ảnh đều là dữ liệu hư cấu.
+
+![Cửa sổ chính với giao diện Catppuccin Mocha và hình nền của người duy trì dự án](docs/screenshots/readme/theme-hero.png)
 
 ![Danh sách trò chuyện và nhóm chat đang tạm dừng gửi trạng thái đã đọc](docs/screenshots/readme/conversation.png)
 

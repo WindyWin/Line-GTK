@@ -8,7 +8,9 @@ English · [Tiếng Việt](README.vi.md) · [日本語](README.ja.md)
 
 ## Preview
 
-These screenshots use fictional chats and media.
+The first preview uses the maintainer’s appearance settings. Chats and attachments in these screenshots are fictional.
+
+![Main window with the maintainer’s Catppuccin Mocha theme and wallpaper](docs/screenshots/readme/theme-hero.png)
 
 ![Chat list and group conversation with read receipts paused](docs/screenshots/readme/conversation.png)
 

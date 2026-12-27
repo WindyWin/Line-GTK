@@ -8,7 +8,9 @@ Line-GTK は、Linux 向けの非公式 LINE クライアント [MidnightTale/Li
 
 ## プレビュー
 
-スクリーンショットには架空のトークと画像を使用しています。
+最初のスクリーンショットにはメンテナーが使っている外観設定を適用しています。トークと添付ファイルの内容は架空のものです。
+
+![メンテナーの Catppuccin Mocha テーマと壁紙を適用したメインウィンドウ](docs/screenshots/readme/theme-hero.png)
 
 ![トーク一覧と既読通知を停止したグループトーク](docs/screenshots/readme/conversation.png)
 
