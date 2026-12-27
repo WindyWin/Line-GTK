@@ -587,6 +587,8 @@ fn append_message_rows(state: &AppState, msg: &MessageInfo, live: bool) {
         append_voice_card(state, &bubble, msg, has_audio);
     } else if is_file {
         append_file_card(state, &bubble, msg);
+    } else if let Some(location) = msg.location.as_ref() {
+        append_location_card(&bubble, location);
     } else {
         let show_text = !msg.text.is_empty()
             && msg.text != "[Image]"
@@ -1105,6 +1107,66 @@ pub(super) fn stop_voice_playback(state: &AppState) {
     pb.dur.set_text(&pb.total_label);
 }
 
+/// A shared place: its title, address and a button that opens it on a map.
+/// Nothing is fetched until the button is clicked. Ported from
+/// ToRoPaPa/Line-GTK@944f611 (from TangerineNightmare/line-gtk-super, based
+/// on yu88569/Line-yux@ee3aab1).
+fn append_location_card(bubble: &gtk::Box, location: &crate::protocol::LocationInfo) {
+    let card = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(4)
+        .width_request(220)
+        .css_classes(["line-flex-card", "line-location-card"])
+        .build();
+    let title = if location.title.is_empty() {
+        crate::i18n::t("location")
+    } else {
+        location.title.clone()
+    };
+    let heading = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    heading.append(
+        &gtk::Image::builder()
+            .icon_name("mark-location-symbolic")
+            .valign(gtk::Align::Start)
+            .build(),
+    );
+    heading.append(
+        &gtk::Label::builder()
+            .label(&title)
+            .xalign(0.0)
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .max_width_chars(36)
+            .selectable(true)
+            .css_classes(["line-flex-title"])
+            .build(),
+    );
+    card.append(&heading);
+    if !location.address.is_empty() {
+        card.append(
+            &gtk::Label::builder()
+                .label(&location.address)
+                .xalign(0.0)
+                .wrap(true)
+                .wrap_mode(gtk::pango::WrapMode::WordChar)
+                .max_width_chars(36)
+                .selectable(true)
+                .css_classes(["dim-label", "caption"])
+                .build(),
+        );
+    }
+    let url = location.map_url();
+    let open = gtk::Button::builder()
+        .label(crate::i18n::t("location_open_map"))
+        .halign(gtk::Align::Start)
+        .tooltip_text(&url)
+        .css_classes(["flat", "caption"])
+        .build();
+    open.connect_clicked(move |_| open_uri(&url));
+    card.append(&open);
+    bubble.append(&card);
+}
+
 pub(super) fn append_file_card(state: &AppState, bubble: &gtk::Box, msg: &MessageInfo) {
     let name = msg
         .file_name
@@ -1428,6 +1490,7 @@ pub(super) fn attach_audio_to_slot(state: &AppState, message_id: &str, path: &st
         sticker_id: None,
         sticker_package_id: None,
         image_group: None,
+        location: None,
         call_history: None,
         decryption_failed: false,
         reply_to: None,
@@ -1715,6 +1778,7 @@ pub(super) fn preview_body_ui(msg: &MessageInfo) -> String {
         "STICKER" => crate::i18n::t("preview_sticker"),
         "AUDIO" => crate::i18n::t("voice_message"),
         "FILE" => crate::i18n::t("preview_file"),
+        "LOCATION" => crate::i18n::t("location"),
         "FLEX" => {
             let t = msg.text.trim();
             if t.is_empty() {

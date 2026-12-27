@@ -1447,6 +1447,7 @@ pub(super) fn send_local_image_file(state: &AppState, path: &std::path::Path) ->
                     sticker_id: None,
                     sticker_package_id: None,
                     image_group: None,
+                    location: None,
                     call_history: None,
                     decryption_failed: false,
                     reply_to: None,

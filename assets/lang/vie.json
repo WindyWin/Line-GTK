@@ -1186,5 +1186,7 @@
   "sets_delete_failed": "Không xóa được bộ giao diện.",
   "sets_import_failed": "Không nhập được tệp này. Tệp bị hỏng, quá lớn hoặc không phải giao diện LINE GTK.",
   "sets_import_newer": "Giao diện này cần phiên bản LINE GTK mới hơn.",
-  "sets_export_failed": "Không xuất được. Có thể thiếu tệp của bộ này hoặc không ghi được vào nơi lưu."
+  "sets_export_failed": "Không xuất được. Có thể thiếu tệp của bộ này hoặc không ghi được vào nơi lưu.",
+  "location": "Vị trí",
+  "location_open_map": "Mở trong Google Maps"
 }

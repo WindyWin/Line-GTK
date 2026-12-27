@@ -124,6 +124,7 @@ import {
 import { createSharedAttachmentCache } from "./shared_media_cache.ts";
 import { createHistoryContinuity } from "./history_continuity.ts";
 import { imageGroupOf } from "./image_groups.ts";
+import { locationOf } from "./locations.ts";
 
 type Json = Record<string, unknown>;
 
@@ -2022,6 +2023,7 @@ async function summarizeTalkMessage(
     stickerPackageId: stkPkg || null,
     flex,
     imageGroup: imageGroupOf(meta),
+    location: locationOf(contentType, raw.location),
     durationMs: meta.DURATION ? Number(meta.DURATION) : null,
     needsMedia: (contentType === "IMAGE" || contentType === "VIDEO" ||
         contentType === "STICKER")
@@ -2098,6 +2100,7 @@ async function summarizeRawMessage(
       stickerPackageId: meta.STKPKGID || null,
       flex: contentType === "FLEX" ? extractFlex(meta) : null,
       imageGroup: imageGroupOf(meta),
+      location: locationOf(contentType, r.location),
       durationMs: callHistory?.durationMs ??
         (meta.DURATION ? Number(meta.DURATION) : null),
       needsMedia: contentType === "IMAGE" || contentType === "VIDEO" ||

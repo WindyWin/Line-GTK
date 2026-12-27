@@ -1186,5 +1186,7 @@
   "sets_delete_failed": "テーマセットを削除できませんでした。",
   "sets_import_failed": "このファイルは読み込めません。破損しているか、大きすぎるか、LINE GTK のテーマではありません。",
   "sets_import_newer": "このテーマには新しいバージョンの LINE GTK が必要です。",
-  "sets_export_failed": "書き出せませんでした。セットのファイルが見つからないか、保存先に書き込めません。"
+  "sets_export_failed": "書き出せませんでした。セットのファイルが見つからないか、保存先に書き込めません。",
+  "location": "位置情報",
+  "location_open_map": "Google マップで開く"
 }
