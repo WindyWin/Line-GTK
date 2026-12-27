@@ -206,11 +206,25 @@ pub fn build_shell_page() -> ShellWidgets {
         .css_classes(["title-3", "line-side-title"])
         .build();
     let side_spinner = gtk::Spinner::new();
+    let global_search_icon = gtk::Image::new();
+    super::theme_icons::image(&global_search_icon, crate::theme::icons::Key::Search);
+    let global_search_content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    global_search_content.append(&global_search_icon);
+    if let Some((key, modifiers)) = gtk::accelerator_parse(super::global_search::ACCELERATOR) {
+        let accelerator = gtk::accelerator_get_label(key, modifiers);
+        global_search_content.append(
+            &gtk::Label::builder()
+                .label(accelerator)
+                .accessible_role(gtk::AccessibleRole::Presentation)
+                .css_classes(["line-search-key"])
+                .build(),
+        );
+    }
     let global_search_btn = gtk::Button::builder()
-        .icon_name("system-search-symbolic")
+        .child(&global_search_content)
         .action_name("win.search-everything")
         .valign(gtk::Align::Center)
-        .css_classes(["flat", "circular"])
+        .css_classes(["flat", "line-global-search-launcher"])
         .build();
     side_header.append(&side_title);
     side_header.append(&side_spinner);
@@ -226,7 +240,7 @@ pub fn build_shell_page() -> ShellWidgets {
         .visible(false)
         .build();
     let compact_search_entry = gtk::SearchEntry::builder()
-        .placeholder_text("Search")
+        .placeholder_text(crate::i18n::t("search_chats"))
         .width_request(200)
         .css_classes(["line-search"])
         .build();
@@ -247,7 +261,7 @@ pub fn build_shell_page() -> ShellWidgets {
     }
 
     let search_entry = gtk::SearchEntry::builder()
-        .placeholder_text("Search")
+        .placeholder_text(crate::i18n::t("search_chats"))
         .hexpand(true)
         .margin_start(12)
         .margin_end(12)
@@ -840,7 +854,6 @@ pub fn build_shell_page() -> ShellWidgets {
         (&read_once_btn, Key::MarkRead),
         (&last_read_btn, Key::LastRead),
         (&message_search_btn, Key::Search),
-        (&global_search_btn, Key::Search),
         (&record_cancel_btn, Key::CancelRecording),
         (&record_send_btn, Key::Send),
         (&reply_cancel, Key::Close),

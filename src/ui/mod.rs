@@ -1412,12 +1412,6 @@ fn apply_ui_language(state: &AppState) {
     state
         .friends_btn
         .set_tooltip_text(Some(&crate::i18n::t("friends")));
-    state
-        .search_entry
-        .set_placeholder_text(Some(&crate::i18n::t("search")));
-    state
-        .compact_search_entry
-        .set_placeholder_text(Some(&crate::i18n::t("search")));
     shortcuts::localize(state);
     state
         .side_load_label
