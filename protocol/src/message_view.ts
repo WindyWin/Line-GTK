@@ -48,6 +48,7 @@ export function createMessageView(runtime: MessageViewRuntime) {
     if (ct === "STICKER") return L.sticker;
     if (ct === "AUDIO") return L.voice;
     if (ct === "FILE") return L.file;
+    if (ct === "LOCATION") return L.location;
     if (ct === "FLEX") return text || L.flex;
     if (!text) return ct !== "NONE" ? ct.toLowerCase() : L.message;
     return text.length > 64 ? `${text.slice(0, 63)}…` : text;
@@ -80,6 +81,7 @@ export function createMessageView(runtime: MessageViewRuntime) {
         sticker: "Nhãn dán",
         voice: "Tin nhắn thoại",
         file: "Tệp",
+        location: "Vị trí",
         flex: "Tin nhắn Flex",
         message: "Tin nhắn",
         encrypted: "Cần lấy lại khóa mã hóa",
@@ -111,6 +113,7 @@ export function createMessageView(runtime: MessageViewRuntime) {
         sticker: "スタンプ",
         voice: "ボイスメッセージ",
         file: "ファイル",
+        location: "位置情報",
         flex: "Flexメッセージ",
         message: "メッセージ",
         encrypted: "暗号鍵の再取得が必要です",
@@ -143,6 +146,7 @@ export function createMessageView(runtime: MessageViewRuntime) {
         sticker: "สติกเกอร์",
         voice: "ข้อความเสียง",
         file: "ไฟล์",
+        location: "ตำแหน่ง",
         flex: "ข้อความ Flex",
         message: "ข้อความ",
         encrypted: "ต้องรับคีย์เข้ารหัสใหม่",
@@ -172,6 +176,7 @@ export function createMessageView(runtime: MessageViewRuntime) {
         sticker: "Sticker",
         voice: "Voice message",
         file: "File",
+        location: "Location",
         flex: "Flex message",
         message: "Message",
         encrypted: "Retrieve encryption keys again",

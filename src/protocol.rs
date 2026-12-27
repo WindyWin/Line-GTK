@@ -337,6 +337,33 @@ pub struct MessageInfo {
     /// Set on photos that were sent together, so they can be shown as one grid.
     #[serde(rename = "imageGroup", default)]
     pub image_group: Option<ImageGroup>,
+    /// A shared place, set on LOCATION messages.
+    #[serde(default)]
+    pub location: Option<LocationInfo>,
+}
+
+/// A shared place. Coordinates are checked by the sidecar.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct LocationInfo {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub address: String,
+    #[serde(default)]
+    pub latitude: f64,
+    #[serde(default)]
+    pub longitude: f64,
+}
+
+impl LocationInfo {
+    /// A map search for the coordinates. Only the coordinates are sent, and
+    /// only when the user opens the link.
+    pub fn map_url(&self) -> String {
+        format!(
+            "https://www.google.com/maps/search/?api=1&query={:.6},{:.6}",
+            self.latitude, self.longitude
+        )
+    }
 }
 
 /// The photos a person sent together share an id; `seq` counts from 1.
@@ -654,6 +681,28 @@ mod tests {
             State::from_response(false, &serde_json::json!({"state": "cancelled"}), None),
             State::Cancelled
         );
+    }
+
+    #[test]
+    fn location_messages_carry_the_place_and_a_map_link() {
+        let message: MessageInfo = serde_json::from_value(serde_json::json!({
+            "id": "7", "contentType": "LOCATION", "text": "[LOCATION]",
+            "location": {
+                "title": "Ben Thanh Market", "address": "District 1",
+                "latitude": 10.772, "longitude": -106.698
+            }
+        }))
+        .unwrap();
+        let location = message.location.unwrap();
+        assert_eq!(location.title, "Ben Thanh Market");
+        assert_eq!(location.address, "District 1");
+        assert_eq!(
+            location.map_url(),
+            "https://www.google.com/maps/search/?api=1&query=10.772000,-106.698000"
+        );
+        let plain: MessageInfo =
+            serde_json::from_value(serde_json::json!({ "id": "8", "location": null })).unwrap();
+        assert!(plain.location.is_none());
     }
 
     #[test]
