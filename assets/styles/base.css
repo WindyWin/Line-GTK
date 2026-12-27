@@ -130,6 +130,61 @@ button.line-read-pause:active, button.line-read-pause:checked:active { backgroun
             box-shadow: inset 0 0 0 1px alpha(currentColor, 0.30);
         }
         .line-message-search entry.search { min-height: 40px; }
+        .line-global-search-controls {
+            border-bottom: 1px solid @borders;
+            padding: 10px 16px 12px;
+            background: @headerbar_bg_color;
+        }
+        .line-search.line-global-search-entry {
+            min-height: 42px;
+            margin-bottom: 0;
+            font-size: 1.08em;
+        }
+        button.line-global-search-launcher {
+            padding: 4px 6px;
+            border-radius: 8px;
+            font-size: 0.85em;
+        }
+        .line-global-search-scopes {
+            background: alpha(currentColor, 0.06);
+            border-radius: 10px;
+            padding: 3px;
+        }
+        button.line-global-search-scope {
+            min-height: 28px;
+            padding: 0 7px;
+            border-radius: 7px;
+        }
+        button.line-global-search-scope:checked {
+            background: alpha(@accent_bg_color, 0.18);
+            color: @accent_color;
+        }
+        .line-global-search-content {
+            padding: 14px 16px;
+        }
+        .line-global-search-heading {
+            padding: 0 3px;
+            font-weight: 700;
+        }
+        .line-global-search-group {
+            background: alpha(@window_fg_color, 0.05);
+        }
+        .line-global-search-list > row:focus:focus-visible {
+            background: alpha(@accent_bg_color, 0.16);
+            outline-offset: -2px;
+        }
+        .line-global-search-hints {
+            padding: 8px 16px;
+            border-top: 1px solid @borders;
+            background: @headerbar_bg_color;
+            font-size: 0.9em;
+        }
+        .line-search-key {
+            padding: 1px 5px;
+            border: 1px solid @borders;
+            border-radius: 5px;
+            font-weight: 600;
+        }
         .line-conversation-menu-item {
             border-radius: 6px;
             min-height: 32px;
@@ -263,7 +318,8 @@ button.line-read-pause:active, button.line-read-pause:checked:active { backgroun
         }
         .line-chat-filter > button { padding: 8px 10px; border-radius: 10px; }
         .line-search {
-            border-radius: 12px;
+            border-radius: 11px;
+            padding: 0 12px;
             margin-bottom: 4px;
         }
         .line-call-locked {

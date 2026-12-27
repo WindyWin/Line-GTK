@@ -15,6 +15,20 @@
 .line-theme .line-chat-list row:selected, .line-theme .line-chat-list row:selected:hover { background: @line_active_row; color: @line_on_active_row; }
 .line-theme .line-chat-list row:selected label { color: @line_on_active_row; opacity: 1; }
 .line-theme .line-chat-list row:hover { background: alpha(@line_selection, 0.15); }
+.line-theme .line-global-search-controls, .line-theme .line-global-search-hints {
+    background: @line_header;
+    border-color: @line_border;
+}
+.line-theme .line-search-key { border-color: @line_border; }
+.line-theme button.line-global-search-scope:checked {
+    background: alpha(@line_selection, 0.22);
+    color: @line_focus;
+}
+.line-theme .line-global-search-group { background: alpha(@line_text, 0.05); }
+.line-theme .line-global-search-list > row:focus:focus-visible {
+    background: alpha(@line_selection, 0.19);
+    outline-offset: -2px;
+}
 .line-theme .line-sidebar-compact .line-chat-list row:selected .line-avatar-frame { box-shadow: 0 0 0 2px @line_focus; }
 .line-theme .suggested-action, .line-theme .line-send-btn, .line-theme .line-new-sep-badge, .line-theme .line-unread, .line-theme .line-reaction-check { background: @line_accent; color: @line_on_accent; }
 .line-theme button:not(.line-draw-swatch):not(.line-read-pause):hover { background-image: image(alpha(@line_text, 0.07)); }

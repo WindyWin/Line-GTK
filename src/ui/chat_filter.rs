@@ -54,7 +54,7 @@ fn has_no_messages(chat: &ChatInfo) -> bool {
         .unwrap_or(chat.last_activity <= 0 && chat.unread == 0 && chat.preview.is_empty())
 }
 
-fn highlight_markup(text: &str, query: &str, preview: bool) -> Option<String> {
+pub(super) fn highlight_markup(text: &str, query: &str, preview: bool) -> Option<String> {
     if query.is_empty() {
         return None;
     }

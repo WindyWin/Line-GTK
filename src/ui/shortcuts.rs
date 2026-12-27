@@ -7,7 +7,7 @@ const APP: &[Binding] = &[
     (
         global_search::ACTION,
         "search_everything_placeholder",
-        "<Control>k",
+        global_search::ACCELERATOR,
         global_search::open,
     ),
     ("previous-chat", "previous_chat", "<Alt>Up", |s| {
@@ -323,6 +323,10 @@ fn wire_escape(state: &AppState) {
 
 pub(super) fn localize(state: &AppState) {
     let search_chats = crate::i18n::t("search_chats");
+    for entry in [&state.search_entry, &state.compact_search_entry] {
+        entry.set_placeholder_text(Some(&search_chats));
+        entry.update_property(&[gtk::accessible::Property::Label(&search_chats)]);
+    }
     state
         .compact_search_btn
         .set_tooltip_text(Some(&search_chats));
