@@ -46,7 +46,7 @@ pub(super) fn row(deps: &SettingsDeps) -> libadwaita::ComboRow {
             refresh(row, &config.borrow());
             let message = i18n::t("theme_save_failed");
             if let Some(window) = row.root().and_downcast::<libadwaita::PreferencesWindow>() {
-                window.add_toast(libadwaita::Toast::new(&message));
+                window.add_toast(crate::ui::toasts::plain(&message));
             } else {
                 toast(&message);
             }

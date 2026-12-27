@@ -550,7 +550,7 @@ fn launch_pack_folder(state: &AppState, pack: &StickerPack) {
             if let Err(error) = result {
                 tracing::warn!(%error, "could not open sticker pack folder");
                 if let Some(overlay) = overlay.upgrade() {
-                    overlay.add_toast(libadwaita::Toast::new(&crate::i18n::t(
+                    overlay.add_toast(crate::ui::toasts::plain(&crate::i18n::t(
                         "sticker_pack_folder_failed",
                     )));
                 }

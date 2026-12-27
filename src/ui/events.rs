@@ -235,7 +235,7 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
                 };
                 let message = crate::i18n::t(key);
                 state.status.set_text(&message);
-                let notice = libadwaita::Toast::new(&message);
+                let notice = crate::ui::toasts::plain(&message);
                 notice.set_button_label(Some(&crate::i18n::t("retry")));
                 // This action preserves credentials; the login screen's Retry
                 // intentionally clears them to request a fresh QR instead.
@@ -1346,7 +1346,7 @@ pub(super) fn schedule_sidecar_recovery(state: &AppState) {
     let attempt = {
         let mut attempts = state.recovery_attempts.borrow_mut();
         if *attempts >= MAX_SIDECAR_RECOVERY_ATTEMPTS {
-            let notice = libadwaita::Toast::new(&crate::i18n::t("protocol_recovery_failed"));
+            let notice = crate::ui::toasts::plain(&crate::i18n::t("protocol_recovery_failed"));
             notice.set_button_label(Some(&crate::i18n::t("retry")));
             notice.set_action_name(Some("app.retry-protocol"));
             notice.set_timeout(0);

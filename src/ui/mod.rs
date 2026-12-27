@@ -68,6 +68,7 @@ mod sticker_preview;
 mod sticker_suggest;
 pub(crate) mod theme;
 pub(in crate::ui) mod theme_icons;
+mod toasts;
 mod unread_sync;
 mod unsend;
 mod user_profile;
@@ -2137,7 +2138,7 @@ fn toast(state: &AppState, msg: &str) {
         eprintln!("[soft] {msg}");
         return;
     }
-    state.toast_overlay.add_toast(libadwaita::Toast::new(msg));
+    state.toast_overlay.add_toast(crate::ui::toasts::plain(msg));
 }
 
 fn peer_display_name(state: &AppState, mid: &str) -> String {

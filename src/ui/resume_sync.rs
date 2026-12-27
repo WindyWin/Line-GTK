@@ -226,7 +226,7 @@ fn failed(state: &AppState) {
         schedule(state, [3, 10, 30][attempt.saturating_sub(1)]);
     } else {
         state.status.set_text(&crate::i18n::t("resume_sync_failed"));
-        let notice = libadwaita::Toast::new(&crate::i18n::t("resume_sync_failed"));
+        let notice = crate::ui::toasts::plain(&crate::i18n::t("resume_sync_failed"));
         notice.set_button_label(Some(&crate::i18n::t("retry")));
         notice.set_action_name(Some("win.sync-after-resume"));
         state.toast_overlay.add_toast(notice);
