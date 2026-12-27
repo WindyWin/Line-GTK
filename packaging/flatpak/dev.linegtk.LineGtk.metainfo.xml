@@ -5,18 +5,23 @@
   <summary>Unofficial native LINE client for Linux</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <developer id="io.github.midnighttale">
-    <name>MidnightTale</name>
+  <developer id="io.github.windywin">
+    <name>WindyWin</name>
   </developer>
   <description>
     <p>LINE GTK is an unofficial GTK4 and Libadwaita desktop client that brings LINE chats and media to Linux.</p>
     <p>It supports chats, media, stickers, friends, notifications, downloads, and experimental voice calls.</p>
   </description>
   <launchable type="desktop-id">dev.linegtk.LineGtk.desktop</launchable>
-  <url type="homepage">https://github.com/MidnightTale/Line-GTK</url>
-  <url type="bugtracker">https://github.com/MidnightTale/Line-GTK/issues</url>
+  <url type="homepage">https://github.com/WindyWin/Line-GTK</url>
+  <url type="bugtracker">https://github.com/WindyWin/Line-GTK/issues</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.2.0" date="2026-12-27">
+      <description>
+        <p>First release of the community-maintained fork: QR login works again, plus global search, theming, polls, forwarding, photo grids and many desktop improvements.</p>
+      </description>
+    </release>
     <release version="0.1.2" date="2026-08-02">
       <description>
         <p>Adds hardened persistence and protocol recovery, offline packaging, diagnostics, virtualized conversations, modularized UI and protocol services, and Flatpak distribution.</p>

@@ -171,7 +171,7 @@ Tự động đăng nhập chỉ chạy một lần khi khởi động. Ứng d�
 
 ## Cài đặt từ mã nguồn
 
-Bản fork này không có tài khoản AUR, không phát hành gói AUR và chưa có bản phát hành trên GitHub. Gói `line-gtk` trên AUR do bên thứ ba đóng gói từ dự án gốc. Hãy biên dịch bản fork này từ mã nguồn bằng các công cụ ở trên.
+Tải Flatpak (khuyên dùng) hoặc gói `.tar.gz` dựng sẵn tại [GitHub Releases](https://github.com/WindyWin/Line-GTK/releases), rồi cài Flatpak bằng `flatpak install --user ./line-gtk-0.2.0-x86_64.flatpak`. Bản fork này không phát hành gói AUR; gói `line-gtk` trên AUR do bên thứ ba đóng gói từ dự án gốc. Nếu biên dịch từ mã nguồn, hãy chuẩn bị các công cụ ở trên.
 
 Tiếng Việt và tiếng Anh mặc định dùng `Noto Sans`, kể cả phông dự phòng khi chọn phông tùy chỉnh cho cuộc trò chuyện và ô soạn tin. Trên Arch, cài `noto-fonts`. Thiết lập tiếng Việt cũ dùng `Noto Sans Thai` được chuyển tự động. Khi chọn tiếng Nhật với phông mặc định, ứng dụng dùng `Noto Sans CJK JP`. Trên Arch, cài `noto-fonts-cjk` cho tiếng Nhật.
 

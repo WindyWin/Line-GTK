@@ -197,7 +197,7 @@ WaylandとX11の両方で動作します。主にArch系のデスクトップで
 
 ## ソースからのインストール
 
-このフォークには AUR アカウントがなく、AUR パッケージや GitHub リリースも公開していません。AUR の `line-gtk` は第三者が元のプロジェクトをビルドしたパッケージです。このフォークは上記の動作要件を満たした環境でソースからビルドしてください。
+[GitHub Releases](https://github.com/WindyWin/Line-GTK/releases) から Flatpak（推奨）またはビルド済みの `.tar.gz` をダウンロードできます。Flatpak は `flatpak install --user ./line-gtk-0.2.0-x86_64.flatpak` でインストールします。このフォークは AUR パッケージを公開していません。AUR の `line-gtk` は第三者が元のプロジェクトをビルドしたパッケージです。ソースからビルドする場合は、上記の動作要件を満たしてください。
 
 ベトナム語と英語では既定で `Noto Sans` を使います。トークや入力欄で独自フォントを選んだ場合の代替フォントにも使われます。Arch Linux では `noto-fonts` をインストールしてください。旧既定フォントの `Noto Sans Thai` を使っていたベトナム語の設定は自動で移行されます。日本語では既定のフォントに `Noto Sans CJK JP` を使います。Arch Linux では `noto-fonts-cjk` をインストールしてください。
 

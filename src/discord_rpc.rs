@@ -12,7 +12,7 @@ use std::time::Duration;
 /// Override with Settings or `LINE_GTK_DISCORD_APP_ID`.
 pub const DEFAULT_APP_ID: &str = "1533109311545278554";
 
-const GITHUB_URL: &str = "https://github.com/MidnightTale/line-gtk";
+const GITHUB_URL: &str = "https://github.com/WindyWin/Line-GTK";
 const RECV_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone, PartialEq, Eq)]

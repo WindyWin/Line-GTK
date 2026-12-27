@@ -1,10 +1,11 @@
-# Maintainer: MidnightTale <mntale@pm.me>
+# Maintainer: WindyWin
+# Contributor: MidnightTale
 pkgname=line-gtk-git
 pkgver=0.1.0.r0.g0000000
 pkgrel=2
 pkgdesc='Unofficial native LINE client for Linux (GTK4 / Libadwaita), git version'
 arch=('x86_64')
-url='https://github.com/MidnightTale/Line-GTK'
+url='https://github.com/WindyWin/Line-GTK'
 license=('GPL-3.0-or-later')
 depends=('gtk4' 'libadwaita' 'ffmpeg' 'hicolor-icon-theme')
 makedepends=('cargo' 'deno' 'git' 'python')
@@ -20,7 +21,7 @@ conflicts=('line-gtk')
 # Deno appends its JS payload after the ELF sections; strip destroys it.
 # Cargo already strips the Rust UI binary via profile.release.strip.
 options=('!strip' '!debug' '!lto')
-source=("git+https://github.com/MidnightTale/Line-GTK.git")
+source=("git+https://github.com/WindyWin/Line-GTK.git")
 sha256sums=('SKIP')
 
 pkgver() {
