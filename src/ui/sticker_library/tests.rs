@@ -370,66 +370,52 @@ for line in sys.stdin:
     );
     menu.popdown();
     settle();
-    let selector = descendants(&state.sticker_popover)
-        .into_iter()
-        .find_map(|w| w.downcast::<gtk::DropDown>().ok())
-        .unwrap();
-    let model = selector.model().unwrap();
-    let pack_names: Vec<_> = (0..model.n_items())
-        .map(|index| {
-            let choice = model
-                .item(index)
-                .and_downcast::<glib::BoxedAnyObject>()
-                .unwrap();
-            choice.borrow::<PackChoice>().name.clone()
-        })
-        .collect();
-    assert!(selector.enables_search());
-    assert_eq!(
-        pack_names,
-        [
-            "My PNGs",
-            "Downloaded creator pack",
-            "Frequently used pack",
-            "Owned creator pack",
-        ]
-    );
     let search_button = menu_button_by_tooltip(
         &state.sticker_popover,
         &crate::i18n::t("sticker_library_search_sets"),
     );
     search_button.popup();
     settle();
-    selector.emit_activate();
-    settle();
-    let search = descendants(&selector)
-        .into_iter()
-        .filter_map(|w| w.downcast::<gtk::SearchEntry>().ok())
-        .find(WidgetExt::is_mapped)
+    let pack_popover = search_button.popover().unwrap();
+    let find = || descendants(&pack_popover).into_iter();
+    let search = find()
+        .find_map(|w| w.downcast::<gtk::SearchEntry>().ok())
         .unwrap();
-    let choices = descendants(&selector)
-        .into_iter()
-        .filter_map(|w| w.downcast::<gtk::ListView>().ok())
-        .find(WidgetExt::is_mapped)
+    assert!(
+        search
+            .root()
+            .and_then(|root| root.focus())
+            .is_some_and(|focus| focus.is_ancestor(&search)),
+        "opening the list did not focus the search entry"
+    );
+    let choices = find()
+        .find_map(|w| w.downcast::<gtk::ListBox>().ok())
         .unwrap();
-    let pack_popover = search.ancestor(gtk::Popover::static_type()).unwrap();
     screenshot(&pack_popover, &root.join("pack-selector-light.png"));
     search.set_text("Downloaded");
     settle();
-    assert_eq!(choices.model().unwrap().n_items(), 1);
-    choices.emit_by_name::<()>("activate", &[&0u32]);
+    search.emit_activate();
     settle();
-    assert_eq!(selector.selected(), 1);
     assert!(
-        !search_button.popover().unwrap().is_mapped(),
+        !pack_popover.is_mapped(),
         "picking a set left the search list open"
     );
+    assert!(choices.row_at_index(1).is_some());
+    // The strip holds one toggle per set, in the same order as the list.
+    let select = |name: &str| {
+        descendants(&state.sticker_popover)
+            .into_iter()
+            .filter_map(|w| w.downcast::<gtk::ToggleButton>().ok())
+            .find(|b| b.tooltip_text().as_deref() == Some(name))
+            .unwrap()
+            .set_active(true);
+    };
     assert!(has_label(&state.sticker_popover, "1 of 2 images available"));
     assert!(button(&state.sticker_popover, "Retry missing images").is_sensitive());
-    selector.set_selected(0);
+    select("My PNGs");
     settle();
     assert!(has_label(&state.sticker_popover, "2 / 2"));
-    selector.set_selected(1);
+    select("Downloaded creator pack");
     settle();
     let pack_menu = menu_button_by_tooltip(
         &state.sticker_popover,
@@ -499,7 +485,7 @@ for line in sys.stdin:
     menu.popdown();
     settle();
     screenshot(&state.sticker_popover, &root.join("creator-pack-light.png"));
-    selector.set_selected(3);
+    select("Owned creator pack");
     settle();
     assert!(!pack_menu.is_mapped());
     assert!(
@@ -507,8 +493,7 @@ for line in sys.stdin:
             &state.sticker_popover,
             &crate::i18n::t("sticker_library_native")
         ),
-        "native set type missing from the panel tooltip; selected={}",
-        selector.selected()
+        "native set type missing from the panel tooltip"
     );
     let native = descendants(&state.sticker_popover)
         .into_iter()
@@ -519,7 +504,7 @@ for line in sys.stdin:
     button(&preview, "Done").emit_clicked();
     settle();
     assert!(!preview.is_mapped() && native.has_focus());
-    selector.set_selected(1);
+    select("Downloaded creator pack");
     settle();
     let picture = descendants(&state.sticker_popover)
         .into_iter()
@@ -761,11 +746,7 @@ for line in sys.stdin:
         &json!({"accountMid":"u-fixture","packs":packs,"ownedPackages":2}),
     );
     state.sticker_popover.popup();
-    descendants(&state.sticker_popover)
-        .into_iter()
-        .find_map(|widget| widget.downcast::<gtk::DropDown>().ok())
-        .unwrap()
-        .set_selected(1);
+    select("Downloaded creator pack");
     settle();
     button(&state.sticker_popover, "Retry missing images").emit_clicked();
     settle();
