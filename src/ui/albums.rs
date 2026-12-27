@@ -770,8 +770,9 @@ fn save_photo(
     let cfg = state.config.borrow().clone();
     let dir = cfg.download_dir_for("IMAGE");
     if std::fs::create_dir_all(&dir).is_err() {
-        ui.toast
-            .add_toast(libadwaita::Toast::new(&crate::i18n::t("album_save_failed")));
+        ui.toast.add_toast(crate::ui::toasts::plain(&crate::i18n::t(
+            "album_save_failed",
+        )));
         return;
     }
     if !cfg.download_ask_every_time {
@@ -820,7 +821,7 @@ fn copy_photo(ui: &Rc<AlbumUi>, path: &str, dest: &std::path::Path, overwrite: b
             } else {
                 crate::i18n::t("album_save_failed")
             };
-            ui.toast.add_toast(libadwaita::Toast::new(&message));
+            ui.toast.add_toast(crate::ui::toasts::plain(&message));
         }
     });
 }

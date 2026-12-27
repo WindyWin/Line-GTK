@@ -292,7 +292,7 @@ pub(super) fn refresh(state: &AppState) {
                 .borrow_mut()
                 .set_chat_hidden(&s.data_dir, &account, &mid, None);
             if result.is_err() {
-                overlay.add_toast(libadwaita::Toast::new(&crate::i18n::t(
+                overlay.add_toast(crate::ui::toasts::plain(&crate::i18n::t(
                     "hidden_chat_save_failed",
                 )));
                 return;
@@ -306,7 +306,7 @@ pub(super) fn refresh(state: &AppState) {
             {
                 s.pending.borrow_mut().insert(id, Pending::ListChats);
             }
-            overlay.add_toast(libadwaita::Toast::new(&crate::i18n::t(
+            overlay.add_toast(crate::ui::toasts::plain(&crate::i18n::t(
                 "hidden_chat_restored",
             )));
         });

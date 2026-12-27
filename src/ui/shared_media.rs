@@ -425,7 +425,7 @@ pub(super) fn response(
                     &downloaded.content_type,
                 );
             } else {
-                ui.toast.add_toast(libadwaita::Toast::new(&crate::i18n::t(
+                ui.toast.add_toast(crate::ui::toasts::plain(&crate::i18n::t(
                     "shared_media_original_failed",
                 )));
             }
@@ -704,7 +704,7 @@ fn item_widget(
         copy.connect_clicked(move |_| {
             clipboard.set_text(&url);
             if let Some(ui) = weak.upgrade() {
-                ui.toast.add_toast(libadwaita::Toast::new(&crate::i18n::t(
+                ui.toast.add_toast(crate::ui::toasts::plain(&crate::i18n::t(
                     "shared_media_link_copied",
                 )));
             }

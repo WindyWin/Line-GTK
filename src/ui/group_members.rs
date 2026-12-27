@@ -231,9 +231,10 @@ fn handle_member_action(state: &AppState, ui: &Ui, action: MemberAction, mid: &s
         }
         MemberAction::CopyName => {
             ui.window.clipboard().set_text(name);
-            ui.toasts.add_toast(libadwaita::Toast::new(&crate::i18n::t(
-                "group_member_name_copied",
-            )));
+            ui.toasts
+                .add_toast(crate::ui::toasts::plain(&crate::i18n::t(
+                    "group_member_name_copied",
+                )));
         }
         _ => {}
     }
@@ -761,7 +762,9 @@ pub(super) fn response(
         Request::Invite => {
             return_to_roster(&ui);
             ui.toasts
-                .add_toast(libadwaita::Toast::new(&crate::i18n::t("group_invite_done")));
+                .add_toast(crate::ui::toasts::plain(&crate::i18n::t(
+                    "group_invite_done",
+                )));
             set_busy(&ui, false);
             send(state, &ui, Request::Details);
             return;
