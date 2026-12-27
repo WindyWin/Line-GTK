@@ -56,7 +56,7 @@ mod tests {
         for text in ["body=<>", "Tom & Jerry", "<b>not bold</b>"] {
             let toast = super::plain(text);
             assert!(!toast.uses_markup());
-            assert_eq!(toast.title(), text);
+            assert_eq!(toast.title().as_deref(), Some(text));
         }
     }
 }
