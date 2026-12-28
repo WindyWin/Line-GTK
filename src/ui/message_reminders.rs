@@ -211,13 +211,12 @@ fn remind(state: &AppState, message_id: &str, preset: Preset) {
         created_time: message.created_time,
         due_at,
     };
-    let previous = state
-        .config
-        .borrow()
-        .message_reminders(&account)
-        .iter()
-        .find(|r| r.chat_mid == chat_mid && r.message_id == message.id)
-        .cloned();
+    let previous = reminders::find(
+        state.config.borrow().message_reminders(&account),
+        &chat_mid,
+        &message.id,
+    )
+    .cloned();
     let saved = state
         .config
         .borrow_mut()
