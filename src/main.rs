@@ -7,6 +7,7 @@ mod folder_archive;
 mod gif_catalog;
 mod i18n;
 mod launcher_entry;
+mod message_reminders;
 mod protocol;
 mod read_receipts;
 mod sidecar;

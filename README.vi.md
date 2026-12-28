@@ -60,6 +60,7 @@ Chọn giao diện có sẵn hoặc tự tùy chỉnh trong **Cài đặt → Gi
 - [x] Chọn nhiều tệp một lần, và đính kèm thư mục dưới dạng một tệp .zip (bấm chuột phải vào nút đính kèm hoặc nhấn Ctrl+Shift+O)
 - [x] "Mở bằng LINE GTK" từ trình quản lý tệp: chọn cuộc trò chuyện, tệp nằm chờ trong phần đính kèm đến khi bạn bấm Gửi
 - [x] Chuyển tiếp chữ, nhãn dán, ảnh, video hay tệp từ menu chuột phải: chọn cuộc trò chuyện, chữ hoặc tệp nằm chờ trong ô soạn tin đến khi bạn bấm Gửi (nhãn dán được gửi ngay khi chọn)
+- [x] Nhắc tôi sau từ menu chuột phải của tin nhắn (sau 1 giờ, sau 3 giờ hoặc 9:00 sáng mai): thông báo trên màn hình mở đúng cuộc trò chuyện tại tin đó, lời nhắc đến hạn lúc app đang tắt sẽ hiện ở lần đăng nhập sau
 - [x] [Gửi văn bản an toàn hơn](docs/messaging-m0.md): hiện **Chưa xác định** khi chưa rõ kết quả; kiểm tra đích trước khi gửi lại, không tự gửi lại sau timeout
 
 **Sticker và emoji**

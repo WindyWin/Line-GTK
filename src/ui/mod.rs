@@ -39,6 +39,7 @@ mod media_gallery;
 mod mentions;
 mod message_copy;
 mod message_forward;
+mod message_reminders;
 mod message_search;
 mod message_senders;
 mod messages;
@@ -491,6 +492,7 @@ fn build_ui(
     sticker_suggest::wire(&state);
     message_copy::wire(&state);
     message_forward::wire(&state);
+    message_reminders::wire(&state);
     mentions::wire(&state);
     unsend::wire(&state);
     reactions::wire(&state);
