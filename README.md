@@ -60,6 +60,7 @@ Choose a preset or customize your own look under **Settings → Appearance**. [T
 - [x] Picking several files at once, and attaching a folder as one .zip (right-click the attach button or press Ctrl+Shift+O)
 - [x] "Open With LINE GTK" from a file manager: pick a chat, and the files wait as attachments until you press Send
 - [x] Forward a text, sticker, photo, video, or file from its right-click menu: pick a chat, and text or attachments wait in the composer until you press Send (a sticker is sent as soon as you pick)
+- [x] Remind me later from a message's right-click menu (in 1 hour, in 3 hours, or tomorrow at 9:00): a desktop notification opens the chat at that message, and reminders due while the app was closed show at the next sign-in
 - [x] [Safer text sends](docs/messaging-m0.md): unknown outcomes remain visible; check the destination before resending, with no automatic replay after timeouts
 
 **Stickers and emoji**

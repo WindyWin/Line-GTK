@@ -1437,6 +1437,7 @@ pub(super) fn on_logged_in(state: &AppState, result: &serde_json::Value) {
                     .or(profile.picture_path.as_deref()),
             );
             read_position::refresh(state);
+            message_reminders::session_ready(state);
             state.profile_label.set_tooltip_text(
                 (!profile.status_message.is_empty()).then_some(profile.status_message.as_str()),
             );
