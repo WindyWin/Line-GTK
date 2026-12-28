@@ -8,6 +8,7 @@ import {
   GLOBAL_CACHE_IDLE_MS,
   globalSearchChats,
 } from "./global_search.ts";
+import { exportMessages } from "./history_export.ts";
 import { lineMentions } from "./mentions.ts";
 /**
  * LINE protocol sidecar for line-gtk.
@@ -3063,6 +3064,38 @@ async function handle(req: Json) {
           throw new Error("message_search_cancelled");
         }
         ok(id, { ...page, groups });
+        break;
+      }
+      case "export_chat_history": {
+        const chatMid = String(params.chatMid ?? "");
+        if (!/^[ucr][A-Za-z0-9_-]{1,128}$/.test(chatMid)) {
+          throw new Error("invalid_chat");
+        }
+        const owner = sharedSession();
+        if (!owner) throw new Error("not_logged_in");
+        // Only what this machine saved: nothing is fetched from LINE here.
+        const messages = exportMessages(
+          await loadSearchHistory({
+            session: sharedSession,
+            disk: async () => {
+              const raw = await readMessageFile(msgDiskDir, chatMid, cacheKey);
+              return {
+                accountMid: raw.accountMid,
+                messages: Array.isArray(raw.messages)
+                  ? restoreCachedMessages(raw.messages as Json[])
+                  : [],
+              };
+            },
+            memory: () => msgCache.get(chatMid)?.messages ?? [],
+            mask: (history) => unsends.mask(chatMid, history),
+          }),
+        );
+        if (sharedSession()?.owner !== owner.owner) {
+          throw new Error("message_search_cancelled");
+        }
+        // Names of group members who wrote long ago arrive as sender_profile.
+        messageSenders.observe(messages);
+        ok(id, { chatMid, messages });
         break;
       }
       case "load_cached_messages": {

@@ -43,6 +43,7 @@ fn request_timeout(method: &str) -> Duration {
             | "prepare_sticker_image"
             | "search_all_messages"
             | "warm_message_search"
+            | "export_chat_history"
     ) {
         // Searching every chat decrypts each saved history the first time.
         Duration::from_secs(120)

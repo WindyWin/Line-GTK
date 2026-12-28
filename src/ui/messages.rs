@@ -820,7 +820,7 @@ pub(super) fn day_key(timestamp: i64) -> Option<chrono::NaiveDate> {
     local_message_time(timestamp).map(|time| time.date_naive())
 }
 
-fn local_message_time(timestamp: i64) -> Option<chrono::DateTime<chrono::Local>> {
+pub(super) fn local_message_time(timestamp: i64) -> Option<chrono::DateTime<chrono::Local>> {
     if timestamp <= 0 {
         return None;
     }
