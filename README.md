@@ -52,7 +52,7 @@ Choose a preset or customize your own look under **Settings → Appearance**. [T
 - [x] Native LINE text polls: view, vote, and create with multiple choice, anonymous votes, member-added options, and a closing date
 - [x] In-chat message search over saved history, 50 results per page, with jump to the message
 - [x] One search for chats, friends and messages in every chat (Ctrl+K; saved history, grouped by chat, hidden chats left out)
-- [x] Export a chat's saved history to a .txt file from the conversation menu (**Export history…**), laid out like LINE's own export; photos, stickers and files become placeholders such as [Photo], and only messages saved on this computer are included
+- [x] Export a chat's saved history to a .txt file laid out like LINE's own export, or to a .csv for spreadsheets, from the conversation menu (**Export history…**); photos, stickers and files become placeholders such as [Photo], and only messages saved on this computer are included
 - [x] Chat filters, name/preview search, pinning, hiding, blocking, muting, and per-account persistence
 - [x] Read indicators and group reader lists, global or per-contact read-receipt pauses, mark read up to now, and unread sync from other devices
 - [x] Drafts, photo and video attachment previews, paste and drag-and-drop, and messages queued while reconnecting
