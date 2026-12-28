@@ -1,6 +1,6 @@
 pkgbase = line-gtk
 	pkgdesc = Unofficial native LINE client for Linux (GTK4 / Libadwaita)
-	pkgver = 0.2.0
+	pkgver = 0.3.0
 	pkgrel = 1
 	url = https://github.com/WindyWin/Line-GTK
 	arch = x86_64
@@ -18,7 +18,7 @@ pkgbase = line-gtk
 	options = !strip
 	options = !debug
 	options = !lto
-	source = line-gtk-0.2.0-x86_64.tar.gz::https://github.com/WindyWin/Line-GTK/releases/download/v0.2.0/line-gtk-0.2.0-x86_64.tar.gz
+	source = line-gtk-0.3.0-x86_64.tar.gz::https://github.com/WindyWin/Line-GTK/releases/download/v0.3.0/line-gtk-0.3.0-x86_64.tar.gz
 	sha256sums = SKIP
 
 pkgname = line-gtk

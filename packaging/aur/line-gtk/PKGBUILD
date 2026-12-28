@@ -1,7 +1,7 @@
 # Maintainer: WindyWin
 # Contributor: MidnightTale
 pkgname=line-gtk
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc='Unofficial native LINE client for Linux (GTK4 / Libadwaita)'
 arch=('x86_64')

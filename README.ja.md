@@ -49,6 +49,7 @@ Line-GTK は、Linux 向けの非公式 LINE クライアント [MidnightTale/Li
 - [x] LINE 標準の6種類のリアクションと、リアクションした人の一覧。LINE 絵文字のリアクションは動作が不安定です。[既知の問題](#開発中の項目)
 - [x] @ピッカーによるグループメンション、@all、メンション通知、メンションされた人のプロフィール
 - [x] Unicode 絵文字の入力、所有する LINE 絵文字の本文内送信、受信した LINE 絵文字の静止画表示
+- [x] 標準リアクション6種には LINE 本家の画像を使用（LINE の Chrome 拡張機能から約5 MBを初回のみ Google の Chrome ウェブストア経由でダウンロードして保存。取得できるまで、または失敗した場合は同梱アイコンを表示）
 - [x] LINEネイティブのテキスト投票：表示、投票、作成（複数選択、匿名、メンバーによる選択肢追加、締切に対応）
 - [x] 保存済み履歴を対象としたトーク内メッセージ検索（1ページ50件、該当メッセージへ移動）
 - [x] トーク・友だち・全トークのメッセージをまとめて検索（Ctrl+K、保存済み履歴、トークごとに表示、非表示のトークは対象外）
@@ -199,7 +200,7 @@ WaylandとX11の両方で動作します。主にArch系のデスクトップで
 
 ## ソースからのインストール
 
-[GitHub Releases](https://github.com/WindyWin/Line-GTK/releases) から Flatpak（推奨）またはビルド済みの `.tar.gz` をダウンロードできます。Flatpak は `flatpak install --user ./line-gtk-0.2.0-x86_64.flatpak` でインストールします。このフォークは AUR パッケージを公開していません。AUR の `line-gtk` は第三者が元のプロジェクトをビルドしたパッケージです。ソースからビルドする場合は、上記の動作要件を満たしてください。
+[GitHub Releases](https://github.com/WindyWin/Line-GTK/releases) から Flatpak（推奨）またはビルド済みの `.tar.gz` をダウンロードできます。Flatpak は `flatpak install --user ./line-gtk-0.3.0-x86_64.flatpak` でインストールします。このフォークは AUR パッケージを公開していません。AUR の `line-gtk` は第三者が元のプロジェクトをビルドしたパッケージです。ソースからビルドする場合は、上記の動作要件を満たしてください。
 
 ベトナム語と英語では既定で `Noto Sans` を使います。トークや入力欄で独自フォントを選んだ場合の代替フォントにも使われます。Arch Linux では `noto-fonts` をインストールしてください。旧既定フォントの `Noto Sans Thai` を使っていたベトナム語の設定は自動で移行されます。日本語では既定のフォントに `Noto Sans CJK JP` を使います。Arch Linux では `noto-fonts-cjk` をインストールしてください。
 

@@ -49,6 +49,7 @@ Chọn giao diện có sẵn hoặc tự tùy chỉnh trong **Cài đặt → Gi
 - [x] Sáu biểu cảm LINE chuẩn và danh sách người đã biểu cảm. Biểu cảm bằng emoji LINE chưa hoạt động ổn định. [Lỗi đã biết](#đang-thực-hiện)
 - [x] Nhắc tên thành viên nhóm bằng @, @all, thông báo khi được nhắc và mở hồ sơ người được nhắc
 - [x] Chèn emoji Unicode, gửi emoji LINE đã sở hữu trong nội dung tin nhắn và hiển thị emoji LINE nhận được dưới dạng ảnh tĩnh
+- [x] Sáu biểu cảm chuẩn dùng hình của chính LINE, tải một lần từ tiện ích Chrome của LINE (khoảng 5 MB, qua Cửa hàng Chrome trực tuyến của Google) rồi lưu lại; khi chưa tải được thì hiện icon đi kèm app
 - [x] Poll LINE gốc: xem, bình chọn và tạo poll văn bản với nhiều lựa chọn, ẩn danh, cho thành viên thêm lựa chọn và hạn chót
 - [x] Tìm tin nhắn trong cuộc trò chuyện trên lịch sử đã lưu, 50 kết quả mỗi trang, nhảy đến tin
 - [x] Một ô tìm chung cho chat, bạn bè và tin nhắn trong mọi cuộc trò chuyện (Ctrl+K; lịch sử đã lưu, gom theo cuộc trò chuyện, bỏ qua cuộc trò chuyện đã ẩn)
@@ -173,7 +174,7 @@ Tự động đăng nhập chỉ chạy một lần khi khởi động. Ứng d�
 
 ## Cài đặt từ mã nguồn
 
-Tải Flatpak (khuyên dùng) hoặc gói `.tar.gz` dựng sẵn tại [GitHub Releases](https://github.com/WindyWin/Line-GTK/releases), rồi cài Flatpak bằng `flatpak install --user ./line-gtk-0.2.0-x86_64.flatpak`. Bản fork này không phát hành gói AUR; gói `line-gtk` trên AUR do bên thứ ba đóng gói từ dự án gốc. Nếu biên dịch từ mã nguồn, hãy chuẩn bị các công cụ ở trên.
+Tải Flatpak (khuyên dùng) hoặc gói `.tar.gz` dựng sẵn tại [GitHub Releases](https://github.com/WindyWin/Line-GTK/releases), rồi cài Flatpak bằng `flatpak install --user ./line-gtk-0.3.0-x86_64.flatpak`. Bản fork này không phát hành gói AUR; gói `line-gtk` trên AUR do bên thứ ba đóng gói từ dự án gốc. Nếu biên dịch từ mã nguồn, hãy chuẩn bị các công cụ ở trên.
 
 Tiếng Việt và tiếng Anh mặc định dùng `Noto Sans`, kể cả phông dự phòng khi chọn phông tùy chỉnh cho cuộc trò chuyện và ô soạn tin. Trên Arch, cài `noto-fonts`. Thiết lập tiếng Việt cũ dùng `Noto Sans Thai` được chuyển tự động. Khi chọn tiếng Nhật với phông mặc định, ứng dụng dùng `Noto Sans CJK JP`. Trên Arch, cài `noto-fonts-cjk` cho tiếng Nhật.
 

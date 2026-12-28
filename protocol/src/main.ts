@@ -2950,7 +2950,7 @@ async function handle(req: Json) {
         );
         break;
       case "ping":
-        ok(id, { pong: true, version: "0.2.0" });
+        ok(id, { pong: true, version: "0.3.0" });
         break;
       case "set_language": {
         const language = String(params.language ?? "");

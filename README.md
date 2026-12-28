@@ -184,7 +184,7 @@ Wayland and X11 both work. Testing has mainly been on Arch-based desktops.
 
 ## Install from source
 
-Download the Flatpak (recommended) or the prebuilt `.tar.gz` from [GitHub Releases](https://github.com/WindyWin/Line-GTK/releases), then install the Flatpak with `flatpak install --user ./line-gtk-0.2.0-x86_64.flatpak`. This fork publishes no AUR package; the AUR package `line-gtk` is a third-party build of the upstream project. To build from source, use the requirements above.
+Download the Flatpak (recommended) or the prebuilt `.tar.gz` from [GitHub Releases](https://github.com/WindyWin/Line-GTK/releases), then install the Flatpak with `flatpak install --user ./line-gtk-0.3.0-x86_64.flatpak`. This fork publishes no AUR package; the AUR package `line-gtk` is a third-party build of the upstream project. To build from source, use the requirements above.
 
 Vietnamese and English use `Noto Sans` by default, including as fallback for custom chat and composer fonts. Install `noto-fonts` on Arch Linux. Existing Vietnamese settings using the old `Noto Sans Thai` default migrate automatically. Selecting Japanese uses `Noto Sans CJK JP` with the default font. Install `noto-fonts-cjk` on Arch Linux for Japanese.
 
