@@ -557,6 +557,7 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
             }
         }
         ProtocolEvent::SenderProfile { mid, name } => message_senders::apply(state, mid, name),
+        ProtocolEvent::StandardReactionsReady { icons } => reactions::standard_ready(state, icons),
         ProtocolEvent::EmojiReady { key, path } => emojis::ready(state, key, path),
         ProtocolEvent::AvatarReady { mid, avatar_path } => {
             // The same file is announced again whenever someone lists the person.

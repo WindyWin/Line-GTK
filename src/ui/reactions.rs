@@ -41,6 +41,8 @@ struct Pack {
 
 #[derive(Default)]
 pub(super) struct ReactionUi {
+    /// LINE's cached artwork for the standard reactions, by reaction name.
+    standard: HashMap<String, std::path::PathBuf>,
     slots: HashMap<String, Slot>,
     recent: Vec<(String, i64, i64)>,
     recent_loading: bool,
@@ -169,7 +171,14 @@ fn person(state: &AppState, mid: &str) -> String {
 
 fn icon(state: &AppState, kind: &str, emoji: Option<&str>, size: i32) -> gtk::Widget {
     if let Some((_, file, _)) = PREDEFINED.iter().find(|(name, ..)| *name == kind) {
-        let path = state.repo_root.join("assets/reactions").join(file);
+        let path = state
+            .reactions
+            .borrow()
+            .standard
+            .get(kind)
+            .filter(|path| path.is_file())
+            .cloned()
+            .unwrap_or_else(|| state.repo_root.join("assets/reactions").join(file));
         let image = if path.is_file() {
             gtk::Image::from_file(path)
         } else {
@@ -493,6 +502,22 @@ pub(super) fn clear(state: &AppState) {
     ui.loading_packs.clear();
     ui.names.clear();
     ui.selected_tab.clear();
+}
+
+pub(super) fn standard_ready(state: &AppState, icons: HashMap<String, std::path::PathBuf>) {
+    state.reactions.borrow_mut().standard = icons;
+    let shown: Vec<MessageInfo> = {
+        let ui = state.reactions.borrow();
+        let messages = state.reply_messages.borrow();
+        ui.slots
+            .keys()
+            .filter_map(|id| messages.get(id))
+            .cloned()
+            .collect()
+    };
+    for message in shown {
+        refresh(state, &message);
+    }
 }
 
 pub(super) fn emoji_ready(state: &AppState, key: &str) {

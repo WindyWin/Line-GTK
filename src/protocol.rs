@@ -548,6 +548,9 @@ pub enum ProtocolEvent {
         account_mid: String,
         chat_mid: String,
     },
+    StandardReactionsReady {
+        icons: std::collections::HashMap<String, std::path::PathBuf>,
+    },
     EmojiReady {
         key: String,
         path: String,

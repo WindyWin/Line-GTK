@@ -76,6 +76,7 @@ import {
 } from "./unsend.ts";
 import { createRetainedUnsent } from "./retained_unsent.ts";
 import { createReactionEmojiPacks } from "./reaction_emojis.ts";
+import { loadStandardIcons } from "./standard_reactions.ts";
 import {
   createReactionService,
   logHistoryReactions,
@@ -1046,6 +1047,11 @@ const reactions = createReactionService({
   emit: emitEvent,
   loadEmoji: (key) => emojiService.observe([{ emojis: [{ key }] }]),
 });
+
+// Kept apart from the media cache so cleanup does not force a new download.
+void loadStandardIcons(join(cacheDir, "line-assets"))
+  .then((icons) => emitEvent("standard_reactions_ready", { icons }))
+  .catch((error) => console.error("[standard reactions]", error));
 
 const reactionEmojiPacks = createReactionEmojiPacks({
   accountMid: myMid,

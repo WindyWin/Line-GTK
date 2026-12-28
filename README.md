@@ -47,6 +47,7 @@ Choose a preset or customize your own look under **Settings → Appearance**. [T
 - [x] Quoted replies, jump to the original message, jump to the last read message, and older-history paging by scrolling
 - [x] Copy a whole message or select part of it; unsend your own messages and apply unsends from other devices
 - [x] Six standard LINE reactions and a list of who reacted. Custom LINE emoji reactions are unreliable. [Known issue](#working-on)
+- [x] LINE's own artwork for those six, downloaded once from LINE's Chrome extension (about 5 MB, from Google's Chrome Web Store) and cached; the bundled icons show until then or if it fails
 - [x] Group mentions with an @ picker, @all, mention notifications, and mentioned-member profiles
 - [x] Unicode emoji input and sending owned LINE emoji inline, with still-image display for received LINE emoji
 - [x] Native LINE text polls: view, vote, and create with multiple choice, anonymous votes, member-added options, and a closing date

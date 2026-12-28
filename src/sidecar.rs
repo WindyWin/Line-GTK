@@ -889,6 +889,13 @@ fn read_loop<R: std::io::Read>(
                                 .unwrap_or_default()
                                 .to_string(),
                         },
+                        "standard_reactions_ready" => ProtocolEvent::StandardReactionsReady {
+                            icons: resp
+                                .extra
+                                .get("icons")
+                                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                                .unwrap_or_default(),
+                        },
                         "emoji_ready" => ProtocolEvent::EmojiReady {
                             key: resp
                                 .extra
