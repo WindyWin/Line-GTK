@@ -1026,6 +1026,12 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
                 }
                 return;
             }
+            if let Some(Pending::HistoryExport { ui }) = pending {
+                if let Some(ui) = ui.upgrade() {
+                    history_export::response(state, &ui, ok, &result);
+                }
+                return;
+            }
             // Reading saved histories ahead of a search needs no reply.
             if matches!(pending, Some(Pending::GlobalSearchWarm)) {
                 return;
@@ -1286,6 +1292,7 @@ pub(super) fn handle_event(state: &AppState, ev: ProtocolEvent) {
                     | Pending::GlobalSearch { .. }
                     | Pending::GlobalSearchFriends { .. }
                     | Pending::GlobalSearchWarm
+                    | Pending::HistoryExport { .. }
                     | Pending::SharedMessageContext { .. }
                     | Pending::Unsend { .. }
                     | Pending::Poll { .. }

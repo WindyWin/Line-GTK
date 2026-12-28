@@ -28,6 +28,7 @@ mod global_search;
 mod group_members;
 mod hidden_chats;
 mod history;
+mod history_export;
 mod image_groups;
 mod line_polls;
 mod link_policy;
@@ -475,6 +476,7 @@ fn build_ui(
     contact_blocks::wire(&state);
     pinned_chats::wire(&state);
     conversation_settings::wire(&state);
+    history_export::wire(&state);
     shortcuts::wire(&state);
     apply_ui_language(&state);
     apply_ui_motion(&state);

@@ -52,6 +52,7 @@ Chọn giao diện có sẵn hoặc tự tùy chỉnh trong **Cài đặt → Gi
 - [x] Poll LINE gốc: xem, bình chọn và tạo poll văn bản với nhiều lựa chọn, ẩn danh, cho thành viên thêm lựa chọn và hạn chót
 - [x] Tìm tin nhắn trong cuộc trò chuyện trên lịch sử đã lưu, 50 kết quả mỗi trang, nhảy đến tin
 - [x] Một ô tìm chung cho chat, bạn bè và tin nhắn trong mọi cuộc trò chuyện (Ctrl+K; lịch sử đã lưu, gom theo cuộc trò chuyện, bỏ qua cuộc trò chuyện đã ẩn)
+- [x] Xuất lịch sử đã lưu của một cuộc trò chuyện ra tệp .txt từ menu cuộc trò chuyện (**Xuất lịch sử…**), bố cục giống bản xuất của LINE; ảnh, nhãn dán và tệp được ghi thành [Ảnh], [Nhãn dán], [Tệp], và chỉ gồm tin đã lưu trên máy này
 - [x] Lọc cuộc trò chuyện, tìm theo tên/bản xem trước, ghim, ẩn, chặn, tắt tiếng và lưu theo tài khoản
 - [x] Hiển thị trạng thái đã đọc và danh sách người đã đọc trong nhóm, tạm dừng đã đọc toàn cục hoặc theo liên hệ, đánh dấu đã đọc đến hiện tại và đồng bộ chưa đọc từ thiết bị khác
 - [x] Bản nháp, xem trước ảnh và video đính kèm, dán, kéo thả và xếp tin nhắn chờ khi mất kết nối

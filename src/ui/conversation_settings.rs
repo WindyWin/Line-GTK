@@ -59,6 +59,12 @@ fn set_menu(state: &AppState, chat_mid: Option<&str>) {
             "image-x-generic-symbolic",
         ),
         (
+            chat_mid.is_some(),
+            crate::i18n::t("history_export_menu"),
+            "win.export-history",
+            "document-save-symbolic",
+        ),
+        (
             true,
             crate::i18n::t("albums"),
             "win.current-albums",
