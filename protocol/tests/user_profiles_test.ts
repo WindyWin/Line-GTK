@@ -11,6 +11,9 @@ function fixture() {
   let refuse = false;
   const requests: unknown[] = [];
   const added: string[] = [];
+  const settings: unknown[] = [];
+  const renamed: string[] = [];
+  let refuseRename = false;
   const contact: Record<string, unknown> = {
     displayName: "表示名",
     displayNameOverridden: "",
@@ -19,6 +22,7 @@ function fixture() {
   };
   const client = {
     base: {
+      getReqseq: () => Promise.resolve(7),
       relation: {
         addFriendByMid: (options: unknown) => {
           requests.push(options);
@@ -28,6 +32,12 @@ function fixture() {
         },
       },
       talk: {
+        updateContactSetting: (options: Record<string, unknown>) => {
+          settings.push(options);
+          if (refuseRename) return Promise.reject(new Error("INVALID"));
+          contact.displayNameOverridden = options.value;
+          return Promise.resolve();
+        },
         getContact: async ({ mid }: { mid: string }) => {
           calls.push(mid);
           if (hold) await new Promise<void>((r) => (release = r));
@@ -50,6 +60,10 @@ function fixture() {
       added.push(mid);
       return Promise.resolve();
     },
+    renamed: (mid) => {
+      renamed.push(mid);
+      return Promise.resolve();
+    },
     now: () => time,
   });
   return {
@@ -59,6 +73,9 @@ function fixture() {
     contact,
     requests,
     added,
+    settings,
+    renamed,
+    setRefuseRename: (v: boolean) => (refuseRename = v),
     setRefuse: (v: boolean) => (refuse = v),
     setFail: (v: boolean) => (fail = v),
     setHold: (v: boolean) => (hold = v),
@@ -163,4 +180,72 @@ Deno.test("a refused friend request is reported, unless already friends", async 
   f.contact.status = "FRIEND";
   assertEquals((await f.service.add("u-a")).isFriend, true);
   assertEquals(f.added, ["u-a"]);
+});
+
+Deno.test("a profile tells the LINE name from this user's nickname", async () => {
+  const f = fixture();
+  const plain = await f.service.get("u-a");
+  assertEquals(plain.name, "表示名");
+  assertEquals(plain.lineName, "表示名");
+  assertEquals(plain.nickname, "");
+  f.contact.displayNameOverridden = " あだ名 ";
+  const named = await f.service.get("u-a", true);
+  assertEquals(named.name, "あだ名");
+  assertEquals(named.lineName, "表示名");
+  assertEquals(named.nickname, "あだ名");
+});
+
+Deno.test("renaming a friend sets and clears the nickname", async () => {
+  const f = fixture();
+  await f.service.get("u-a");
+  const named = await f.service.rename("u-a", "  Lan   ở   Huế ");
+  assertEquals(f.settings, [{
+    reqSeq: 7,
+    mid: "u-a",
+    flag: "CONTACT_SETTING_DISPLAY_NAME_OVERRIDE",
+    value: "Lan ở Huế",
+  }]);
+  assertEquals(named.name, "Lan ở Huế");
+  assertEquals(named.nickname, "Lan ở Huế");
+  assertEquals(f.renamed, ["u-a"]);
+  // The cached profile was replaced, not served stale.
+  assertEquals((await f.service.get("u-a")).name, "Lan ở Huế");
+
+  const cleared = await f.service.rename("u-a", "");
+  assertEquals(f.settings.length, 2);
+  assertEquals(cleared.name, "表示名");
+  assertEquals(cleared.nickname, "");
+});
+
+Deno.test("a nickname is checked before anything is sent", async () => {
+  const f = fixture();
+  for (const mid of ["u-self", "c-group", null]) {
+    await assertRejects(
+      () => f.service.rename(mid, "Lan"),
+      Error,
+      "invalid_user",
+    );
+  }
+  await assertRejects(() => f.service.rename("u-a", 5), Error, "invalid");
+  // Counted in characters, not bytes or UTF-16 units.
+  const emoji = await f.service.rename("u-a", "😀".repeat(20));
+  assertEquals(emoji.nickname, "😀".repeat(20));
+  await assertRejects(
+    () => f.service.rename("u-a", "a".repeat(21)),
+    Error,
+    "nickname_too_long",
+  );
+  assertEquals(f.settings.length, 1);
+});
+
+Deno.test("a refused nickname is reported and changes nothing", async () => {
+  const f = fixture();
+  f.setRefuseRename(true);
+  await assertRejects(
+    () => f.service.rename("u-a", "Lan"),
+    Error,
+    "nickname_failed",
+  );
+  assertEquals(f.renamed, []);
+  assertEquals((await f.service.get("u-a")).name, "表示名");
 });

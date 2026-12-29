@@ -2,7 +2,12 @@ import type { Client } from "@evex/linejs";
 
 export type UserProfile = {
   mid: string;
+  /** The name shown here: this user's nickname for them, or else their own. */
   name: string;
+  /** The name they gave themselves on LINE. */
+  lineName: string;
+  /** The nickname this user gave them, or "" when there is none. */
+  nickname: string;
   statusMessage: string;
   picturePath: string | null;
   avatarPath: string | null;
@@ -24,11 +29,15 @@ type Runtime = {
   emit: (event: string, payload: Record<string, unknown>) => void;
   /** Called once a new friend is on LINE, to give them a chat. */
   added?: (mid: string) => Promise<void>;
+  /** Called once a nickname changed, to show it everywhere. */
+  renamed?: (mid: string) => Promise<void>;
   now?: () => number;
 };
 
 const TTL_MS = 600_000;
 const MAX_ENTRIES = 500;
+/** LINE's own apps stop a nickname at 20 characters. */
+export const MAX_NICKNAME_CHARS = 20;
 
 export function isProfileMid(value: unknown): value is string {
   return typeof value === "string" && /^u[a-zA-Z0-9_-]{1,128}$/.test(value);
@@ -73,10 +82,13 @@ export function createUserProfiles(runtime: Runtime) {
     const contact = await client.base.talk.getContact({ mid });
     const picturePath = contact.picturePath || null;
     const kind = runtime.kindOf(contact);
+    const lineName = text(contact.displayName);
+    const nickname = text(contact.displayNameOverridden);
     const profile: UserProfile = {
       mid,
-      name: text(contact.displayNameOverridden) || text(contact.displayName) ||
-        mid,
+      name: nickname || lineName || mid,
+      lineName,
+      nickname,
       statusMessage: text(contact.statusMessage),
       picturePath,
       avatarPath: null,
@@ -166,5 +178,47 @@ export function createUserProfiles(runtime: Runtime) {
     return profile;
   }
 
-  return { get, forget, add };
+  /**
+   * Give someone a nickname that only this user sees, as LINE's own apps
+   * do; an empty name goes back to the one they chose. Ported from
+   * yu88569/Line-GTK@85c7a8a and @614e4ca, through linejs's
+   * `CONTACT_SETTING_DISPLAY_NAME_OVERRIDE`.
+   */
+  async function rename(mid: unknown, name: unknown): Promise<UserProfile> {
+    if (!isProfileMid(mid)) throw new Error("user_profile_invalid_user");
+    if (typeof name !== "string") throw new Error("nickname_invalid");
+    const nickname = name.trim().replace(/\s+/g, " ");
+    if ([...nickname].length > MAX_NICKNAME_CHARS) {
+      throw new Error("nickname_too_long");
+    }
+    const { client, self } = sync();
+    if (mid === self) throw new Error("user_profile_invalid_user");
+    const check = () => {
+      if (runtime.getClient() !== client || runtime.selfMid() !== self) {
+        throw new Error("user_profile_not_logged_in");
+      }
+    };
+    try {
+      await client.base.talk.updateContactSetting({
+        reqSeq: await client.base.getReqseq(),
+        mid,
+        flag: "CONTACT_SETTING_DISPLAY_NAME_OVERRIDE",
+        value: nickname,
+      });
+    } catch (error) {
+      console.error("[rename contact]", error);
+      throw new Error("nickname_failed");
+    }
+    check();
+    forget(mid);
+    await runtime.renamed?.(mid);
+    check();
+    const profile = await get(mid, true);
+    // LINE can take a moment to report the new name.
+    profile.nickname = nickname;
+    profile.name = nickname || profile.lineName || mid;
+    return profile;
+  }
+
+  return { get, forget, add, rename };
 }

@@ -138,8 +138,15 @@ pub struct ConversationDetails {
 #[derive(Debug, Clone, Deserialize)]
 pub struct UserProfile {
     pub mid: String,
+    /// The nickname this user gave them, or else their own name.
     #[serde(default)]
     pub name: String,
+    /// The name they gave themselves on LINE.
+    #[serde(rename = "lineName", default)]
+    pub line_name: String,
+    /// This user's nickname for them; empty when there is none.
+    #[serde(default)]
+    pub nickname: String,
     #[serde(rename = "statusMessage", default)]
     pub status_message: String,
     #[serde(rename = "avatarPath", default)]
@@ -706,6 +713,20 @@ mod tests {
         let plain: MessageInfo =
             serde_json::from_value(serde_json::json!({ "id": "8", "location": null })).unwrap();
         assert!(plain.location.is_none());
+    }
+
+    #[test]
+    fn user_profiles_tell_the_line_name_from_the_nickname() {
+        let profile: UserProfile = serde_json::from_value(serde_json::json!({
+            "mid": "u1", "name": "Lan", "lineName": "Lan Nguyen", "nickname": "Lan"
+        }))
+        .unwrap();
+        assert_eq!(profile.line_name, "Lan Nguyen");
+        assert_eq!(profile.nickname, "Lan");
+        // Older sidecars send neither.
+        let older: UserProfile =
+            serde_json::from_value(serde_json::json!({ "mid": "u1", "name": "Lan" })).unwrap();
+        assert!(older.line_name.is_empty() && older.nickname.is_empty());
     }
 
     #[test]
