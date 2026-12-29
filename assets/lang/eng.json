@@ -1234,5 +1234,13 @@
   "history_export_csv_time": "Time",
   "history_export_csv_sender": "Sender",
   "history_export_csv_type": "Type",
-  "history_export_csv_content": "Content"
+  "history_export_csv_content": "Content",
+  "user_profile_rename": "Rename",
+  "user_profile_rename_title": "Set a nickname",
+  "user_profile_rename_body": "Only you see it. Their LINE name is {name}.",
+  "user_profile_rename_entry": "Nickname",
+  "user_profile_rename_clear": "Use their LINE name",
+  "nickname_failed": "Couldn't change the name. Try again.",
+  "nickname_too_long": "A nickname can have up to 20 characters.",
+  "nickname_invalid": "This name can't be used."
 }

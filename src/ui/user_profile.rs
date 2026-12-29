@@ -22,6 +22,10 @@ struct Ui {
     kind: RefCell<String>,
     block: Action,
     blocked: gtk::Label,
+    rename: Action,
+    /// The name they chose on LINE, and this user's nickname for them.
+    line_name: RefCell<String>,
+    nickname: RefCell<String>,
 }
 
 impl Ui {
@@ -37,6 +41,10 @@ impl Ui {
         let blocked = contact_blocks::blocked(state, &self.mid) == Some(true);
         let add = self.friend.get() == Some(false) && !blocked;
         self.add.button.set_visible(add);
+        // LINE keeps nicknames for friends only.
+        self.rename
+            .button
+            .set_visible(self.friend.get() == Some(true));
         // Only the first choice is green.
         if add {
             self.message.remove_css_class("line-profile-primary");
@@ -492,6 +500,18 @@ fn open_profile(state: &AppState, mid: &str, parent: &gtk::Window, name: Option<
             contact_blocks::change(&state, &mid, !blocked);
         });
     }
+    let rename = Action::new(
+        "user_profile_rename",
+        "line-profile-rename-symbolic",
+        "user_profile_rename",
+    );
+    rename.button.set_visible(false);
+    {
+        let (state, mid) = (state.clone(), mid.to_string());
+        rename
+            .button
+            .connect_clicked(move |_| ask_nickname(&state, &mid, generation));
+    }
     let actions = gtk::Box::builder()
         .homogeneous(true)
         .halign(gtk::Align::Center)
@@ -499,7 +519,13 @@ fn open_profile(state: &AppState, mid: &str, parent: &gtk::Window, name: Option<
         .margin_start(12)
         .margin_end(12)
         .build();
-    for button in [&add.button, &message, &copy.button, &block.button] {
+    for button in [
+        &add.button,
+        &message,
+        &rename.button,
+        &copy.button,
+        &block.button,
+    ] {
         actions.append(button);
     }
     screen.body.append(&avatar);
@@ -535,6 +561,9 @@ fn open_profile(state: &AppState, mid: &str, parent: &gtk::Window, name: Option<
         kind: RefCell::new("dm".to_string()),
         block,
         blocked,
+        rename,
+        line_name: RefCell::new(String::new()),
+        nickname: RefCell::new(String::new()),
     };
     if let Some(path) = known_avatar(state, mid) {
         ui.show_avatar(&path);
@@ -623,6 +652,114 @@ fn add_friend(state: &AppState, mid: &str, generation: u64) {
     });
 }
 
+/// LINE's own apps stop a nickname at 20 characters.
+const MAX_NICKNAME_CHARS: i32 = 20;
+
+/// Ask for a nickname that only this user sees. Ported from
+/// yu88569/Line-GTK@85c7a8a and @614e4ca.
+fn ask_nickname(state: &AppState, mid: &str, generation: u64) {
+    let Some((profile, shown, line_name, nickname)) = UI.with(|ui| {
+        let ui = ui.borrow();
+        let ui = ui.as_ref().filter(|ui| ui.generation == generation)?;
+        Some((
+            ui.dialog.clone(),
+            ui.name.text().to_string(),
+            ui.line_name.borrow().clone(),
+            ui.nickname.borrow().clone(),
+        ))
+    }) else {
+        return;
+    };
+    let line_name = if line_name.is_empty() {
+        shown
+    } else {
+        line_name
+    };
+    let dialog = libadwaita::AlertDialog::new(
+        Some(&crate::i18n::t("user_profile_rename_title")),
+        Some(&crate::i18n::tf(
+            "user_profile_rename_body",
+            &[("name", &line_name)],
+        )),
+    );
+    let entry = gtk::Entry::builder()
+        .text(&nickname)
+        .placeholder_text(&line_name)
+        .max_length(MAX_NICKNAME_CHARS)
+        .activates_default(true)
+        .build();
+    entry.set_widget_name("user-profile-nickname");
+    entry.update_property(&[gtk::accessible::Property::Label(&crate::i18n::t(
+        "user_profile_rename_entry",
+    ))]);
+    dialog.set_extra_child(Some(&entry));
+    dialog.add_response("cancel", &crate::i18n::t("cancel"));
+    if !nickname.is_empty() {
+        dialog.add_response("clear", &crate::i18n::t("user_profile_rename_clear"));
+    }
+    dialog.add_response("save", &crate::i18n::t("my_profile_save"));
+    dialog.set_response_appearance("save", libadwaita::ResponseAppearance::Suggested);
+    dialog.set_default_response(Some("save"));
+    dialog.set_close_response("cancel");
+    {
+        let (state, mid) = (state.clone(), mid.to_string());
+        dialog.connect_response(None, move |_, response| match response {
+            "save" => rename(&state, &mid, &entry.text(), generation),
+            "clear" => rename(&state, &mid, "", generation),
+            _ => {}
+        });
+    }
+    dialog.present(Some(&profile));
+}
+
+/// Save the nickname on LINE; an empty one goes back to their own name.
+fn rename(state: &AppState, mid: &str, nickname: &str, generation: u64) {
+    UI.with(|ui| {
+        if let Some(ui) = ui.borrow().as_ref() {
+            ui.rename.button.set_sensitive(false);
+            ui.note.set_visible(false);
+        }
+    });
+    let params = json!({ "mid": mid, "name": nickname });
+    let mid = mid.to_string();
+    profile_edit::request(state, "rename_contact", params, move |state, result| {
+        let profile = result.map(|value| {
+            serde_json::from_value::<UserProfile>(value.clone())
+                .ok()
+                .filter(|profile| profile.mid == mid)
+        });
+        if let Ok(Some(profile)) = &profile
+            && !profile.name.is_empty()
+        {
+            state
+                .sender_names
+                .borrow_mut()
+                .insert(profile.mid.clone(), profile.name.clone());
+        }
+        UI.with(|ui| {
+            let ui = ui.borrow();
+            let Some(ui) = ui.as_ref().filter(|ui| ui.generation == generation) else {
+                return;
+            };
+            ui.rename.button.set_sensitive(true);
+            match profile {
+                Ok(Some(profile)) => {
+                    if !profile.name.is_empty() {
+                        ui.set_name(&profile.name);
+                    }
+                    *ui.line_name.borrow_mut() = profile.line_name;
+                    *ui.nickname.borrow_mut() = profile.nickname;
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    ui.note.set_text(&error);
+                    ui.note.set_visible(true);
+                }
+            }
+        });
+    });
+}
+
 fn fail() {
     UI.with(|ui| {
         if let Some(ui) = ui.borrow().as_ref() {
@@ -686,6 +823,8 @@ pub(super) fn response(
             ui.show_avatar(path);
         }
         ui.friend.set(profile.is_friend);
+        *ui.line_name.borrow_mut() = profile.line_name.clone();
+        *ui.nickname.borrow_mut() = profile.nickname.clone();
         if !profile.kind.is_empty() {
             *ui.kind.borrow_mut() = profile.kind.clone();
         }
@@ -811,7 +950,7 @@ mod tests {
         let theme = gtk::IconTheme::new();
         theme.set_theme_name(Some("hicolor"));
         theme.set_search_path(&[&root.join("assets/icons")]);
-        for name in ["message", "add-friend", "copy", "block"] {
+        for name in ["message", "add-friend", "rename", "copy", "block"] {
             let icon = format!("line-profile-{name}-symbolic");
             assert!(theme.has_icon(&icon), "{icon}");
         }

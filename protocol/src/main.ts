@@ -669,6 +669,11 @@ const userProfiles = createUserProfiles({
       undefined,
     ),
   added: (mid) => refreshContact(mid),
+  renamed: (mid) => {
+    // The chat list, message senders and notifications all use the name.
+    messageSenders.refresh(mid);
+    return refreshContact(mid);
+  },
   emit: emitEvent,
 });
 
@@ -2918,6 +2923,9 @@ async function handle(req: Json) {
         break;
       case "add_user_as_friend":
         ok(id, await userProfiles.add(params.mid, params.chatMid));
+        break;
+      case "rename_contact":
+        ok(id, await userProfiles.rename(params.mid, params.name));
         break;
       case "get_user_avatar_video":
         ok(id, await profileVideo.get(params.mid ?? null));
